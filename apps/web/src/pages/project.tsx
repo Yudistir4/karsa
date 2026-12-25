@@ -67,7 +67,7 @@ function ProjectView({ projectId }: { projectId: string }) {
     TASK_KEYS,
   );
 
-  if (error)
+  if (error && !board)
     return (
       <>
         <PageHeader title="Proyek" />

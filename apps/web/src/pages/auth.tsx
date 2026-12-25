@@ -124,7 +124,7 @@ export function InvitePage() {
     retry: false,
   });
   const send = useSignIn(`/invite/${token}`, "/");
-  if (error) return <EmptyState title="Undangan tidak bisa dipakai">{error.message}</EmptyState>;
+  if (error && !invite) return <EmptyState title="Undangan tidak bisa dipakai">{error.message}</EmptyState>;
   if (!invite) return <Skeleton className="m-auto mt-24 h-80 max-w-sm" />;
   return (
     <Frame

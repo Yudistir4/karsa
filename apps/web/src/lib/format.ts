@@ -19,6 +19,8 @@ export const dayMonth = (date: string) => DAY_MONTH.format(asDate(date));
 export const mediumDate = (date: string) => MEDIUM.format(asDate(date));
 export const shortDate = (date: string) =>
   (date.slice(0, 4) === today().slice(0, 4) ? SHORT : SHORT_YEAR).format(asDate(date));
+/** Tanggal setempat dari waktu yang dicatat server. */
+export const dayOf = (iso: string) => shortDate(localDate(new Date(iso), TIME_ZONE));
 export const weekdayName = (date: string) => WEEKDAY.format(asDate(date));
 export const monthName = (month: string) => MONTH.format(asDate(`${month}-01`));
 export const clock = (iso: string | Date) => TIME.format(new Date(iso)).replace(".", ":");
@@ -39,7 +41,7 @@ export function ago(iso: string): string {
   if (seconds < 3600) return `${Math.floor(seconds / 60)} mnt lalu`;
   if (seconds < 86_400) return `${Math.floor(seconds / 3600)} jam lalu`;
   const days = Math.floor(seconds / 86_400);
-  return days < 7 ? `${days} hari lalu` : shortDate(localDate(new Date(iso), TIME_ZONE));
+  return days < 7 ? `${days} hari lalu` : dayOf(iso);
 }
 
 /** Tenggat dalam bahasa sehari-hari, plus seberapa gentingnya. */

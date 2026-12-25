@@ -8,7 +8,7 @@ const DESCRIPTION = "Semua lampiran tugas dan bukti izin. Hapus lampiran lama un
 
 export function StorageUsage() {
   const { data, error, refetch } = useStorageInfo();
-  if (error)
+  if (error && !data)
     return (
       <Section title="Penyimpanan berkas">
         <LoadError error={error} retry={() => void refetch()} />

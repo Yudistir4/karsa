@@ -21,7 +21,12 @@ export interface Upload {
   retryable: boolean;
 }
 
-const MAX_ACTIVE = 3;
+/**
+ * Berapa yang dikirim bersamaan. Dimulai dari satu, dan naik kalau ternyata isinya langsung ke R2: kiriman ke server
+ * sendiri diputus setelah satu menit, jadi jangan sampai saling berebut kecepatan.
+ */
+let maxActive = 1;
+const MAX_ACTIVE_REMOTE = 3;
 const THUMB_SIDE = 480;
 const MAX_THUMB_BYTES = 300_000;
 
@@ -63,7 +68,7 @@ export function cancelUpload(id: number) {
 }
 
 function startNext() {
-  while (active < MAX_ACTIVE) {
+  while (active < maxActive) {
     const next = uploads.find((u) => u.state === "waiting");
     if (!next) return;
     active++;
@@ -106,6 +111,8 @@ async function transfer(path: string, file: File, signal: AbortSignal, onProgres
   };
   for (let attempt = 1; ; attempt++) {
     const ticket = await api.post<UploadTicket>(path, input);
+    maxActive = ticket.file.url.startsWith("/") ? 1 : MAX_ACTIVE_REMOTE;
+    startNext();
     try {
       signal.throwIfAborted();
       await put(ticket.file, file, signal, onProgress);

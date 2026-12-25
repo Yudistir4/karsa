@@ -76,7 +76,32 @@ interface Props {
   onChange?: (id: string, dates: { startDate: string; dueDate: string }) => void;
 }
 
-export function Gantt({ tasks, links = [], today, onOpen, onChange }: Props) {
+interface Dated {
+  task: GanttTask;
+  span: { start: string; end: string };
+}
+
+export function Gantt(props: Props) {
+  const { tasks } = props;
+  const dated = useMemo(
+    () =>
+      tasks
+        .map((task) => ({ task, span: span(task) }))
+        .filter((r): r is Dated => r.span !== null)
+        .sort((a, b) => a.span.start.localeCompare(b.span.start) || a.span.end.localeCompare(b.span.end)),
+    [tasks],
+  );
+  if (!dated.length)
+    return (
+      <EmptyState title="Belum ada tugas yang dijadwalkan">
+        Isi tanggal mulai atau tenggat pada tugas, lalu tugas itu muncul di garis waktu.
+      </EmptyState>
+    );
+  return <Chart {...props} dated={dated} />;
+}
+
+/** Terpisah, supaya ukuran dan posisi awalnya dihitung saat baloknya memang sudah ada. */
+function Chart({ tasks, dated, links = [], today, onOpen, onChange }: Props & { dated: Dated[] }) {
   const [zoom, setZoom] = useState<Zoom>(() => (window.innerWidth < 640 ? "minggu" : "hari"));
   const [drag, setDrag] = useState<Drag | null>(null);
   const [width, setWidth] = useState(0);
@@ -84,14 +109,6 @@ export function Gantt({ tasks, links = [], today, onOpen, onChange }: Props) {
   const moved = useRef(false);
   const cell = ZOOMS[zoom];
 
-  const dated = useMemo(
-    () =>
-      tasks
-        .map((task) => ({ task, span: span(task) }))
-        .filter((r): r is { task: GanttTask; span: { start: string; end: string } } => r.span !== null)
-        .sort((a, b) => a.span.start.localeCompare(b.span.start) || a.span.end.localeCompare(b.span.end)),
-    [tasks],
-  );
   const range = useMemo(() => ganttRange(tasks, today, Math.ceil(width / cell)), [tasks, today, width, cell]);
   const days = useMemo(() => Array.from({ length: range.days }, (_, i) => addDays(range.start, i)), [range]);
   const months = useMemo(() => {
@@ -161,12 +178,6 @@ export function Gantt({ tasks, links = [], today, onOpen, onChange }: Props) {
   const early = new Set(arrows.filter((a) => a.early).map((a) => a.waiting.task.id)).size;
 
   const undated = tasks.length - dated.length;
-  if (!dated.length)
-    return (
-      <EmptyState title="Belum ada tugas yang dijadwalkan">
-        Isi tanggal mulai atau tenggat pada tugas, lalu tugas itu muncul di garis waktu.
-      </EmptyState>
-    );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

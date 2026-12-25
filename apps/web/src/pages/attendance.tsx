@@ -30,6 +30,14 @@ import { LeaveForm, Leaves } from "./attendance/leaves";
 
 const TAB_LABEL: Record<AttendanceTab, string> = { saya: "Saya", tim: "Tim", rekap: "Rekap", pengajuan: "Izin & cuti", kalender: "Kalender" };
 
+/** Absensi sendiri diperbaiki orang lain, kecuali pemilik. */
+const useMayCorrect = () => {
+  const me = useMe();
+  return (person: Pick<Person, "id">) => person.id !== me.id || me.role === "owner";
+};
+/** Rekap bulan lama juga memuat orang yang sekarang sudah keluar. */
+const Left = ({ person }: { person: Person }) => !person.active && <span className="text-muted-foreground font-normal"> (nonaktif)</span>;
+
 interface Correcting {
   person: Pick<Person, "id" | "name">;
   date: string;
@@ -47,6 +55,7 @@ export function AttendancePage() {
   const pending = useLeaves().data?.filter((l) => l.status === "pending" && l.userId !== me.id).length ?? 0;
   const [correcting, setCorrecting] = useState<Correcting | null>(null);
   const [asking, setAsking] = useState(false);
+  const onCorrect = can(me, "attendance.edit") ? setCorrecting : undefined;
   return (
     <>
       <PageHeader title="Absensi">
@@ -72,8 +81,8 @@ export function AttendancePage() {
       />
       <div className="thin-scroll flex-1 overflow-y-auto">
         {tab === "saya" && <Mine />}
-        {tab === "tim" && <TeamToday onCorrect={setCorrecting} />}
-        {tab === "rekap" && <Recap onCorrect={setCorrecting} />}
+        {tab === "tim" && <TeamToday onCorrect={onCorrect} />}
+        {tab === "rekap" && <Recap onCorrect={onCorrect} />}
         {tab === "pengajuan" && <Leaves />}
         {tab === "kalender" && <AwayCalendar />}
       </div>
@@ -100,11 +109,17 @@ function Mine() {
   );
 }
 
-function MonthView({ person, onCorrect, initialMonth }: { person?: Person; onCorrect?: (c: Correcting) => void; initialMonth?: string }) {
+interface MonthViewProps {
+  person?: Person;
+  onCorrect?: ((c: Correcting) => void) | undefined;
+  initialMonth?: string;
+}
+function MonthView({ person, onCorrect, initialMonth }: MonthViewProps) {
+  const mayCorrect = useMayCorrect();
   const thisMonth = today().slice(0, 7);
   const [month, setMonth] = useState(initialMonth ?? thisMonth);
   const { data, error, refetch } = useAttendanceMonth(month, person?.id);
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void refetch()} />;
   if (!data) return <Skeleton className="h-96 rounded-xl" />;
   const { recap } = data;
   // Hari yang belum tiba tidak perlu memenuhi daftar, kecuali sudah ada izin atau libur bernama.
@@ -143,7 +158,7 @@ function MonthView({ person, onCorrect, initialMonth }: { person?: Person; onCor
                 {clock(d.record.checkInAt)}–{d.record.checkOutAt ? clock(d.record.checkOutAt) : "?"}
               </span>
             )}
-            {onCorrect && person && d.date <= today() && (
+            {onCorrect && person && mayCorrect(person) && d.date <= today() && (
               <Button
                 variant="ghost"
                 size="icon-xs"
@@ -161,10 +176,16 @@ function MonthView({ person, onCorrect, initialMonth }: { person?: Person; onCor
   );
 }
 
-function TeamToday({ onCorrect }: { onCorrect: (c: Correcting) => void }) {
+interface TeamProps {
+  /** Kosong = perannya hanya boleh melihat. */
+  onCorrect: ((c: Correcting) => void) | undefined;
+}
+
+function TeamToday({ onCorrect }: TeamProps) {
+  const mayCorrect = useMayCorrect();
   const now = today();
   const [date, setDate] = useState(now);
-  const { data, error, refetch } = useTeamDay(date);
+  const { data, error, refetch, isPlaceholderData } = useTeamDay(date);
   const counts = new Map<DayStatus, number>();
   for (const r of data?.rows ?? []) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
   return (
@@ -187,15 +208,18 @@ function TeamToday({ onCorrect }: { onCorrect: (c: Correcting) => void }) {
           {[...counts].map(([status, n]) => `${STATUS_LABEL[status]} ${n}`).join(" · ")}
         </p>
       </div>
-      {error && <LoadError error={error} retry={() => void refetch()} />}
+      {error && !data && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !error && <Skeleton className="m-4 h-60" />}
       {data?.rows.length === 0 && <EmptyState title="Belum ada anggota yang ikut absensi" />}
-      <ul>
+      <ul className={cn("transition-opacity", isPlaceholderData && "opacity-60")} aria-busy={isPlaceholderData}>
         {data?.rows.map(({ person, status, record }) => (
           <li key={person.id} className="flex items-center gap-3 border-b px-4 py-2.5 text-[13px]">
             <UserAvatar id={person.id} name={person.name} className="size-8 text-xs" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-medium">{person.name}</span>
+              <span className="block truncate font-medium">
+                {person.name}
+                <Left person={person} />
+              </span>
               <span className="text-muted-foreground block truncate text-xs">
                 {record && (
                   <span className="text-foreground sm:hidden">
@@ -224,9 +248,18 @@ function TeamToday({ onCorrect }: { onCorrect: (c: Correcting) => void }) {
               </span>
             )}
             <StatusBadge status={status} />
-            <Button variant="ghost" size="icon-sm" aria-label={`Perbaiki absensi ${person.name}`} onClick={() => onCorrect({ person, date, record })}>
-              <Pencil />
-            </Button>
+            {onCorrect && (
+              // Tanggalnya dari datanya, bukan dari pemilih: saat pindah hari, daftar lama masih tampil sebentar.
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={cn(!mayCorrect(person) && "invisible")}
+                aria-label={`Perbaiki absensi ${person.name}`}
+                onClick={() => onCorrect({ person, date: data.date, record })}
+              >
+                <Pencil />
+              </Button>
+            )}
           </li>
         ))}
       </ul>
@@ -234,7 +267,7 @@ function TeamToday({ onCorrect }: { onCorrect: (c: Correcting) => void }) {
   );
 }
 
-function Recap({ onCorrect }: { onCorrect: (c: Correcting) => void }) {
+function Recap({ onCorrect }: TeamProps) {
   const [month, setMonth] = useState(today().slice(0, 7));
   const { data, error, refetch } = useTeamRecap(month);
   const [open, setOpen] = useState<Person | null>(null);
@@ -249,7 +282,7 @@ function Recap({ onCorrect }: { onCorrect: (c: Correcting) => void }) {
           </a>
         </Button>
       </div>
-      {error && <LoadError error={error} retry={() => void refetch()} />}
+      {error && !data && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !error && <Skeleton className="m-4 h-60" />}
       {data && (
         <div className="thin-scroll overflow-x-auto">
@@ -272,7 +305,10 @@ function Recap({ onCorrect }: { onCorrect: (c: Correcting) => void }) {
                   <th scope="row" className="bg-background sticky left-0 border-b px-3 text-left font-medium">
                     <button type="button" className="flex items-center gap-2 py-2 hover:underline" onClick={() => setOpen(person)}>
                       <UserAvatar id={person.id} name={person.name} />
-                      <span className="max-w-36 truncate sm:max-w-none">{person.name}</span>
+                      <span className="max-w-36 truncate sm:max-w-none">
+                        {person.name}
+                        <Left person={person} />
+                      </span>
                     </button>
                   </th>
                   <Num n={r.hadir} />

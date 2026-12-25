@@ -134,7 +134,7 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
         </div>
       )}
 
-      {error && <LoadError error={error} retry={() => void refetch()} />}
+      {error && !entries && <LoadError error={error} retry={() => void refetch()} />}
       {!entries && !error && <Skeleton className="mt-2 h-11" />}
       {entries?.length === 0 && <p className="text-muted-foreground mt-1 text-[13px]">Belum ada waktu tercatat</p>}
       {shown && shown.length > 0 && (

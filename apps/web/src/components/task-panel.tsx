@@ -1,8 +1,7 @@
-import type { TaskCard, TaskDetail, TaskInput, UpdateTaskInput } from "@karsa/shared";
+import { formatDuration, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
 import { cn } from "cn";
 import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,7 +21,8 @@ import { ago, PRIORITY_LABEL, shortDate } from "@/lib/format";
 import { can, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask } from "@/lib/queries";
 import { Attachments } from "./attachments";
 import { AvatarStack, ColumnGlyph, LoadError, PriorityIcon, Skeleton, UserAvatar } from "./common";
-import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker } from "./pickers";
+import { copyText } from "./form";
+import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker, type ListChange } from "./pickers";
 import { PropertyButton } from "./property-button";
 import { RepeatField } from "./repeat-field";
 import { DueDate, TaskLabels } from "./task-card";
@@ -57,13 +57,17 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   const { data: board } = useBoard(task?.projectId);
   const [confirming, setConfirming] = useState(false);
   const update = useSend((input: UpdateTaskInput) => api.patch(`/tasks/${id}`, input), TASK_KEYS);
-  const remove = useSend(() => api.delete(`/tasks/${id}`), TASK_KEYS, "Tugas dihapus");
+  // Panelnya ditutup sebelum data disegarkan, supaya tugas yang baru dihapus tidak sempat tampil sebagai galat.
+  const remove = useSend(
+    async () => {
+      await api.delete(`/tasks/${id}`);
+      onClose();
+    },
+    TASK_KEYS,
+    "Tugas dihapus",
+  );
   const canEdit = can(me, "tasks.edit") && board !== undefined && !board.project.archived;
-
-  const copyLink = async () => {
-    await navigator.clipboard.writeText(`${location.origin}/proyek/${task?.projectId}?tugas=${id}`);
-    toast.success("Link tugas disalin");
-  };
+  const loggedMin = task ? [task, ...task.subtasks].reduce((sum, t) => sum + t.loggedMin, 0) : 0;
 
   return (
     <>
@@ -74,7 +78,13 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
         </SheetTitle>
         <SheetDescription className="sr-only">Isi, komentar, dan pengaturan tugas</SheetDescription>
         <div className="ml-auto flex items-center gap-0.5">
-          <Button variant="ghost" size="icon-sm" aria-label="Salin link tugas" onClick={copyLink}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Salin link tugas"
+            disabled={!task}
+            onClick={() => task && void copyText(`${location.origin}/proyek/${task.projectId}?tugas=${id}`, "Link tugas disalin")}
+          >
             <Link2 />
           </Button>
           {canEdit && task && (can(me, "tasks.delete") || task.createdBy === me.id) && (
@@ -97,7 +107,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
         </div>
       </header>
 
-      {error ? (
+      {error && !task ? (
         <LoadError error={error} retry={() => void refetch()} />
       ) : !task || !board ? (
         <div className="space-y-4 p-6">
@@ -140,7 +150,12 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             </div>
             <div className="order-3 space-y-7 px-4 pt-6 pb-8 md:mt-7 md:p-0">
               {!task.parentId && <Subtasks task={task} board={board.columns} canEdit={canEdit} onOpen={onOpen} />}
-              <Attachments target={{ taskId: task.id }} files={task.attachments} canAdd={can(me, "comments.write") && !board.project.archived} />
+              <Attachments
+                target={{ taskId: task.id }}
+                files={task.attachments}
+                canAdd={can(me, "comments.write") && !board.project.archived}
+                canDelete={(file) => !board.project.archived && (file.userId === me.id || can(me, "comments.moderate"))}
+              />
               <TaskLinks task={task} canEdit={canEdit} onOpen={onOpen} />
               {isStaff(me) && <TaskTime task={task} canEdit={canEdit} />}
               <Discussion task={task} archived={board.project.archived} />
@@ -165,7 +180,12 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
               </PriorityPicker>
             </Property>
             <Property name="Orang">
-              <Assignees task={task} disabled={!canEdit} onChange={(assigneeIds) => update.mutate({ assigneeIds })} />
+              <Assignees
+                task={task}
+                allowed={board.assignableIds}
+                disabled={!canEdit}
+                onChange={(assignees) => update.mutate({ assignees })}
+              />
             </Property>
             <Property name="Mulai">
               <DatePicker value={task.startDate} max={task.dueDate} align="end" onChange={(startDate) => update.mutate({ startDate })}>
@@ -189,7 +209,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
               </DatePicker>
             </Property>
             <Property name="Label">
-              <LabelPicker value={task.labelIds} align="end" onChange={(labelIds) => update.mutate({ labelIds })}>
+              <LabelPicker value={task.labelIds} align="end" onChange={(_, labels) => update.mutate({ labels })}>
                 <PropertyButton disabled={!canEdit} empty={!task.labelIds.length} tall className={cn(task.labelIds.length > 0 && "flex-wrap gap-x-3 gap-y-1")}>
                   {task.labelIds.length ? (
                     <TaskLabels ids={task.labelIds} />
@@ -221,11 +241,12 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             <AlertDialogTitle>Hapus tugas ini?</AlertDialogTitle>
             <AlertDialogDescription>
               “{task?.title}” beserta subtugas dan komentarnya akan hilang dan tidak bisa dikembalikan.
+              {loggedMin > 0 && ` Waktu kerja ${formatDuration(loggedMin)} yang tercatat di sini juga hilang dari laporan.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => remove.mutate(undefined, { onSuccess: onClose })}>
+            <AlertDialogAction variant="destructive" onClick={() => remove.mutate(undefined)}>
               Hapus tugas
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -244,11 +265,18 @@ function Property({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-function Assignees({ task, disabled, onChange }: { task: TaskCard; disabled: boolean; onChange: (ids: string[]) => void }) {
+interface AssigneesProps {
+  task: TaskCard;
+  allowed: string[];
+  disabled: boolean;
+  onChange: (change: ListChange) => void;
+}
+
+function Assignees({ task, allowed, disabled, onChange }: AssigneesProps) {
   const { data: people = [] } = usePeople();
   const chosen = people.filter((p) => task.assigneeIds.includes(p.id));
   return (
-    <AssigneePicker value={task.assigneeIds} onChange={onChange} align="end">
+    <AssigneePicker value={task.assigneeIds} allowed={allowed} onChange={(_, change) => onChange(change)} align="end">
       <PropertyButton disabled={disabled} empty={!chosen.length} tall={chosen.length > 0} className={cn(chosen.length > 1 && "flex-col items-start gap-1")}>
         {chosen.length ? (
           chosen.map((p) => (
@@ -268,7 +296,7 @@ function Assignees({ task, disabled, onChange }: { task: TaskCard; disabled: boo
   );
 }
 
-/** Teks yang tersimpan sendiri saat ditinggalkan. Perubahan dari orang lain masuk selama kita tidak sedang mengetik. */
+/** Teks yang tersimpan sendiri saat ditinggalkan. Perubahan dari orang lain masuk selama kita belum mengetik apa pun. */
 function AutosaveText({
   label,
   value,
@@ -291,21 +319,25 @@ function AutosaveText({
   className?: string;
 }) {
   const [text, setText] = useState(value);
-  const editing = useRef(false);
+  /** Isi tersimpan saat mulai diketik. null = belum diubah. */
+  const base = useRef<string | null>(null);
   const latest = useRef({ text, value, onSave });
   latest.current = { text, value, onSave };
   useEffect(() => {
-    if (!editing.current) setText(value);
+    if (base.current === null) setText(value);
   }, [value]);
 
   const save = () => {
+    const from = base.current;
+    if (from === null) return;
+    base.current = null;
     const now = latest.current;
     const next = singleLine ? now.text.replace(/\s+/g, " ").trim() : now.text.trimEnd();
-    if (required && !next) return setText(now.value);
-    if (next !== now.value) now.onSave(next);
+    if ((required && !next) || next === from) setText(now.value);
+    else now.onSave(next);
   };
   // Panel bisa ditutup dengan Esc sebelum kotak ini sempat kehilangan fokus.
-  useEffect(() => () => void (editing.current && save()), []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => save, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (readOnly)
     return <p className={cn("break-words whitespace-pre-wrap", !value && "text-muted-foreground", className)}>{value || placeholder}</p>;
@@ -316,12 +348,11 @@ function AutosaveText({
       rows={1}
       maxLength={maxLength}
       placeholder={placeholder}
-      onFocus={() => (editing.current = true)}
-      onBlur={() => {
-        editing.current = false;
-        save();
+      onBlur={save}
+      onChange={(e) => {
+        base.current ??= value;
+        setText(e.target.value);
       }}
-      onChange={(e) => setText(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === "Enter" && (singleLine || e.ctrlKey || e.metaKey)) {
           e.preventDefault();
@@ -397,8 +428,10 @@ function Subtasks({
           className="mt-1 flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!title.trim() || create.isPending) return;
-            create.mutate({ title, parentId: task.id }, { onSuccess: () => setTitle("") });
+            if (!title.trim()) return;
+            // Dikosongkan sekarang, supaya yang diketik berikutnya tidak ikut terhapus saat jawabannya datang.
+            setTitle("");
+            create.mutateAsync({ title, parentId: task.id }).catch(() => setTitle((now) => now || title));
           }}
         >
           <input
@@ -415,7 +448,7 @@ function Subtasks({
             aria-label="Nama subtugas"
             className="border-input focus-visible:border-ring focus-visible:ring-ring/50 h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2.5 text-base outline-none focus-visible:ring-[3px] sm:text-[13px]"
           />
-          <Button type="submit" size="sm" disabled={!title.trim() || create.isPending}>
+          <Button type="submit" size="sm" disabled={!title.trim()}>
             Tambah
           </Button>
         </form>
@@ -441,8 +474,9 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
   ].sort((a, b) => a.at.localeCompare(b.at));
 
   const submit = () => {
-    if (!body.trim() || send.isPending) return;
-    send.mutate({ body, visibleToClient }, { onSuccess: () => setBody("") });
+    if (!body.trim()) return;
+    setBody("");
+    send.mutateAsync({ body, visibleToClient }).catch(() => setBody((now) => now || body));
   };
 
   return (
@@ -469,7 +503,7 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
                     <Eye className="size-3.5" aria-hidden /> Terlihat klien
                   </span>
                 )}
-                {(entry.item.userId === me.id || can(me, "comments.moderate")) && (
+                {!archived && (entry.item.userId === me.id || can(me, "comments.moderate")) && (
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -488,7 +522,7 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
       </ul>
       {!entries.length && <p className="text-muted-foreground text-[13px]">Belum ada komentar</p>}
 
-      {!archived && (
+      {!archived && can(me, "comments.write") && (
         <form
           className="focus-within:border-ring mt-4 rounded-lg border"
           onSubmit={(e) => {
@@ -521,7 +555,7 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
                 {visibleToClient ? "Klien bisa membaca" : "Hanya tim"}
               </Button>
             )}
-            <Button type="submit" size="icon-xs" className="ml-auto size-7" aria-label="Kirim komentar" disabled={!body.trim() || send.isPending}>
+            <Button type="submit" size="icon-xs" className="ml-auto size-7" aria-label="Kirim komentar" disabled={!body.trim()}>
               <ArrowUp className="size-4" />
             </Button>
           </div>

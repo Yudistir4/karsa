@@ -28,7 +28,7 @@ export function LeaveTypes() {
         title="Jenis izin"
         description="Pilihan yang muncul saat orang mengajukan izin. Yang dimatikan tidak bisa dipilih lagi, tapi riwayatnya tetap ada."
       >
-        {error && <LoadError error={error} retry={() => void refetch()} />}
+        {error && !data && <LoadError error={error} retry={() => void refetch()} />}
         {!data && !error && <Skeleton className="h-32 rounded-lg" />}
         {data && (
           <ul className="divide-y rounded-lg border">
@@ -67,13 +67,7 @@ export function LeaveTypes() {
         title="Jatah per orang"
         description="Untuk orang yang jatahnya berbeda, misalnya baru bergabung di tengah tahun. Kosongkan isiannya untuk kembali ke jatah umum."
       >
-        {can(me, "attendance.view") || can(me, "leaves.decide") ? (
-          <Quotas types={data ?? []} />
-        ) : (
-          <p className="text-muted-foreground text-[13px]">
-            Peranmu belum punya akses untuk melihat izin anggota, jadi daftarnya tidak ditampilkan.
-          </p>
-        )}
+        <Quotas types={data ?? []} />
       </Section>
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="sm:max-w-md">
@@ -195,7 +189,7 @@ function Quotas({ types }: { types: LeaveKind[] }) {
           ))}
         </SelectContent>
       </Select>
-      {error && <LoadError error={error} retry={() => void refetch()} />}
+      {error && !data && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !error && <Skeleton className="h-40 rounded-lg" />}
       {data && !columns.length && (
         <p className="text-muted-foreground text-[13px]">
@@ -225,7 +219,7 @@ function Quotas({ types }: { types: LeaveKind[] }) {
                   <th scope="row" className="bg-background sticky left-0 px-3 py-2 text-left font-medium">
                     <span className="flex items-center gap-2">
                       <UserAvatar id={person.id} name={person.name} />
-                      <span className="max-w-28 truncate sm:max-w-44">{person.name}</span>
+                      <span className="max-w-28 truncate sm:max-w-44">{person.active ? person.name : `${person.name} (nonaktif)`}</span>
                     </span>
                   </th>
                   {columns.map((t) => {

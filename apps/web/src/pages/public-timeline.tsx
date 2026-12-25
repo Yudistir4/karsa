@@ -33,12 +33,12 @@ export function PublicTimelinePage() {
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-muted-foreground text-[13px]">{data.workspaceName}</p>
-            <h1 className="mt-1 flex items-center gap-2.5 text-2xl font-semibold text-balance">
+            <h1 className="mt-1 flex items-center gap-2.5 text-2xl font-semibold text-balance wrap-anywhere">
               <span className={cn("size-2.5 shrink-0 rounded-full", DOT[data.color])} aria-hidden />
               {data.projectName}
             </h1>
             {data.description && (
-              <p className="text-muted-foreground mt-2 max-w-prose text-sm text-pretty whitespace-pre-wrap">{data.description}</p>
+              <p className="text-muted-foreground mt-2 max-w-prose text-sm text-pretty wrap-anywhere whitespace-pre-wrap">{data.description}</p>
             )}
           </div>
           <Button variant="ghost" size="icon-sm" aria-label={dark ? "Pakai mode terang" : "Pakai mode gelap"} onClick={toggle}>
@@ -74,7 +74,7 @@ export function PublicTimelinePage() {
                 <ul className="mt-2 space-y-2">
                   {items.map((t) => (
                     <li key={t.id} className="text-[13px]">
-                      <p className="text-pretty">{t.title}</p>
+                      <p className="text-pretty wrap-anywhere">{t.title}</p>
                       {(t.startDate ?? t.dueDate) && (
                         <p className="text-muted-foreground text-xs">{dateRange((t.startDate ?? t.dueDate)!, (t.dueDate ?? t.startDate)!)}</p>
                       )}

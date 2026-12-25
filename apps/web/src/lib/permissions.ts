@@ -42,7 +42,7 @@ export const PERMISSION_TEXT: Record<Permission, { group: (typeof GROUPS)[number
   "time.team": {
     group: "Waktu",
     label: "Melihat waktu kerja semua orang",
-    hint: "Termasuk memperbaiki catatannya. Tanpa ini dia hanya melihat catatannya sendiri.",
+    hint: "Laporan waktu seluruh tim, termasuk memperbaiki catatannya. Tanpa ini laporannya hanya berisi catatan sendiri; waktu per tugas tetap terlihat di tugasnya.",
   },
   "attendance.view": {
     group: "Absensi",

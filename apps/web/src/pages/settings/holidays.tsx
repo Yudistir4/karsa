@@ -27,7 +27,7 @@ export function Holidays() {
     >
       <National />
       <AddHoliday />
-      {error && <LoadError error={error} retry={() => void refetch()} />}
+      {error && !data && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !error && <Skeleton className="h-32 rounded-lg" />}
       {data && !data.length && (
         <p className="text-muted-foreground text-[13px]">Belum ada hari libur. Isi dari daftar resmi, atau tambah sendiri.</p>

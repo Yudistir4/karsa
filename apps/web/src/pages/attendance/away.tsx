@@ -1,4 +1,4 @@
-import { weekday, type AwayDay } from "@karsa/shared";
+import { isWorkday, type AwayDay } from "@karsa/shared";
 import { cn } from "cn";
 import { useState } from "react";
 import { MonthNav } from "@/components/calendar-layout";
@@ -27,14 +27,14 @@ export function AwayCalendar() {
   const holidays = useHolidays();
   const settings = useSettings();
   const queries = [away, holidays, settings];
-  const failed = queries.find((q) => q.error);
+  const failed = queries.find((q) => q.error && !q.data);
   const seesTeam = can(me, "attendance.view") || can(me, "leaves.decide");
 
   const names = new Map(holidays.data?.map((h) => [h.date, h.name]));
   const days: Day[] = dates.map((date) => {
     const holiday = names.get(date);
     // Di hari libur semua orang memang tidak masuk, jadi yang cuti tidak perlu disebut.
-    const open = !holiday && settings.data?.workDays.includes(weekday(date));
+    const open = !holiday && settings.data && isWorkday(date, settings.data);
     return { date, holiday, away: open ? (away.data ?? []).filter((a) => a.startDate <= date && a.endDate >= date) : [] };
   });
   const inMonth = days.filter((d) => d.date.startsWith(month) && (d.holiday || d.away.length));

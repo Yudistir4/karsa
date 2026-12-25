@@ -1,7 +1,8 @@
 import { LABEL_COLORS, PRIORITIES, type Column, type LabelColor, type Priority } from "@karsa/shared";
 import { cn } from "cn";
 import { Check, Plus, X } from "lucide-react";
-import { useState, type ReactElement } from "react";
+import { defaultFilter } from "cmdk";
+import { useRef, useState, type ReactElement } from "react";
 import { id as indonesian } from "react-day-picker/locale/id";
 import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
@@ -95,30 +96,69 @@ export function PriorityPicker({
   );
 }
 
-const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+/** Satu ketukan di daftar. Yang dikirim ke server ini, bukan daftar penuhnya, supaya pilihan orang lain tidak ikut tertimpa. */
+export interface ListChange {
+  add: string[];
+  remove: string[];
+}
+interface ManyPickerProps extends PickerProps {
+  value: string[];
+  onChange: (ids: string[], change: ListChange) => void;
+}
+
+/** Pilihan selama daftarnya terbuka. Disimpan di sini, karena `value` baru berubah setelah server menjawab. */
+function useSelection(value: string[], onChange: ManyPickerProps["onChange"]) {
+  const saved = useRef(value);
+  saved.current = value;
+  const picked = useRef<string[] | null>(null);
+  const [shown, setShown] = useState<string[] | null>(null);
+  const set = (next: string[] | null) => {
+    picked.current = next;
+    setShown(next);
+  };
+  return {
+    chosen: shown ?? value,
+    follow: (open: boolean) => set(open ? saved.current : null),
+    toggle: (id: string) => {
+      const now = picked.current ?? saved.current;
+      const on = now.includes(id);
+      const next = on ? now.filter((x) => x !== id) : [...now, id];
+      if (picked.current) set(next);
+      onChange(next, on ? { add: [], remove: [id] } : { add: [id], remove: [] });
+    },
+  };
+}
+
+/** Cocokkan dengan namanya saja. Bawaannya ikut mencari di `value`, yang di sini berupa id acak. */
+const byName: typeof defaultFilter = (_, search, keywords) => defaultFilter((keywords ?? []).join(" "), search.trim());
 
 export function AssigneePicker({
   value,
   onChange,
   children,
   align = "start",
-}: PickerProps & { value: string[]; onChange: (ids: string[]) => void }) {
+  allowed,
+}: ManyPickerProps & {
+  /** Yang bisa membuka proyeknya. */
+  allowed: string[] | undefined;
+}) {
   const { data: people = [] } = usePeople();
-  const choices = people.filter((p) => p.active && !p.external);
+  const { chosen, follow, toggle } = useSelection(value, onChange);
+  const choices = people.filter((p) => allowed?.includes(p.id) || chosen.includes(p.id));
   return (
-    <Popover>
+    <Popover onOpenChange={follow}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align={align} className="w-60 p-0">
-        <Command>
+        <Command filter={byName}>
           <CommandInput placeholder="Cari orang" />
           <CommandList>
             <CommandEmpty>Tidak ada yang cocok</CommandEmpty>
             <CommandGroup>
               {choices.map((p) => (
-                <CommandItem key={p.id} value={p.id} keywords={[p.name]} onSelect={() => onChange(toggle(value, p.id))}>
+                <CommandItem key={p.id} value={p.id} keywords={[p.name]} onSelect={() => toggle(p.id)}>
                   <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />
                   <span className="truncate">{p.name}</span>
-                  {value.includes(p.id) && <Check className="ml-auto" />}
+                  {chosen.includes(p.id) && <Check className="ml-auto" />}
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -129,13 +169,9 @@ export function AssigneePicker({
   );
 }
 
-export function LabelPicker({
-  value,
-  onChange,
-  children,
-  align = "start",
-}: PickerProps & { value: string[]; onChange: (ids: string[]) => void }) {
+export function LabelPicker({ value, onChange, children, align = "start" }: ManyPickerProps) {
   const { data: labels = [] } = useLabels();
+  const { chosen, follow, toggle } = useSelection(value, onChange);
   const [query, setQuery] = useState("");
   const create = useSend(
     (input: { name: string; color: LabelColor }) => api.post<{ id: string }>("/labels", input),
@@ -144,10 +180,15 @@ export function LabelPicker({
   const name = query.trim();
   const exists = labels.some((l) => l.name.toLowerCase() === name.toLowerCase());
   return (
-    <Popover onOpenChange={(open) => !open && setQuery("")}>
+    <Popover
+      onOpenChange={(open) => {
+        follow(open);
+        if (!open) setQuery("");
+      }}
+    >
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align={align} className="w-60 p-0">
-        <Command>
+        <Command filter={byName}>
           <CommandInput placeholder="Cari atau buat label" value={query} onValueChange={setQuery} />
           <CommandList>
             {!labels.length && !name && (
@@ -155,10 +196,10 @@ export function LabelPicker({
             )}
             <CommandGroup>
               {labels.map((l) => (
-                <CommandItem key={l.id} value={l.id} keywords={[l.name]} onSelect={() => onChange(toggle(value, l.id))}>
+                <CommandItem key={l.id} value={l.id} keywords={[l.name]} onSelect={() => toggle(l.id)}>
                   <span className={cn("size-2 rounded-full", DOT[l.color])} />
                   {l.name}
-                  {value.includes(l.id) && <Check className="ml-auto" />}
+                  {chosen.includes(l.id) && <Check className="ml-auto" />}
                 </CommandItem>
               ))}
               {name && !exists && (
@@ -171,7 +212,7 @@ export function LabelPicker({
                       { name, color: LABEL_COLORS[labels.length % LABEL_COLORS.length]! },
                       {
                         onSuccess: (label) => {
-                          onChange([...value, label.id]);
+                          toggle(label.id);
                           setQuery("");
                         },
                       },

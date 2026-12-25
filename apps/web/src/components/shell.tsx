@@ -20,6 +20,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -152,8 +153,12 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
   const [showArchived, setShowArchived] = useState(false);
 
   const signOut = async () => {
-    await api.post("/auth/logout");
-    location.assign("/");
+    try {
+      await api.post("/auth/logout");
+      location.assign("/");
+    } catch (err) {
+      toast.error(`Belum keluar. ${(err as Error).message}`);
+    }
   };
   const projectLink = (p: (typeof projects)[number]) => (
     <Link key={p.id} to="/proyek/$projectId" params={{ projectId: p.id }} className={item} activeProps={activeItem}>

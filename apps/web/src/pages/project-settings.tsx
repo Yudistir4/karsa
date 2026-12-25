@@ -38,7 +38,7 @@ export function ProjectSettingsPage() {
         }
       />
       <div className="thin-scroll flex-1 overflow-y-auto">
-        {error && <LoadError error={error} retry={() => void refetch()} />}
+        {error && !board && <LoadError error={error} retry={() => void refetch()} />}
         {!board && !error && <Skeleton className="m-6 h-60" />}
         {board && !board.project.canManage && (
           <EmptyState

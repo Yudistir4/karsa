@@ -42,7 +42,7 @@ export function MyTasksPage() {
         />
       </PageHeader>
       <div className="thin-scroll flex-1 overflow-y-auto">
-        {error && <LoadError error={error} retry={() => void refetch()} />}
+        {error && !data && <LoadError error={error} retry={() => void refetch()} />}
         {!data && !error && <Skeleton className="m-4 h-40" />}
         {groups?.length === 0 && (
           <EmptyState title={show === "selesai" ? "Belum ada yang selesai" : "Tidak ada tugas untukmu"}>

@@ -51,10 +51,7 @@ function EmailRow({ prefs }: { prefs: NotifyPrefs }) {
 
 function WhatsAppRow({ prefs }: { prefs: NotifyPrefs }) {
   const saved = readablePhone(prefs.phone);
-  const [phone, setPhone] = useState(saved);
   const save = useSavePrefs();
-  const savePhone = useSavePrefs(phone.trim() ? "Nomor disimpan" : "Nomor dihapus");
-  const changed = phone.trim() !== saved;
   let detail = "Isi dan simpan nomormu dulu, baru bisa dinyalakan.";
   if (!prefs.waReady) detail = "WhatsApp belum disiapkan di server. Admin perlu memasangnya dulu.";
   else if (saved) detail = `Dikirim ke ${saved}`;
@@ -67,38 +64,95 @@ function WhatsAppRow({ prefs }: { prefs: NotifyPrefs }) {
       disabled={save.isPending || (!prefs.notifyWa && (!prefs.waReady || !saved))}
       onChange={(notifyWa) => save.mutate({ notifyWa })}
     >
-      {(prefs.waReady || saved) && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            savePhone.mutate({ phone: withCountryCode(phone) }, { onSuccess: (next) => setPhone(readablePhone(next.phone)) });
+      {(prefs.waReady || saved) && <PhoneForm key={saved} saved={saved} on={prefs.notifyWa} />}
+      {prefs.waReady && saved && <TestButton channel="wa" sent={`Terkirim ke ${saved}`} />}
+    </Row>
+  );
+}
+
+/** Nomor baru dipastikan dulu lewat kode, supaya kabar tugas tidak nyasar ke orang lain karena salah ketik. */
+function PhoneForm({ saved, on }: { saved: string; on: boolean }) {
+  const [phone, setPhone] = useState(saved);
+  const [code, setCode] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const typed = phone.trim();
+  const remove = useSavePrefs("Nomor dihapus");
+  const request = useSend((input: { phone: string }) => api.post("/me/notify/phone", input), []);
+  const confirm = useSend(
+    (input: { code: string }) => api.post<NotifyPrefs>("/me/notify/phone/confirm", input),
+    ["notify-prefs"],
+    "Nomor disimpan",
+  );
+  if (sentTo)
+    return (
+      <form
+        className="grid gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          confirm.mutate({ code });
+        }}
+      >
+        <Field label="Kode 6 angka" hint={`Dikirim lewat WhatsApp ke ${sentTo}, berlaku 10 menit.`}>
+          {(id) => (
+            <div className="flex max-w-sm gap-2">
+              <Input
+                id={id}
+                autoFocus
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                className="tabular-nums"
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              />
+              <Button type="submit" disabled={code.length !== 6 || confirm.isPending}>
+                Pastikan
+              </Button>
+            </div>
+          )}
+        </Field>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground -ml-3 justify-self-start"
+          onClick={() => {
+            setSentTo(null);
+            setCode("");
           }}
         >
-          <Field
-            label="Nomor WhatsApp"
-            hint={prefs.notifyWa && !phone.trim() ? "Kalau nomornya dihapus, WhatsApp ikut mati." : undefined}
-          >
-            {(id) => (
-              <div className="flex max-w-sm gap-2">
-                <Input
-                  id={id}
-                  type="tel"
-                  autoComplete="tel"
-                  maxLength={30}
-                  placeholder="0812-3456-7890"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
-                <Button type="submit" variant="outline" disabled={!changed || savePhone.isPending}>
-                  Simpan
-                </Button>
-              </div>
-            )}
-          </Field>
-        </form>
-      )}
-      {prefs.waReady && saved && <TestButton channel="wa" sent={`Terkirim ke ${saved}`} disabled={changed} />}
-    </Row>
+          Ganti nomor
+        </Button>
+      </form>
+    );
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (typed) request.mutate({ phone: withCountryCode(typed) }, { onSuccess: () => setSentTo(typed) });
+        else remove.mutate({ phone: null });
+      }}
+    >
+      <Field label="Nomor WhatsApp" hint={on && !typed ? "Kalau nomornya dihapus, WhatsApp ikut mati." : undefined}>
+        {(id) => (
+          <div className="flex max-w-sm gap-2">
+            <Input
+              id={id}
+              type="tel"
+              autoComplete="tel"
+              maxLength={30}
+              placeholder="0812-3456-7890"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+            <Button type="submit" variant="outline" disabled={typed === saved || request.isPending || remove.isPending}>
+              {typed || !saved ? "Kirim kode" : "Hapus"}
+            </Button>
+          </div>
+        )}
+      </Field>
+    </form>
   );
 }
 
@@ -137,7 +191,7 @@ function Row({
   );
 }
 
-function TestButton({ channel, sent, disabled = false }: { channel: "email" | "wa"; sent: string; disabled?: boolean }) {
+function TestButton({ channel, sent }: { channel: "email" | "wa"; sent: string }) {
   const test = useSend(() => api.post("/me/notify/test", { channel }), [], sent);
   return (
     <Button
@@ -145,7 +199,7 @@ function TestButton({ channel, sent, disabled = false }: { channel: "email" | "w
       variant="outline"
       size="sm"
       className="justify-self-start"
-      disabled={disabled || test.isPending}
+      disabled={test.isPending}
       onClick={() => test.mutate(undefined)}
     >
       <Send /> {test.isPending ? "Mengirim…" : "Kirim percobaan"}
@@ -162,8 +216,4 @@ function readablePhone(digits: string | null): string {
 }
 
 /** Orang sering menulis nomornya tanpa 0 di depan. Tanpa ini, "812…" terbaca sebagai nomor Jepang. */
-function withCountryCode(typed: string): string | null {
-  const phone = typed.trim();
-  if (!phone) return null;
-  return phone.startsWith("8") ? `0${phone}` : phone;
-}
+const withCountryCode = (phone: string) => (phone.startsWith("8") ? `0${phone}` : phone);

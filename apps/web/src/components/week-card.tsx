@@ -1,4 +1,4 @@
-import { addDays, formatDuration, weekday, type AttendanceDay } from "@karsa/shared";
+import { addDays, formatDuration, isWorkday, weekday, type AttendanceDay, type Settings } from "@karsa/shared";
 import { cn } from "cn";
 import { clock, STATUS_LABEL, weekdayName } from "@/lib/format";
 import { useAttendanceMonth } from "@/lib/queries";
@@ -7,14 +7,14 @@ import { useAttendanceMonth } from "@/lib/queries";
 const REASON = ["izin", "sakit", "cuti", "libur"];
 
 /** Kartu absen minggu ini, seperti kartu kertas di mesin absen: satu lajur per hari, jam masuk di atas jam pulang. */
-export function WeekCard({ date, workDays }: { date: string; workDays: number[] }) {
+export function WeekCard({ date, rules }: { date: string; rules: Settings }) {
   const monday = addDays(date, -((weekday(date) + 6) % 7));
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   // Minggu di ujung bulan terbagi ke dua bulan. Kalau bulannya sama, permintaannya juga cuma satu.
   const first = useAttendanceMonth(monday.slice(0, 7)).data;
   const last = useAttendanceMonth(week[6]!.slice(0, 7)).data;
   const byDate = new Map([first, last].flatMap((m) => m?.days ?? []).map((d) => [d.date, d]));
-  const days = week.filter((d) => workDays.includes(weekday(d)) || byDate.get(d)?.record);
+  const days = week.filter((d) => isWorkday(d, rules) || byDate.get(d)?.record);
   const records = days.map((d) => byDate.get(d)?.record).filter((r) => r != null);
   const late = records.filter((r) => r.lateMinutes > 0).length;
   const worked = records.reduce((sum, r) => sum + r.workedMinutes, 0);

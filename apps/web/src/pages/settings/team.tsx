@@ -11,7 +11,7 @@ import { StorageUsage } from "./storage";
 
 export function TeamSettings() {
   const { data, error, refetch } = useSettings();
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void refetch()} />;
   if (!data) return <Skeleton className="h-96" />;
   return (
     <>

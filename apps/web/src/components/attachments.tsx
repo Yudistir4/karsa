@@ -70,7 +70,13 @@ function namePasted(file: File): File {
 }
 
 /** Lampiran tugas sebagai satu bagian panel, atau bukti izin sebagai daftar ringkas di dalam barisnya. */
-export function Attachments({ target, files, canAdd }: { target: AttachmentTarget; files: Attachment[]; canAdd: boolean }) {
+interface AttachmentsProps {
+  target: AttachmentTarget;
+  files: Attachment[];
+  canAdd: boolean;
+  canDelete: (file: Attachment) => boolean;
+}
+export function Attachments({ target, files, canAdd, canDelete }: AttachmentsProps) {
   const forTask = "taskId" in target;
   const path = forTask ? `/tasks/${target.taskId}/attachments` : `/leaves/${target.leaveId}/attachments`;
   const refresh = forTask ? TASK_KEYS : ["leaves"];
@@ -106,7 +112,7 @@ export function Attachments({ target, files, canAdd }: { target: AttachmentTarge
   const pictures = forTask ? files.filter((f) => pictureUrl(f)) : [];
   const others = files.filter((f) => !pictures.includes(f));
   const menu = (file: Attachment, className?: string) => (
-    <FileMenu file={file} forTask={forTask} canEdit={canAdd} refresh={refresh} {...(className ? { className } : {})} />
+    <FileMenu file={file} forTask={forTask} canEdit={canAdd} canDelete={canDelete(file)} refresh={refresh} {...(className ? { className } : {})} />
   );
 
   return (
@@ -247,12 +253,14 @@ function FileMenu({
   file,
   forTask,
   canEdit,
+  canDelete,
   refresh,
   className,
 }: {
   file: Attachment;
   forTask: boolean;
   canEdit: boolean;
+  canDelete: boolean;
   refresh: string[];
   className?: string;
 }) {
@@ -264,7 +272,6 @@ function FileMenu({
   // Berkas dari klien selalu terlihat olehnya.
   const fromClient = people?.find((p) => p.id === file.userId)?.external;
   const canShare = forTask && canEdit && can(me, "tasks.edit") && !fromClient;
-  const canDelete = file.userId === me.id || can(me, forTask ? "comments.moderate" : "leaves.decide");
   return (
     <>
       <DropdownMenu>

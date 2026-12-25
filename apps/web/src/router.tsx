@@ -88,10 +88,11 @@ export const router = createRouter({
       }
     />
   ),
-  defaultErrorComponent: ({ error, reset }) => (
+  // Dimuat ulang penuh: penyebab tersering adalah versi baru yang baru dipasang, dan berkas lamanya sudah tidak ada.
+  defaultErrorComponent: ({ error }) => (
     <>
       <PageHeader title="Ada yang salah" />
-      <LoadError error={error as Error} retry={reset} />
+      <LoadError error={error as Error} retry={() => window.location.reload()} />
     </>
   ),
 });

@@ -14,8 +14,8 @@ export function Profile() {
   const saveName = useSend((input: { name: string }) => api.patch("/me", input), ["state", "people", "members"], "Nama disimpan");
   const savePassword = useSend(
     (input: { currentPassword: string; newPassword: string }) => api.patch("/me", input),
-    [],
-    "Kata sandi diganti. Perangkat lain harus masuk ulang.",
+    ["tokens"],
+    "Kata sandi diganti. Perangkat lain harus masuk ulang, dan kunci MCP-mu dihapus.",
   );
   return (
     <>
@@ -57,7 +57,7 @@ export function Profile() {
           <Field label="Kata sandi sekarang">
             {(id) => <Input id={id} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />}
           </Field>
-          <Field label="Kata sandi baru" hint="Minimal 8 huruf.">
+          <Field label="Kata sandi baru" hint="Minimal 8 huruf. Setelah diganti, perangkat lain harus masuk ulang dan kunci MCP perlu dibuat lagi.">
             {(id) => (
               <Input id={id} type="password" autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
             )}

@@ -2,7 +2,6 @@ import type { Priority, TaskInput } from "@karsa/shared";
 import { cn } from "cn";
 import { CalendarDays, CalendarPlus, ChevronRight, Tag, UserRound } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useState, type ComponentProps, type ReactNode } from "react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -37,7 +36,7 @@ export function NewTaskProvider({ children }: { children: ReactNode }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           showCloseButton={false}
-          className="top-[8%] translate-y-0 gap-0 p-0 sm:top-[14%] sm:max-w-xl"
+          className="top-[8%] max-h-[calc(92dvh-1rem)] translate-y-0 gap-0 p-0 sm:top-[14%] sm:max-h-[calc(86dvh-1rem)] sm:max-w-xl"
           aria-describedby={undefined}
         >
           {state && <NewTaskForm key={state.key} defaults={state.defaults} close={() => setOpen(false)} />}
@@ -64,7 +63,8 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
   const { data: people = [] } = usePeople();
   const choices = projects.filter((p) => !p.archived);
   const [pickedProject, setProject] = useState(defaults.projectId);
-  const projectId = pickedProject ?? choices[0]?.id;
+  // Bawaannya bisa menunjuk proyek yang sudah diarsipkan, misalnya saat dibuka dari halamannya.
+  const projectId = choices.some((p) => p.id === pickedProject) ? pickedProject : choices[0]?.id;
   const { data: board } = useBoard(projectId);
 
   const [title, setTitle] = useState("");
@@ -73,14 +73,25 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
   const [priority, setPriority] = useState<Priority>("none");
   const [startDate, setStart] = useState<string | null>(null);
   const [dueDate, setDue] = useState<string | null>(defaults.dueDate ?? null);
-  const [assigneeIds, setAssignees] = useState<string[]>([]);
+  const [pickedPeople, setAssignees] = useState<string[]>([]);
   const [labelIds, setLabels] = useState<string[]>([]);
   const [more, setMore] = useState(false);
+  const [sending, setSending] = useState(false);
 
   const columnId = pickedColumn === undefined ? board?.columns[0]?.id : pickedColumn;
   const column = board?.columns.find((c) => c.id === columnId);
-  const create = useSend((input: TaskInput) => api.post<{ id: string }>(`/projects/${projectId}/tasks`, input), TASK_KEYS);
-  const ready = Boolean(title.trim() && projectId) && !create.isPending;
+  const create = useSend(async (input: TaskInput) => {
+    setSending(true);
+    try {
+      await api.post(`/projects/${projectId}/tasks`, input);
+      if (!more) close();
+    } finally {
+      setSending(false);
+    }
+  }, TASK_KEYS, "Tugas dibuat");
+  // Yang sudah dipilih untuk proyek lain belum tentu bisa membuka proyek ini.
+  const assigneeIds = board ? pickedPeople.filter((id) => board.assignableIds.includes(id)) : pickedPeople;
+  const ready = Boolean(title.trim() && projectId) && !sending;
   const assigneeText = useMemo(() => {
     const [first] = assigneeIds;
     if (!first) return "Tugaskan";
@@ -89,17 +100,17 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
 
   const submit = () => {
     if (!ready) return;
-    create.mutate(
-      { title, description, priority, startDate, dueDate, assigneeIds, labelIds, ...(columnId === undefined ? {} : { columnId }) },
-      {
-        onSuccess: () => {
-          toast.success("Tugas dibuat");
-          if (!more) return close();
-          setTitle("");
-          setDescription("");
-        },
-      },
-    );
+    if (more) {
+      // Langsung siap untuk tugas berikutnya. Kalau gagal, isinya dikembalikan selama belum ditimpa.
+      setTitle("");
+      setDescription("");
+    }
+    create
+      .mutateAsync({ title, description, priority, startDate, dueDate, assigneeIds, labelIds, ...(columnId === undefined ? {} : { columnId }) })
+      .catch(() => {
+        setTitle((now) => now || title);
+        setDescription((now) => now || description);
+      });
   };
 
   return (
@@ -166,7 +177,7 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
             {PRIORITY_LABEL[priority]}
           </Chip>
         </PriorityPicker>
-        <AssigneePicker value={assigneeIds} onChange={setAssignees}>
+        <AssigneePicker value={assigneeIds} allowed={board?.assignableIds} onChange={setAssignees}>
           <Chip active={assigneeIds.length > 0}>
             <UserRound className="size-3.5" />
             {assigneeText}

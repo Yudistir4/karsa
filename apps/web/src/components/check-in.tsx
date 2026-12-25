@@ -59,7 +59,7 @@ export function CheckInCard() {
   );
   const checkOut = useSend(() => api.post("/attendance/out", {}), ["attendance"], "Absen pulang tercatat");
 
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void refetch()} />;
   if (!data) return <Skeleton className="h-44 rounded-xl" />;
   if (!me.tracked)
     return (
@@ -128,7 +128,7 @@ export function CheckInCard() {
                 ? `${clock(record.checkInAt)}–${clock(record.checkOutAt)}, ${formatDuration(record.workedMinutes)}`
                 : `Masuk ${clock(record.checkInAt)}, sudah ${formatDuration(elapsed)}`}
             </p>
-            <p className="text-muted-foreground mt-0.5 text-xs">
+            <p className="text-muted-foreground mt-0.5 text-xs wrap-anywhere">
               {MODE_LABEL[record.mode]}
               {record.date !== date && ` · mulai ${shortDate(record.date)}`}
               {record.lateMinutes > 0 && ` · terlambat ${formatDuration(record.lateMinutes)}`}
@@ -142,7 +142,7 @@ export function CheckInCard() {
           </div>
         )}
       </div>
-      <WeekCard date={date} workDays={settings.workDays} />
+      <WeekCard date={date} rules={settings} />
     </section>
   );
 }

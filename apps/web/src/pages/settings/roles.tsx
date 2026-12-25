@@ -46,7 +46,7 @@ export function RolesSettings() {
     setChosen(role);
     setOpen(true);
   };
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
+  if (error && !roles) return <LoadError error={error} retry={() => void refetch()} />;
   if (!roles) return <Skeleton className="h-96" />;
   const live = chosen && (roles.find((r) => r.id === chosen.id) ?? chosen);
   return (

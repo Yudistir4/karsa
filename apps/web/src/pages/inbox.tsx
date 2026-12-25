@@ -30,7 +30,7 @@ export function InboxPage() {
         )}
       </PageHeader>
       <div className="thin-scroll flex-1 overflow-y-auto">
-        {error && <LoadError error={error} retry={() => void refetch()} />}
+        {error && !data && <LoadError error={error} retry={() => void refetch()} />}
         {!data && !error && <Skeleton className="m-4 h-40" />}
         {data?.length === 0 && (
           <EmptyState title="Kotak masuk kosong">Kabar soal tugasmu, komentar, dan pengajuan izin akan muncul di sini.</EmptyState>

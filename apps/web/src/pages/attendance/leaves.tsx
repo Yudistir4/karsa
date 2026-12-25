@@ -1,4 +1,4 @@
-import { addDays, weekday, type Leave, type LeaveBalance, type LeaveInput } from "@karsa/shared";
+import { addDays, isWorkday, type Attachment, type Leave, type LeaveBalance, type LeaveInput } from "@karsa/shared";
 import { useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { CalendarDays, Check, X } from "lucide-react";
@@ -81,7 +81,7 @@ export function Leaves() {
           />
         </div>
       )}
-      {error && <LoadError error={error} retry={() => void refetch()} />}
+      {error && !data && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !error && <Skeleton className="m-4 h-40" />}
       {data && !shown?.length && (
         <EmptyState title={data.length ? "Tidak ada yang menunggu" : "Belum ada pengajuan"}>
@@ -125,7 +125,7 @@ export function Leaves() {
 function MyBalances() {
   const year = yearOf(today());
   const { data, error, refetch } = useLeaveBalances(year);
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
+  if (error && !data) return <LoadError error={error} retry={() => void refetch()} />;
   if (!data) return <Skeleton className="m-4 h-9" />;
   return (
     <section aria-label={`Jatahmu tahun ${year}`} className="border-b px-4 py-3">
@@ -159,8 +159,13 @@ function LeaveItem({ leave: l, onReject, onCancel }: { leave: Leave; onReject: (
   const waiting = l.status === "pending";
   const rejected = l.status === "rejected";
   const canDecide = waiting && decides && (!mine || me.role === "owner");
-  const canCancel = !rejected && (decides || waiting || l.startDate > today());
+  // Untuk izinnya sendiri, yang berhak memutuskan pun mengikuti aturan pemohon biasa. Kecuali pemilik.
+  const canCancel = !rejected && ((decides && (!mine || me.role === "owner")) || waiting || l.startDate > today());
   const lacksProof = !rejected && !l.attachments.length && types?.find((t) => t.id === l.leaveTypeId)?.needsProof === true;
+  const canDeleteProof = (file: Attachment) => {
+    if (decides && (!mine || me.role === "owner")) return true;
+    return waiting && file.userId === me.id;
+  };
   const [status, style] = LEAVE_STATUS[l.status];
   return (
     <li className="flex items-start gap-3 border-b px-4 py-3 text-[13px]">
@@ -185,7 +190,7 @@ function LeaveItem({ leave: l, onReject, onCancel }: { leave: Leave; onReject: (
           !mine &&
           yearsOf(l.startDate, l.endDate).map((year) => <RequesterQuota key={year} leave={l} year={year} />)}
         {/* Bukti yang dikirim lewat jalur lain boleh dilampirkan oleh yang memutuskan. */}
-        <Attachments target={{ leaveId: l.id }} files={l.attachments} canAdd={mine ? !rejected : lacksProof} />
+        <Attachments target={{ leaveId: l.id }} files={l.attachments} canAdd={mine ? !rejected : lacksProof} canDelete={canDeleteProof} />
         {(canDecide || canCancel) && (
           <div className="flex flex-wrap gap-1.5 pt-1">
             {canDecide && (
@@ -281,7 +286,7 @@ function useWorkdays(): ((start: string, end: string) => number) | null {
   const closed = new Set(holidays.map((h) => h.date));
   return (start, end) => {
     let n = 0;
-    for (let day = start; day <= end; day = addDays(day, 1)) if (settings.workDays.includes(weekday(day)) && !closed.has(day)) n++;
+    for (let day = start; day <= end; day = addDays(day, 1)) if (isWorkday(day, settings) && !closed.has(day)) n++;
     return n;
   };
 }
@@ -317,7 +322,7 @@ export function LeaveForm({ close }: { close: () => void }) {
     LEAVE_KEYS,
     type?.needsProof ? `${sent}. Lampirkan buktinya di daftar Izin & cuti.` : sent,
   );
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
+  if (error && !types) return <LoadError error={error} retry={() => void refetch()} />;
   return (
     <form
       className="grid gap-4"

@@ -41,7 +41,7 @@ export function Mcp() {
           />
         </div>
       )}
-      {error && <LoadError error={error} retry={() => void refetch()} />}
+      {error && !tokens && <LoadError error={error} retry={() => void refetch()} />}
       {!tokens && !error && <Skeleton className="h-20" />}
       {tokens?.length === 0 && !made && <p className="text-muted-foreground text-[13px]">Belum ada kunci.</p>}
       {tokens && tokens.length > 0 && (

@@ -111,7 +111,7 @@ export function TimePage() {
       </div>
 
       <div className="thin-scroll flex-1 overflow-y-auto">
-        {error && <LoadError error={error} retry={() => void refetch()} />}
+        {error && !data && <LoadError error={error} retry={() => void refetch()} />}
         {!data && !error && (
           <div className="mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
             <Skeleton className="h-10 w-40" />
@@ -119,7 +119,7 @@ export function TimePage() {
             <Skeleton className="h-60" />
           </div>
         )}
-        {data && !error && (
+        {data && (
           <div className={cn("mx-auto max-w-4xl space-y-6 p-4 transition-opacity sm:p-6", isPlaceholderData && "opacity-60")} aria-busy={isPlaceholderData}>
             <div>
               <p className="text-muted-foreground text-xs">{dateRange(data.from, data.to)}</p>

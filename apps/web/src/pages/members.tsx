@@ -14,7 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import { ago, shortDate } from "@/lib/format";
+import { ago, dayOf } from "@/lib/format";
 import { accessSummary } from "@/lib/permissions";
 import { can, useInvites, useMe, useMembers, useProjects, useRoles, useSend } from "@/lib/queries";
 
@@ -64,7 +64,7 @@ export function MembersPage() {
         {m.active && !m.external && !m.tracked && <span className="text-muted-foreground block text-xs">Tidak ikut absensi</span>}
       </td>
       <td className="text-muted-foreground hidden md:table-cell">{access(m, projectName)}</td>
-      <td className="text-muted-foreground hidden lg:table-cell">{shortDate(m.createdAt.slice(0, 10))}</td>
+      <td className="text-muted-foreground hidden lg:table-cell">{dayOf(m.createdAt)}</td>
       {admin && (
         <td className="text-right">
           {(m.manageable || !m.external) && (
@@ -106,7 +106,7 @@ export function MembersPage() {
         </div>
       )}
       <div className="thin-scroll flex-1 overflow-y-auto">
-        {error && <LoadError error={error} retry={() => void refetch()} />}
+        {error && !members && <LoadError error={error} retry={() => void refetch()} />}
         {!members && !error && <Skeleton className="m-4 h-60" />}
         {members && !found.length && <EmptyState title="Tidak ada yang cocok">Coba kata lain, atau kosongkan pencariannya.</EmptyState>}
         {found.length > 0 && (
@@ -150,7 +150,7 @@ export function MembersPage() {
                   <span className="min-w-0 flex-1 truncate">
                     {i.email ?? "Siapa pun yang memegang link"} <span className="text-muted-foreground">· {i.roleName}</span>
                   </span>
-                  <span className="text-muted-foreground text-xs">s.d. {shortDate(i.expiresAt.slice(0, 10))}</span>
+                  <span className="text-muted-foreground text-xs">s.d. {dayOf(i.expiresAt)}</span>
                   {roles.find((r) => r.id === i.role)?.assignable && (
                     <Button
                       variant="ghost"
@@ -337,7 +337,8 @@ function MemberForm({ member, sharesAll, close }: { member: Member; sharesAll: b
   const canManage = member.manageable;
   const [value, setValue] = useState<Access>({
     role: member.role,
-    allProjects: member.allProjects,
+    // Kalau aksesnya dari peran, pilihannya sendiri tidak ikut menyala.
+    allProjects: member.allProjects && !member.allProjectsByRole,
     projectIds: member.projectIds,
   });
   // Klien yang dijadikan anggota tim ikut absensi, kecuali dimatikan.
@@ -349,13 +350,17 @@ function MemberForm({ member, sharesAll, close }: { member: Member; sharesAll: b
     "Perubahan disimpan",
   );
   const reset = useSend(() => api.post<{ password: string }>(`/members/${member.id}/reset-password`), []);
-  const external = roles.find((r) => r.id === value.role)?.external ?? member.external;
+  const role = roles.find((r) => r.id === value.role);
+  const external = role?.external ?? member.external;
+  const byRole = role?.permissions.includes("projects.all") ?? member.allProjectsByRole;
   return (
     <form
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate({ tracked, ...(canManage ? { ...value, active } : {}) }, { onSuccess: close });
+        const { allProjects, ...access } = value;
+        // Peran yang membuka semua proyek tidak dicatat sebagai pilihan orangnya, supaya hilang juga saat perannya diganti.
+        save.mutate({ tracked, ...(canManage ? { ...access, active, ...(byRole ? {} : { allProjects }) } : {}) }, { onSuccess: close });
       }}
     >
       <DialogHeader>
@@ -389,7 +394,7 @@ function MemberForm({ member, sharesAll, close }: { member: Member; sharesAll: b
             {reset.data ? (
               <>
                 <CopyField label="Kata sandi sementara" value={reset.data.password} />
-                <p className="text-muted-foreground mt-1.5 text-xs">Hanya terlihat sekali. Sampaikan langsung ke orangnya.</p>
+                <p className="text-muted-foreground mt-1.5 text-xs">Hanya terlihat sekali. Sampaikan langsung ke orangnya. Kunci MCP-nya ikut dihapus.</p>
               </>
             ) : (
               <Button type="button" variant="outline" size="sm" disabled={reset.isPending} onClick={() => reset.mutate(undefined)}>

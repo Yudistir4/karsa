@@ -210,17 +210,47 @@ const REFRESH: Record<string, string[]> = {
 export function useLiveUpdates() {
   const client = useQueryClient();
   useEffect(() => {
-    const source = new EventSource("/api/events");
+    let source: EventSource;
     let connected = false;
-    source.addEventListener("siap", () => {
-      // Tersambung lagi setelah putus: kabar selama putus terlewat, jadi segarkan semuanya.
-      if (connected) void client.invalidateQueries();
-      connected = true;
-    });
-    source.addEventListener("ubah", (event) => {
-      const { type } = JSON.parse((event as MessageEvent<string>).data) as { type: string };
-      for (const key of REFRESH[type] ?? []) void client.invalidateQueries({ queryKey: [key] });
-    });
-    return () => source.close();
+    let failures = 0;
+    let reopening: number | undefined;
+    let refreshing: number | undefined;
+    const stale = new Set<string>();
+
+    // Beberapa perubahan beruntun disegarkan sekali saja. Jedanya acak, supaya satu perubahan tidak membuat
+    // semua layar di tim meminta data di detik yang sama.
+    const refreshSoon = (keys: string[]) => {
+      for (const key of keys) stale.add(key);
+      refreshing ??= window.setTimeout(() => {
+        refreshing = undefined;
+        for (const key of stale) void client.invalidateQueries({ queryKey: [key] });
+        stale.clear();
+      }, 200 + Math.random() * 600);
+    };
+    const open = () => {
+      source = new EventSource("/api/events");
+      source.addEventListener("siap", () => {
+        // Tersambung lagi setelah putus: kabar selama putus terlewat, jadi segarkan semuanya.
+        if (connected) void client.invalidateQueries();
+        connected = true;
+        failures = 0;
+      });
+      source.addEventListener("ubah", (event) => {
+        const { type } = JSON.parse((event as MessageEvent<string>).data) as { type: string };
+        refreshSoon(REFRESH[type] ?? []);
+      });
+      source.addEventListener("error", () => {
+        // Putus biasa disambung lagi oleh browser. Setelah jawaban galat (server sedang diganti, atau sesi habis) dia menyerah.
+        if (source.readyState !== EventSource.CLOSED) return;
+        void client.invalidateQueries({ queryKey: ["state"] });
+        reopening = window.setTimeout(open, Math.min(30_000, 2000 * 2 ** failures++));
+      });
+    };
+    open();
+    return () => {
+      window.clearTimeout(reopening);
+      window.clearTimeout(refreshing);
+      source.close();
+    };
   }, [client]);
 }

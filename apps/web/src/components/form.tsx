@@ -77,18 +77,23 @@ export function TabStrip<T extends string>(props: ComponentProps<typeof Segmente
   );
 }
 
+export async function copyText(text: string, done: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(done);
+  } catch {
+    toast.error("Browser ini menolak menyalin. Salin sendiri dari tulisannya.");
+  }
+}
+
 /** Teks yang tinggal disalin, misalnya link undangan. */
 export function CopyField({ label, value }: { label: string; value: string }) {
-  const copy = async () => {
-    await navigator.clipboard.writeText(value);
-    toast.success("Sudah disalin");
-  };
   return (
     <Field label={label}>
       {(id) => (
         <div className="flex gap-2">
           <Input id={id} readOnly value={value} onFocus={(e) => e.target.select()} className="md:text-xs" />
-          <Button type="button" variant="outline" onClick={copy}>
+          <Button type="button" variant="outline" onClick={() => void copyText(value, "Sudah disalin")}>
             <Copy /> Salin
           </Button>
         </div>
