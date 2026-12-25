@@ -4,36 +4,57 @@
 
 | Folder | Isi |
 | --- | --- |
-| `packages/shared` | Bentuk data, aturan isian, dan hitungan absensi. Dipakai server dan web. |
-| `apps/api` | Hono + Drizzle. Semua aturan ada di `src/services`; HTTP (`app.ts`) dan MCP (`mcp.ts`) hanya memanggilnya. |
+| `packages/shared` | Bentuk data, aturan isian, daftar akses, dan hitungan yang harus sama di server dan web (absensi, pengulangan, lama waktu). |
+| `apps/api` | Hono + Drizzle. Semua aturan ada di `src/services`. HTTP (`src/routes`) dan MCP (`mcp.ts`) hanya memanggilnya. |
+| `apps/api/src/jobs` | Pekerjaan berkala: kirim email/WhatsApp, pengingat, bersih-bersih berkas, penghitung waktu yang lupa dihentikan. |
 | `apps/web` | React + TanStack Router/Query + shadcn. |
+| `deploy` | Pemasangan di VPS: kirim, cadangan, pemulihan. |
 
-Satu proses server melayani API, MCP, kabar langsung, dan halaman web.
+Satu proses server melayani API, MCP, kabar langsung, pekerjaan berkala, dan halaman web.
 
 ## Siapa bisa apa
 
-| | Pemilik | Admin | Anggota | Klien |
-| --- | --- | --- | --- | --- |
-| Proyek | semua | semua | semua atau yang dipilih | yang dipilih |
-| Mengubah tugas | ya | ya | ya | tidak |
-| Komentar | semua | semua | semua | hanya yang ditandai untuk klien |
-| Absensi sendiri | ya | ya | ya | tidak |
-| Absensi tim, rekap, persetujuan | ya | ya | tidak | tidak |
-| Mengatur admin | ya | tidak | tidak | tidak |
+Akses diatur lewat peran. Ada empat bawaan (Pemilik, Admin, Anggota, Klien), dan peran lain bisa dibuat di Pengaturan → Peran. Daftar aksesnya di `packages/shared/src/options.ts`.
+
+- Pemilik selalu punya semuanya, dan harus selalu ada satu.
+- Orang hanya bisa mengatur orang dan peran yang aksesnya di bawah aksesnya sendiri.
+- Peran **orang luar** (klien) hanya melihat proyek yang dipilihkan dan paling jauh bisa berkomentar. Dia tidak melihat nama proyek lain, komentar internal, absensi, atau waktu kerja.
+- Yang berhak memperbaiki absensi atau memutuskan izin tidak bisa melakukannya untuk dirinya sendiri, kecuali pemilik.
 
 Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak bisa dipakai.
 
 ## Keputusan
 
-- **Komentar bersifat internal** kecuali ditandai untuk klien. Lupa menandai berarti klien tidak melihat, bukan sebaliknya.
+### Proyek dan klien
+
+- **Komentar dan lampiran bersifat internal** kecuali ditandai untuk klien. Lupa menandai berarti klien tidak melihat, bukan sebaliknya.
 - **Link publik** tidak memuat nama orang, komentar, penjelasan tugas, dan backlog. Mematikannya membuang kuncinya, jadi link lama tidak hidup lagi.
+- **Tugas berulang** membuat tugas berikutnya saat yang sekarang selesai, bukan sekaligus di depan. Jadi papan tidak penuh tugas yang belum waktunya.
+- **Satu proyek, satu antrean.** Memindahkan tugas dan mengubah kolom mengunci baris proyeknya dulu, karena satu pemindahan bisa memberi nomor ulang satu kolom.
+- **Menambah penanggung jawab dikirim sebagai perubahan**, bukan daftar penuh, supaya dua orang yang memilih bersamaan tidak saling menghapus.
+
+### Absensi
+
 - **Jam absen selalu dari server**, bukan dari perangkat.
-- **Keterlambatan disimpan saat absen.** Mengubah jam kerja tidak mengubah riwayat.
+- **Keterlambatan disimpan saat absen**, dan hari kerja yang lama ikut dicatat. Mengubah jam atau hari kerja tidak mengubah rekap yang sudah lewat.
+- **Masa tidak ikut absensi dicatat.** Orang yang keluar tetap ada di rekap bulan-bulannya, dan hari setelah dia keluar tidak dihitung tanpa kabar.
 - **Lokasi hanya diminta** untuk mode Kantor dan hanya kalau titik kantor diisi. Lokasi dari browser bisa dipalsukan, jadi anggap sebagai pengingat, bukan bukti.
 - **Pulang lewat tengah malam** masih dihitung ke hari masuknya, sampai 16 jam. Setelah itu dianggap lupa absen pulang.
-- **MCP tidak punya alat absen**, supaya absen tetap dilakukan orangnya.
-- **Kabar langsung** disimpan di memori proses (`lib/events.ts`). Kalau nanti server dijalankan lebih dari satu proses, bagian ini perlu diganti, misalnya dengan LISTEN/NOTIFY Postgres.
+- **MCP tidak bisa absen dan tidak bisa memutuskan izin**, supaya keduanya tetap dilakukan orangnya.
 
-## Belum ada
+### Berkas
 
-Lampiran file, pencatatan waktu per tugas, hubungan antar tugas, tugas berulang, dan pemberitahuan lewat email atau WhatsApp.
+- **Isi berkas tidak lewat server.** Server hanya memberi alamat unggah dan baca yang berlaku sebentar, lalu browser berhubungan langsung dengan R2. Selama R2 belum diisi, alamat yang sama bentuknya mengarah ke server sendiri.
+- Hanya gambar, PDF, video, suara, dan teks biasa yang dibuka di browser. Yang lain selalu diunduh, karena HTML atau SVG bisa memuat skrip.
+
+### Keamanan
+
+- Percobaan masuk dibatasi per email dan per jaringan. Mengganti kata sandi mengeluarkan perangkat lain dan mematikan kunci MCP.
+- Nomor WhatsApp baru tersimpan setelah kode yang dikirim ke nomor itu dimasukkan.
+- Di alamat https, server menolak jalan sebelum `SETUP_CODE` diisi, supaya akun pemilik tidak bisa dibuat orang lain.
+
+## Batasnya
+
+- **Satu proses server.** Kabar langsung (`lib/events.ts`), batas percobaan masuk, dan pekerjaan berkala menganggap hanya ada satu. Untuk lebih dari satu proses, ketiganya perlu dipindah ke Postgres.
+- **Zona waktu web tetap WIB** (`apps/web/src/lib/format.ts`).
+- Belum ada: mode offline, persetujuan izin bertingkat, dan hitungan gaji.

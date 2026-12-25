@@ -52,7 +52,7 @@ R2_SECRET_ACCESS_KEY=
 R2_BUCKET=karsa-berkas
 ```
 
-Isi keempatnya atau kosongkan semuanya. Kalau baru sebagian, server menolak jalan dan menyebut mana yang masih kosong.
+Tulis apa adanya, tanpa tanda kutip. Isi keempatnya atau kosongkan semuanya. Kalau baru sebagian, server menolak jalan dan menyebut mana yang masih kosong.
 
 Kalau saat membuat bucket kamu memilih yurisdiksi khusus (misalnya Uni Eropa), tambahkan juga alamatnya:
 
@@ -84,16 +84,16 @@ Setelah semuanya oke, buka **Pengaturan → Tim → Penyimpanan berkas**. Di san
 
 - Berkas yang sudah ada di server tidak dipindahkan, tetapi tetap bisa dibuka dan dihapus seperti biasa. Hanya berkas baru yang masuk ke R2. Jadi jangan hapus folder berkas di server.
 - Kalau R2 dikosongkan lagi dari pengaturan, berkas baru kembali ke server. Berkas yang ada di R2 tidak bisa dibuka sampai pengaturannya diisi lagi.
-- Foldernya `.data/berkas` di komputer sendiri dan `/opt/karsa/berkas` di VPS. Ikutkan dalam cadangan, karena cadangan database tidak memuat isi berkas.
+- Foldernya `.data/berkas` di komputer sendiri dan `/opt/karsa/berkas` di VPS. Cadangan database tidak memuat isi berkas. `pnpm ambil-cadangan` menyalin keduanya dari VPS ke komputermu; yang sudah di R2 tidak ikut.
 
 ## Batas ukuran
 
 | Pengaturan | Artinya | Kalau kosong |
 | --- | --- | --- |
-| `MAX_FILE_MB` | Ukuran paling besar untuk satu berkas | 100 MB |
+| `MAX_FILE_MB` | Ukuran paling besar untuk satu berkas. Di VPS tanpa R2 biarkan 10, karena unggahan yang lebih dari semenit diputus | 100 MB |
 | `STORAGE_LIMIT_GB` | Jumlah semua lampiran, di server dan di R2 | 5 GB |
 
 - Kalau jumlahnya sudah penuh, unggahan baru ditolak dengan pesan. Yang sudah ada tidak dihapus.
-- Unggahan yang belum selesai ikut dihitung. Yang ditinggalkan dibersihkan sendiri setelah 24 jam.
+- Unggahan yang belum selesai ikut dihitung. Yang ditinggalkan dibersihkan sendiri setelah satu jam, dan satu orang paling banyak punya 10.
 - Lampiran dari tugas atau pengajuan izin yang dihapus dibersihkan paling lambat satu jam kemudian.
 - Batas ini milik Karsa, bukan Cloudflare. R2 menagih kalau pemakaian melewati jatah gratisnya, jadi sesuaikan dengan paketmu.
