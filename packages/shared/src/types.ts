@@ -1,5 +1,5 @@
 import type { DayStatus, LeaveType, Recap, WorkMode } from "./attendance.ts";
-import type { ColumnIcon, LabelColor, Priority, Role } from "./schemas.ts";
+import type { ColumnIcon, LabelColor, Priority, Role } from "./options.ts";
 
 /** Bentuk jawaban API. Semua waktu berupa teks ISO. */
 
@@ -8,6 +8,8 @@ export interface Me {
   name: string;
   email: string;
   role: Role;
+  /** Ikut dihitung di absensi. */
+  tracked: boolean;
 }
 
 export interface AppState {

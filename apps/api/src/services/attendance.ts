@@ -10,6 +10,8 @@ import {
   lateMinutes,
   leaveInput,
   localDate,
+  readableDate,
+  readableRange,
   monthDays,
   monthStatuses,
   recap,
@@ -375,7 +377,7 @@ export async function correct(ctx: Ctx, input: unknown): Promise<Attendance> {
     .values({ userId: data.userId, date: data.date, ...values })
     .onConflictDoUpdate({ target: [attendance.userId, attendance.date], set: values })
     .returning();
-  await notify(ctx, [data.userId], { text: `memperbaiki absensimu tanggal ${data.date}: ${data.note}`, link: "/absensi" });
+  await notify(ctx, [data.userId], { text: `memperbaiki absensimu tanggal ${readableDate(data.date)}: ${data.note}`, link: "/absensi" });
   publish({ type: "attendance" });
   return toAttendance(row!);
 }
@@ -424,7 +426,7 @@ export async function requestLeave(ctx: Ctx, input: unknown): Promise<Leave> {
     await notify(
       ctx,
       (await activeAdmins(ctx.db)).map((u) => u.id),
-      { text: `mengajukan ${LEAVE_NAMES[data.type]} ${data.startDate} s.d. ${data.endDate}`, link: "/absensi?tab=pengajuan" },
+      { text: `mengajukan ${LEAVE_NAMES[data.type]} ${readableRange(data.startDate, data.endDate)}`, link: "/absensi?tab=pengajuan" },
     );
   publish({ type: "attendance" });
   return toLeave(row!);
@@ -444,7 +446,7 @@ export async function decideLeave(ctx: Ctx, id: string, input: unknown): Promise
     .returning({ id: leaves.id });
   if (!changed.length) throw new AppError(409, "Pengajuan ini sudah diputuskan");
   await notify(ctx, [leave.userId], {
-    text: `${approve ? "menyetujui" : "menolak"} ${LEAVE_NAMES[leave.type]} kamu ${leave.startDate} s.d. ${leave.endDate}`,
+    text: `${approve ? "menyetujui" : "menolak"} ${LEAVE_NAMES[leave.type]} kamu ${readableRange(leave.startDate, leave.endDate)}`,
     link: "/absensi?tab=pengajuan",
   });
   publish({ type: "attendance" });

@@ -1,0 +1,80 @@
+import type { TaskCard as Task } from "@karsa/shared";
+import { cn } from "cn";
+import { CalendarDays, CornerDownRight, ListChecks, MessageSquare } from "lucide-react";
+import { dueLabel } from "@/lib/format";
+import { useLabels } from "@/lib/queries";
+import { AvatarStack, LabelChip, PriorityIcon } from "./common";
+
+const TONE = { late: "text-destructive", soon: "text-warn", normal: "text-muted-foreground" };
+
+export function DueDate({ task, className }: { task: Pick<Task, "dueDate" | "done">; className?: string }) {
+  if (!task.dueDate) return null;
+  const { text, tone } = dueLabel(task.dueDate, task.done);
+  return (
+    <span className={cn("inline-flex items-center gap-1 text-xs whitespace-nowrap", TONE[tone], className)}>
+      <CalendarDays className="size-3.5" aria-hidden />
+      <span className="sr-only">Tenggat</span>
+      {text}
+    </span>
+  );
+}
+
+export function TaskMeta({ task }: { task: Task }) {
+  return (
+    <>
+      {task.subtaskTotal > 0 && (
+        <span className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums">
+          <ListChecks className="size-3.5" aria-hidden />
+          <span className="sr-only">Subtugas selesai</span>
+          {task.subtaskDone}/{task.subtaskTotal}
+        </span>
+      )}
+      {task.commentCount > 0 && (
+        <span className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums">
+          <MessageSquare className="size-3.5" aria-hidden />
+          <span className="sr-only">Komentar</span>
+          {task.commentCount}
+        </span>
+      )}
+    </>
+  );
+}
+
+export function TaskLabels({ ids }: { ids: string[] }) {
+  const { data: labels = [] } = useLabels();
+  const shown = labels.filter((l) => ids.includes(l.id));
+  return shown.map((l) => <LabelChip key={l.id} label={l} />);
+}
+
+/** Isi kartu di papan. Pembungkusnya (tombol, geser) diurus pemakainya. */
+export function TaskCardBody({ task }: { task: Task }) {
+  const hasFooter = task.priority !== "none" || task.dueDate || task.subtaskTotal > 0 || task.commentCount > 0;
+  return (
+    <>
+      <div className="flex min-h-6 items-center gap-2">
+        <span className="text-muted-foreground inline-flex items-center gap-1 font-mono text-[11px]">
+          {task.parentId && <CornerDownRight className="size-3" aria-label="Subtugas" />}
+          {task.code}
+        </span>
+        <span className="ml-auto">
+          <AvatarStack ids={task.assigneeIds} />
+        </span>
+      </div>
+      <p className={cn("mt-1 text-[13px] leading-snug font-medium text-pretty break-words", task.done && "text-muted-foreground")}>
+        {task.title}
+      </p>
+      {task.labelIds.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          <TaskLabels ids={task.labelIds} />
+        </div>
+      )}
+      {hasFooter && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {task.priority !== "none" && <PriorityIcon priority={task.priority} />}
+          <DueDate task={task} />
+          <TaskMeta task={task} />
+        </div>
+      )}
+    </>
+  );
+}

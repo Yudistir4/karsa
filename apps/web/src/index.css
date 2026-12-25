@@ -115,8 +115,12 @@
   }
 }
 
-/* Baris gulir tipis, mengikuti warna tema. */
+/*
+ * Kotak gulir dengan baris gulir tipis. "relative" wajib: tanpa itu teks sr-only di dalamnya
+ * dihitung dari halaman, bukan dari kotaknya, dan membuat halaman melebar di HP.
+ */
 @utility thin-scroll {
+  position: relative;
   scrollbar-width: thin;
   scrollbar-color: var(--input) transparent;
 }

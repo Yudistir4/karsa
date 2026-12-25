@@ -1,0 +1,302 @@
+import { Link, Outlet, useParams } from "@tanstack/react-router";
+import { cn } from "cn";
+import {
+  CalendarCheck,
+  ChevronDown,
+  CircleCheckBig,
+  House,
+  Inbox,
+  LogOut,
+  Menu,
+  Moon,
+  PanelLeft,
+  Plus,
+  Search,
+  Settings,
+  Sun,
+  UserPlus,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useStored } from "@/hooks/use-stored";
+import { useTaskPanel } from "@/hooks/use-task-panel";
+import { api } from "@/lib/api";
+import { ROLE_LABEL } from "@/lib/format";
+import { isAdmin, isStaff, useAppState, useLiveUpdates, useMe, useNotifications, useProjects } from "@/lib/queries";
+import { useTheme } from "@/lib/theme";
+import { DOT, UserAvatar } from "./common";
+import { NewProjectDialog } from "./new-project";
+import { NewTaskProvider, useNewTask } from "./new-task";
+import { SearchDialog } from "./search-dialog";
+import { TaskPanel } from "./task-panel";
+
+interface SidebarState {
+  toggle: () => void;
+  openMenu: () => void;
+}
+const SidebarContext = createContext<SidebarState>({ toggle: () => {}, openMenu: () => {} });
+
+export function Shell() {
+  useLiveUpdates();
+  const [hidden, setHidden] = useStored<boolean>("karsa-samping-tutup", false);
+  const [menu, setMenu] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const panel = useTaskPanel();
+  const sidebar = useMemo(
+    () => ({ toggle: () => setHidden(!hidden), openMenu: () => setMenu(true) }),
+    [hidden, setHidden],
+  );
+  const openSearch = () => {
+    setMenu(false);
+    setSearching(true);
+  };
+  return (
+    <SidebarContext value={sidebar}>
+      <NewTaskProvider>
+        <Shortcuts openSearch={openSearch} />
+        <a
+          href="#isi"
+          className="bg-primary text-primary-foreground sr-only z-50 rounded-md px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+        >
+          Langsung ke isi
+        </a>
+        <div className="flex h-dvh flex-col md:flex-row">
+          {!hidden && (
+            <aside className="hidden w-58 shrink-0 md:flex">
+              <SidebarBody openSearch={openSearch} />
+            </aside>
+          )}
+          <main id="isi" className={cn("flex min-h-0 min-w-0 flex-1 flex-col md:py-2 md:pr-2", hidden && "md:pl-2")}>
+            <div className="bg-background flex min-h-0 flex-1 flex-col overflow-hidden md:rounded-xl md:border">
+              <Outlet />
+            </div>
+          </main>
+          <BottomNav />
+        </div>
+        <Sheet open={menu} onOpenChange={setMenu}>
+          <SheetContent side="left" showCloseButton={false} className="bg-sidebar w-72 gap-0 p-0">
+            <SheetTitle className="sr-only">Menu</SheetTitle>
+            <SheetDescription className="sr-only">Halaman dan daftar proyek</SheetDescription>
+            <SidebarBody openSearch={openSearch} onNavigate={() => setMenu(false)} />
+          </SheetContent>
+        </Sheet>
+        <TaskPanel taskId={panel.taskId} onOpen={panel.open} onClose={panel.close} />
+        <SearchDialog open={searching} onOpenChange={setSearching} />
+      </NewTaskProvider>
+    </SidebarContext>
+  );
+}
+
+/** Ctrl+K mencari, C membuat tugas. */
+function Shortcuts({ openSearch }: { openSearch: () => void }) {
+  const newTask = useNewTask();
+  const me = useMe();
+  const { projectId } = useParams({ strict: false });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (key === "k" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        openSearch();
+        return;
+      }
+      const target = e.target as HTMLElement;
+      const typing = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+      if (key !== "c" || e.ctrlKey || e.metaKey || e.altKey || typing || !isStaff(me)) return;
+      if (document.querySelector("[role=dialog],[role=alertdialog],[role=menu]")) return;
+      e.preventDefault();
+      newTask(projectId ? { projectId } : {});
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  return null;
+}
+
+export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
+  const { toggle, openMenu } = useContext(SidebarContext);
+  return (
+    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-2 sm:px-3">
+      <Button variant="ghost" size="icon-sm" className="text-muted-foreground hidden md:inline-flex" aria-label="Buka atau tutup menu samping" onClick={toggle}>
+        <PanelLeft />
+      </Button>
+      <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Buka menu" onClick={openMenu}>
+        <Menu />
+      </Button>
+      <h1 className="min-w-0 truncate text-[13px] font-semibold">{title}</h1>
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">{children}</div>
+    </header>
+  );
+}
+
+const item =
+  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] outline-none focus-visible:ring-[3px]";
+const activeItem = { className: "bg-accent text-foreground font-medium" };
+
+function useUnread() {
+  return useNotifications().data?.filter((n) => !n.read).length ?? 0;
+}
+
+function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNavigate?: () => void }) {
+  const me = useMe();
+  const workspace = useAppState().data?.workspaceName;
+  const { data: projects = [] } = useProjects();
+  const unread = useUnread();
+  const { dark, toggle } = useTheme();
+  const staff = isStaff(me);
+  const shown = projects.filter((p) => !p.archived);
+  const archived = projects.filter((p) => p.archived);
+  const [showArchived, setShowArchived] = useState(false);
+
+  const signOut = async () => {
+    await api.post("/auth/logout");
+    location.assign("/");
+  };
+  const projectLink = (p: (typeof projects)[number]) => (
+    <Link key={p.id} to="/proyek/$projectId" params={{ projectId: p.id }} className={item} activeProps={activeItem}>
+      <span className={cn("mx-1 size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
+      <span className="truncate">{p.name}</span>
+    </Link>
+  );
+
+  return (
+    <div
+      className="flex min-h-0 w-full flex-col px-2 py-2"
+      onClick={(e) => (e.target as HTMLElement).closest("a") && onNavigate?.()}
+    >
+      <div className="flex items-center gap-1 pb-2">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start gap-2 px-2 has-[>svg]:px-2">
+              <UserAvatar id={me.id} name={me.name} className="size-5 text-[9px]" />
+              <span className="truncate font-semibold">{workspace}</span>
+              <ChevronDown className="text-muted-foreground size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuLabel className="font-normal">
+              <span className="block truncate font-medium">{me.name}</span>
+              <span className="text-muted-foreground block truncate text-xs">
+                {ROLE_LABEL[me.role]} · {me.email}
+              </span>
+            </DropdownMenuLabel>
+            <DropdownMenuItem asChild>
+              <Link to="/pengaturan">
+                <Settings /> Pengaturan
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={signOut}>
+              <LogOut /> Keluar
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Cari (Ctrl+K)" title="Cari (Ctrl+K)" onClick={openSearch}>
+          <Search />
+        </Button>
+      </div>
+
+      <nav aria-label="Utama" className="space-y-0.5">
+        <Link to="/" className={item} activeProps={activeItem} activeOptions={{ exact: true }}>
+          <House className="size-4" /> Beranda
+        </Link>
+        <Link to="/kotak-masuk" className={item} activeProps={activeItem}>
+          <Inbox className="size-4" /> Kotak masuk
+          {unread > 0 && <Count n={unread} className="ml-auto" />}
+        </Link>
+        {staff && (
+          <>
+            <Link to="/tugas-saya" className={item} activeProps={activeItem}>
+              <CircleCheckBig className="size-4" /> Tugas saya
+            </Link>
+            <Link to="/absensi" className={item} activeProps={activeItem}>
+              <CalendarCheck className="size-4" /> Absensi
+            </Link>
+            <Link to="/anggota" className={item} activeProps={activeItem}>
+              <Users className="size-4" /> Anggota
+            </Link>
+          </>
+        )}
+      </nav>
+
+      <div className="mt-5 flex h-7 items-center px-2">
+        <span className="text-muted-foreground text-xs font-medium">Proyek</span>
+        {staff && (
+          <NewProjectDialog>
+            <Button variant="ghost" size="icon-xs" className="text-muted-foreground -mr-1 ml-auto" aria-label="Proyek baru">
+              <Plus className="size-4" />
+            </Button>
+          </NewProjectDialog>
+        )}
+      </div>
+      <nav aria-label="Proyek" className="thin-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto">
+        {shown.map(projectLink)}
+        {!shown.length && <p className="text-muted-foreground px-2 py-1 text-xs">Belum ada proyek</p>}
+        {archived.length > 0 && (
+          <>
+            <button type="button" aria-expanded={showArchived} className={cn(item, "text-xs")} onClick={() => setShowArchived((v) => !v)}>
+              <ChevronDown className={cn("size-3.5", !showArchived && "-rotate-90")} />
+              Arsip ({archived.length})
+            </button>
+            {showArchived && archived.map(projectLink)}
+          </>
+        )}
+      </nav>
+
+      <div className="space-y-0.5 pt-2">
+        {isAdmin(me) && (
+          <Link to="/anggota" search={{ undang: true }} className={item}>
+            <UserPlus className="size-4" /> Undang orang
+          </Link>
+        )}
+        <div className="flex items-center gap-1">
+          <Link to="/pengaturan" className={item} activeProps={activeItem}>
+            <Settings className="size-4" /> Pengaturan
+          </Link>
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={dark ? "Pakai mode terang" : "Pakai mode gelap"} onClick={toggle}>
+            {dark ? <Sun /> : <Moon />}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Count({ n, className }: { n: number; className?: string }) {
+  return (
+    <span className={cn("bg-primary text-primary-foreground min-w-4.5 rounded-full px-1 text-center text-[10px] leading-4.5 font-semibold tabular-nums", className)}>
+      {n > 99 ? "99+" : n}
+      <span className="sr-only"> belum dibaca</span>
+    </span>
+  );
+}
+
+function BottomNav() {
+  const me = useMe();
+  const unread = useUnread();
+  const { openMenu } = useContext(SidebarContext);
+  const tab = "text-muted-foreground relative flex flex-1 flex-col items-center gap-1 py-2 text-[11px]";
+  const active = { className: "text-foreground font-medium" };
+  const link = (to: "/" | "/tugas-saya" | "/absensi" | "/kotak-masuk", Icon: LucideIcon, text: string, badge = 0) => (
+    <Link to={to} className={tab} activeProps={active} activeOptions={{ exact: to === "/" }}>
+      <Icon className="size-5" />
+      {text}
+      {badge > 0 && <Count n={badge} className="absolute top-1 left-1/2 ml-1.5" />}
+    </Link>
+  );
+  return (
+    <nav aria-label="Menu bawah" className="bg-sidebar flex shrink-0 border-t pb-[env(safe-area-inset-bottom)] md:hidden">
+      {link("/", House, "Beranda")}
+      {isStaff(me) && link("/tugas-saya", CircleCheckBig, "Tugas")}
+      {isStaff(me) && link("/absensi", CalendarCheck, "Absensi")}
+      {link("/kotak-masuk", Inbox, "Masuk", unread)}
+      <button type="button" className={tab} onClick={openMenu}>
+        <Menu className="size-5" />
+        Proyek
+      </button>
+    </nav>
+  );
+}

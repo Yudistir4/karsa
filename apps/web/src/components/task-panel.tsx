@@ -1,0 +1,520 @@
+import type { TaskCard, TaskDetail, TaskInput, UpdateTaskInput } from "@karsa/shared";
+import { cn } from "cn";
+import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { api } from "@/lib/api";
+import { ago, PRIORITY_LABEL, shortDate } from "@/lib/format";
+import { isAdmin, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask } from "@/lib/queries";
+import { AvatarStack, ColumnGlyph, LoadError, PriorityIcon, Skeleton, UserAvatar } from "./common";
+import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker } from "./pickers";
+import { DueDate, TaskLabels } from "./task-card";
+
+export function TaskPanel({ taskId, onClose, onOpen }: { taskId: string | undefined; onClose: () => void; onOpen: (id: string) => void }) {
+  // Isi terakhir ditahan sebentar supaya panel tidak kosong saat menutup.
+  const last = useRef(taskId);
+  if (taskId) last.current = taskId;
+  const id = taskId ?? last.current;
+  return (
+    <Sheet open={Boolean(taskId)} onOpenChange={(open) => !open && onClose()}>
+      <SheetContent showCloseButton={false} className="w-full gap-0 p-0 sm:w-[min(52rem,92vw)] sm:max-w-none">
+        {id && <PanelBody key={id} id={id} onClose={onClose} onOpen={onOpen} />}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; onOpen: (id: string) => void }) {
+  const me = useMe();
+  const { data: task, error, refetch } = useTask(id);
+  const { data: board } = useBoard(task?.projectId);
+  const [confirming, setConfirming] = useState(false);
+  const update = useSend((input: UpdateTaskInput) => api.patch(`/tasks/${id}`, input), TASK_KEYS);
+  const remove = useSend(() => api.delete(`/tasks/${id}`), TASK_KEYS, "Tugas dihapus");
+  const canEdit = isStaff(me) && board !== undefined && !board.project.archived;
+
+  const copyLink = async () => {
+    await navigator.clipboard.writeText(`${location.origin}/proyek/${task?.projectId}?tugas=${id}`);
+    toast.success("Link tugas disalin");
+  };
+
+  return (
+    <>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
+        <SheetTitle className="min-w-0 truncate text-[13px] font-normal">
+          <span className="text-muted-foreground">{board?.project.name}</span>
+          {task && <span className="ml-2 font-mono text-xs font-medium">{task.code}</span>}
+        </SheetTitle>
+        <SheetDescription className="sr-only">Isi, komentar, dan pengaturan tugas</SheetDescription>
+        <div className="ml-auto flex items-center gap-0.5">
+          <Button variant="ghost" size="icon-sm" aria-label="Salin link tugas" onClick={copyLink}>
+            <Link2 />
+          </Button>
+          {canEdit && task && (isAdmin(me) || task.createdBy === me.id) && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label="Menu tugas">
+                  <Ellipsis />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}>
+                  <Trash2 /> Hapus tugas
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <Button variant="ghost" size="icon-sm" aria-label="Tutup" onClick={onClose}>
+            <X />
+          </Button>
+        </div>
+      </header>
+
+      {error ? (
+        <LoadError error={error} retry={() => void refetch()} />
+      ) : !task || !board ? (
+        <div className="space-y-4 p-6">
+          <Skeleton className="h-7 w-2/3" />
+          <Skeleton className="h-24" />
+          <Skeleton className="h-40" />
+        </div>
+      ) : (
+        <div className="thin-scroll flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+          <div className="md:thin-scroll contents min-w-0 flex-1 px-6 py-5 md:block md:overflow-y-auto">
+            <div className="px-4 pt-4 md:p-0">
+              {task.parent && (
+                <button
+                  type="button"
+                  onClick={() => onOpen(task.parent!.id)}
+                  className="text-muted-foreground hover:text-foreground mb-2 block max-w-full truncate text-xs"
+                >
+                  Subtugas dari {task.parent.title}
+                </button>
+              )}
+              <AutosaveText
+                label="Judul tugas"
+                value={task.title}
+                readOnly={!canEdit}
+                required
+                singleLine
+                maxLength={300}
+                className="text-xl font-semibold tracking-tight text-balance"
+                onSave={(title) => update.mutate({ title })}
+              />
+              <AutosaveText
+                label="Penjelasan"
+                value={task.description}
+                readOnly={!canEdit}
+                maxLength={20_000}
+                placeholder={canEdit ? "Tambahkan penjelasan" : "Belum ada penjelasan"}
+                className="mt-3 min-h-16 leading-relaxed"
+                onSave={(description) => update.mutate({ description })}
+              />
+            </div>
+            <div className="order-3 space-y-7 px-4 pt-6 pb-8 md:mt-7 md:p-0">
+              {!task.parentId && <Subtasks task={task} board={board.columns} canEdit={canEdit} onOpen={onOpen} />}
+              <Discussion task={task} archived={board.project.archived} />
+            </div>
+          </div>
+
+          <dl className="order-2 mx-4 mt-3 grid shrink-0 gap-1 rounded-lg border p-3 md:m-0 md:w-64 md:content-start md:rounded-none md:border-0 md:border-l md:p-4">
+            <Property name="Status">
+              <ColumnPicker columns={board.columns} value={task.columnId} onChange={(columnId) => update.mutate({ columnId })}>
+                <PropertyButton disabled={!canEdit}>
+                  <ColumnGlyph icon={board.columns.find((c) => c.id === task.columnId)?.icon ?? "pause"} />
+                  {board.columns.find((c) => c.id === task.columnId)?.name ?? "Backlog"}
+                </PropertyButton>
+              </ColumnPicker>
+            </Property>
+            <Property name="Prioritas">
+              <PriorityPicker value={task.priority} onChange={(priority) => update.mutate({ priority })}>
+                <PropertyButton disabled={!canEdit} empty={task.priority === "none"}>
+                  <PriorityIcon priority={task.priority} />
+                  {PRIORITY_LABEL[task.priority]}
+                </PropertyButton>
+              </PriorityPicker>
+            </Property>
+            <Property name="Orang">
+              <Assignees task={task} disabled={!canEdit} onChange={(assigneeIds) => update.mutate({ assigneeIds })} />
+            </Property>
+            <Property name="Mulai">
+              <DatePicker value={task.startDate} max={task.dueDate} align="end" onChange={(startDate) => update.mutate({ startDate })}>
+                <PropertyButton disabled={!canEdit} empty={!task.startDate}>
+                  <CalendarPlus />
+                  {task.startDate ? shortDate(task.startDate) : "Belum diatur"}
+                </PropertyButton>
+              </DatePicker>
+            </Property>
+            <Property name="Tenggat">
+              <DatePicker value={task.dueDate} min={task.startDate} align="end" onChange={(dueDate) => update.mutate({ dueDate })}>
+                <PropertyButton disabled={!canEdit} empty={!task.dueDate}>
+                  {task.dueDate ? (
+                    <DueDate task={task} className="text-[13px]" />
+                  ) : (
+                    <>
+                      <CalendarDays /> Belum diatur
+                    </>
+                  )}
+                </PropertyButton>
+              </DatePicker>
+            </Property>
+            <Property name="Label">
+              <LabelPicker value={task.labelIds} align="end" onChange={(labelIds) => update.mutate({ labelIds })}>
+                <PropertyButton disabled={!canEdit} empty={!task.labelIds.length} className="h-auto min-h-8 flex-wrap py-1">
+                  {task.labelIds.length ? (
+                    <TaskLabels ids={task.labelIds} />
+                  ) : (
+                    <>
+                      <Tag /> Belum ada
+                    </>
+                  )}
+                </PropertyButton>
+              </LabelPicker>
+            </Property>
+          </dl>
+        </div>
+      )}
+
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus tugas ini?</AlertDialogTitle>
+            <AlertDialogDescription>
+              “{task?.title}” beserta subtugas dan komentarnya akan hilang dan tidak bisa dikembalikan.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => remove.mutate(undefined, { onSuccess: onClose })}>
+              Hapus tugas
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+function Property({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-[5rem_1fr] items-center md:grid-cols-[4.5rem_1fr]">
+      <dt className="text-muted-foreground text-[13px]">{name}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </div>
+  );
+}
+
+function PropertyButton({ empty, className, ...props }: ComponentProps<typeof Button> & { empty?: boolean }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className={cn(
+        "h-8 w-full justify-start gap-2 px-2 text-[13px] font-medium disabled:opacity-100 has-[>svg]:px-2",
+        empty && "text-muted-foreground font-normal",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+function Assignees({ task, disabled, onChange }: { task: TaskCard; disabled: boolean; onChange: (ids: string[]) => void }) {
+  const { data: people = [] } = usePeople();
+  const chosen = people.filter((p) => task.assigneeIds.includes(p.id));
+  return (
+    <AssigneePicker value={task.assigneeIds} onChange={onChange} align="end">
+      <PropertyButton disabled={disabled} empty={!chosen.length} className={cn(chosen.length > 0 && "h-auto min-h-8 flex-col items-start gap-1 py-1.5")}>
+        {chosen.length ? (
+          chosen.map((p) => (
+            <span key={p.id} className="flex max-w-full items-center gap-2">
+              <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />
+              <span className="truncate">{p.name}</span>
+            </span>
+          ))
+        ) : (
+          <>
+            <UserRound /> Belum ada
+          </>
+        )}
+      </PropertyButton>
+    </AssigneePicker>
+  );
+}
+
+/** Teks yang tersimpan sendiri saat ditinggalkan. Perubahan dari orang lain masuk selama kita tidak sedang mengetik. */
+function AutosaveText({
+  label,
+  value,
+  onSave,
+  readOnly,
+  required,
+  singleLine,
+  placeholder,
+  maxLength,
+  className,
+}: {
+  label: string;
+  value: string;
+  onSave: (value: string) => void;
+  readOnly: boolean;
+  required?: boolean;
+  singleLine?: boolean;
+  placeholder?: string;
+  maxLength: number;
+  className?: string;
+}) {
+  const [text, setText] = useState(value);
+  const editing = useRef(false);
+  const latest = useRef({ text, value, onSave });
+  latest.current = { text, value, onSave };
+  useEffect(() => {
+    if (!editing.current) setText(value);
+  }, [value]);
+
+  const save = () => {
+    const now = latest.current;
+    const next = singleLine ? now.text.replace(/\s+/g, " ").trim() : now.text.trimEnd();
+    if (required && !next) return setText(now.value);
+    if (next !== now.value) now.onSave(next);
+  };
+  // Panel bisa ditutup dengan Esc sebelum kotak ini sempat kehilangan fokus.
+  useEffect(() => () => void (editing.current && save()), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (readOnly)
+    return <p className={cn("break-words whitespace-pre-wrap", !value && "text-muted-foreground", className)}>{value || placeholder}</p>;
+  return (
+    <textarea
+      aria-label={label}
+      value={text}
+      rows={1}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      onFocus={() => (editing.current = true)}
+      onBlur={() => {
+        editing.current = false;
+        save();
+      }}
+      onChange={(e) => setText(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" && (singleLine || e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      className={cn(
+        "placeholder:text-muted-foreground hover:bg-accent/40 focus:bg-accent/40 -mx-2 block w-[calc(100%+1rem)] resize-none rounded-md bg-transparent px-2 py-1 outline-none [field-sizing:content]",
+        className,
+      )}
+    />
+  );
+}
+
+function Subtasks({
+  task,
+  board,
+  canEdit,
+  onOpen,
+}: {
+  task: TaskDetail;
+  board: { id: string; isDone: boolean }[];
+  canEdit: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState("");
+  const create = useSend((input: TaskInput) => api.post(`/projects/${task.projectId}/tasks`, input), TASK_KEYS);
+  const toggle = useSend(
+    ({ id, columnId }: { id: string; columnId: string }) => api.patch(`/tasks/${id}`, { columnId }),
+    TASK_KEYS,
+  );
+  const doneColumn = board.find((c) => c.isDone);
+  const openColumn = board.find((c) => !c.isDone);
+  if (!canEdit && !task.subtasks.length) return null;
+  return (
+    <section>
+      <div className="flex items-center">
+        <h3 className="text-[13px] font-semibold">Subtugas</h3>
+        {task.subtasks.length > 0 && (
+          <span className="text-muted-foreground ml-2 text-xs tabular-nums">
+            {task.subtaskDone}/{task.subtaskTotal}
+          </span>
+        )}
+        {canEdit && (
+          <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label="Tambah subtugas" onClick={() => setAdding(true)}>
+            <Plus className="size-4" />
+          </Button>
+        )}
+      </div>
+      <ul className="mt-1">
+        {task.subtasks.map((s) => {
+          const target = s.done ? openColumn : doneColumn;
+          return (
+            <li key={s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
+              <Checkbox
+                checked={s.done}
+                disabled={!canEdit || !target}
+                aria-label={`Selesai: ${s.title}`}
+                onCheckedChange={() => target && toggle.mutate({ id: s.id, columnId: target.id })}
+              />
+              <button type="button" onClick={() => onOpen(s.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
+                <span className={cn("truncate text-[13px]", s.done && "text-muted-foreground line-through")}>{s.title}</span>
+              </button>
+              <DueDate task={s} />
+              <AvatarStack ids={s.assigneeIds} />
+            </li>
+          );
+        })}
+      </ul>
+      {adding ? (
+        <form
+          className="mt-1 flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!title.trim() || create.isPending) return;
+            create.mutate({ title, parentId: task.id }, { onSuccess: () => setTitle("") });
+          }}
+        >
+          <input
+            autoFocus
+            value={title}
+            maxLength={300}
+            onChange={(e) => setTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.stopPropagation();
+              setAdding(false);
+            }}
+            placeholder="Nama subtugas, lalu Enter"
+            aria-label="Nama subtugas"
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2.5 text-base outline-none focus-visible:ring-[3px] sm:text-[13px]"
+          />
+          <Button type="submit" size="sm" disabled={!title.trim() || create.isPending}>
+            Tambah
+          </Button>
+        </form>
+      ) : (
+        !task.subtasks.length && <p className="text-muted-foreground mt-1 text-[13px]">Belum ada subtugas</p>
+      )}
+    </section>
+  );
+}
+
+function Discussion({ task, archived }: { task: TaskDetail; archived: boolean }) {
+  const me = useMe();
+  const staff = isStaff(me);
+  const nameOf = usePersonName();
+  const [body, setBody] = useState("");
+  const [visibleToClient, setVisible] = useState(false);
+  const send = useSend((input: { body: string; visibleToClient: boolean }) => api.post(`/tasks/${task.id}/comments`, input), TASK_KEYS);
+  const remove = useSend((id: string) => api.delete(`/comments/${id}`), TASK_KEYS);
+
+  const entries = [
+    ...task.activities.map((a) => ({ kind: "activity" as const, at: a.createdAt, item: a })),
+    ...task.comments.map((c) => ({ kind: "comment" as const, at: c.createdAt, item: c })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+
+  const submit = () => {
+    if (!body.trim() || send.isPending) return;
+    send.mutate({ body, visibleToClient }, { onSuccess: () => setBody("") });
+  };
+
+  return (
+    <section>
+      <h3 className="text-[13px] font-semibold">{staff ? "Komentar & riwayat" : "Komentar"}</h3>
+      <ul className="mt-3 space-y-3">
+        {entries.map((entry) =>
+          entry.kind === "activity" ? (
+            <li key={entry.item.id} className="text-muted-foreground flex items-baseline gap-2 pl-1 text-xs">
+              <span className="bg-input size-1.5 shrink-0 -translate-y-px rounded-full" aria-hidden />
+              <span>
+                <span className="text-foreground font-medium">{nameOf(entry.item.userId)}</span> {entry.item.text} ·{" "}
+                {ago(entry.item.createdAt)}
+              </span>
+            </li>
+          ) : (
+            <li key={entry.item.id} className="group rounded-lg border p-3">
+              <div className="flex items-center gap-2">
+                <UserAvatar id={entry.item.userId} name={nameOf(entry.item.userId)} className="size-5 text-[9px]" />
+                <span className="text-[13px] font-medium">{nameOf(entry.item.userId)}</span>
+                <span className="text-muted-foreground text-xs">{ago(entry.item.createdAt)}</span>
+                {staff && entry.item.visibleToClient && (
+                  <span className="text-info inline-flex items-center gap-1 text-xs">
+                    <Eye className="size-3.5" aria-hidden /> Terlihat klien
+                  </span>
+                )}
+                {(entry.item.userId === me.id || isAdmin(me)) && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="Hapus komentar"
+                    className="text-muted-foreground ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                    onClick={() => remove.mutate(entry.item.id)}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
+              </div>
+              <p className="mt-1.5 text-[13px] leading-relaxed break-words whitespace-pre-wrap">{entry.item.body}</p>
+            </li>
+          ),
+        )}
+      </ul>
+      {!entries.length && <p className="text-muted-foreground text-[13px]">Belum ada komentar</p>}
+
+      {!archived && (
+        <form
+          className="focus-within:border-ring mt-4 rounded-lg border"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+        >
+          <textarea
+            value={body}
+            maxLength={10_000}
+            onChange={(e) => setBody(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) submit();
+            }}
+            placeholder="Tulis komentar"
+            aria-label="Komentar"
+            className="placeholder:text-muted-foreground block min-h-16 w-full resize-none bg-transparent p-3 text-base outline-none [field-sizing:content] sm:text-[13px]"
+          />
+          <div className="flex items-center gap-2 border-t px-2 py-1.5">
+            {staff && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                aria-pressed={visibleToClient}
+                className={visibleToClient ? "text-info" : "text-muted-foreground"}
+                onClick={() => setVisible((v) => !v)}
+              >
+                {visibleToClient ? <Eye /> : <Lock />}
+                {visibleToClient ? "Klien bisa membaca" : "Hanya tim"}
+              </Button>
+            )}
+            <Button type="submit" size="icon-xs" className="ml-auto size-7" aria-label="Kirim komentar" disabled={!body.trim() || send.isPending}>
+              <ArrowUp className="size-4" />
+            </Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}

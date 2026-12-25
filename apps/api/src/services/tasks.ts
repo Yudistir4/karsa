@@ -1,6 +1,7 @@
 import {
   commentInput,
   moveTaskInput,
+  readableDate,
   taskInput,
   updateTaskInput,
   type Comment,
@@ -270,9 +271,9 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
     if (patch.title && patch.title !== task.title) await log("mengganti judul");
     if (patch.priority && patch.priority !== task.priority) await log(`mengubah prioritas jadi ${PRIORITY_NAMES[patch.priority]}`);
     if (patch.startDate !== undefined && patch.startDate !== task.startDate)
-      await log(patch.startDate ? `mengatur tanggal mulai ${patch.startDate}` : "menghapus tanggal mulai");
+      await log(patch.startDate ? `mengatur tanggal mulai ${readableDate(patch.startDate)}` : "menghapus tanggal mulai");
     if (patch.dueDate !== undefined && patch.dueDate !== task.dueDate)
-      await log(patch.dueDate ? `mengatur tenggat ${patch.dueDate}` : "menghapus tenggat");
+      await log(patch.dueDate ? `mengatur tenggat ${readableDate(patch.dueDate)}` : "menghapus tenggat");
 
     if (assigneeIds) {
       const next = await checkAssignees(tx, project.id, assigneeIds);

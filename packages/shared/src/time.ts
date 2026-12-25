@@ -79,3 +79,10 @@ export function isDate(value: string): boolean {
   const at = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
 }
+
+const readable = new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+/** "2026-12-25" menjadi "25 Des 2026". */
+export const readableDate = (date: string) => readable.format(new Date(`${date}T00:00:00Z`));
+/** Satu tanggal, atau "24 Des 2026 s.d. 25 Des 2026". */
+export const readableRange = (start: string, end: string) =>
+  start === end ? readableDate(start) : `${readableDate(start)} s.d. ${readableDate(end)}`;

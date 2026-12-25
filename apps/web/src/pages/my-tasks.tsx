@@ -1,0 +1,65 @@
+import { addDays, type MyTask } from "@karsa/shared";
+import { useState } from "react";
+import { EmptyState, LoadError, Skeleton } from "@/components/common";
+import { Segmented } from "@/components/form";
+import { TaskRow } from "@/components/list-layout";
+import { PageHeader } from "@/components/shell";
+import { useTaskPanel } from "@/hooks/use-task-panel";
+import { today } from "@/lib/format";
+import { useMyTasks } from "@/lib/queries";
+
+function group(tasks: MyTask[]): [string, MyTask[]][] {
+  const now = today();
+  const week = addDays(now, 7);
+  const pick = (test: (due: string) => boolean) => tasks.filter((t) => t.dueDate && test(t.dueDate));
+  const groups: [string, MyTask[]][] = [
+    ["Lewat tenggat", pick((d) => d < now)],
+    ["Hari ini", pick((d) => d === now)],
+    ["7 hari ke depan", pick((d) => d > now && d <= week)],
+    ["Nanti", pick((d) => d > week)],
+    ["Tanpa tenggat", tasks.filter((t) => !t.dueDate)],
+  ];
+  return groups.filter(([, items]) => items.length);
+}
+
+export function MyTasksPage() {
+  const { data, error, refetch } = useMyTasks();
+  const panel = useTaskPanel();
+  const [show, setShow] = useState<"terbuka" | "selesai">("terbuka");
+  const tasks = data?.filter((t) => t.done === (show === "selesai")).sort((a, b) => (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"));
+  const groups = tasks && (show === "selesai" ? ([["Selesai", tasks]] as [string, MyTask[]][]).filter(([, t]) => t.length) : group(tasks));
+  return (
+    <>
+      <PageHeader title="Tugas saya">
+        <Segmented
+          label="Tampilkan"
+          value={show}
+          onChange={setShow}
+          options={[
+            { value: "terbuka", label: "Belum selesai" },
+            { value: "selesai", label: "Selesai" },
+          ]}
+        />
+      </PageHeader>
+      <div className="thin-scroll flex-1 overflow-y-auto">
+        {error && <LoadError error={error} retry={() => void refetch()} />}
+        {!data && !error && <Skeleton className="m-4 h-40" />}
+        {groups?.length === 0 && (
+          <EmptyState title={show === "selesai" ? "Belum ada yang selesai" : "Tidak ada tugas untukmu"}>
+            {show === "terbuka" && "Tugas yang ditugaskan kepadamu dari semua proyek terkumpul di sini."}
+          </EmptyState>
+        )}
+        {groups?.map(([name, items]) => (
+          <section key={name} aria-label={name}>
+            <h2 className="bg-muted sticky top-0 z-10 flex h-9 items-center gap-2 border-b px-4 text-[13px] font-semibold">
+              {name} <span className="text-muted-foreground text-xs font-normal tabular-nums">{items.length}</span>
+            </h2>
+            {items.map((t) => (
+              <TaskRow key={t.id} task={t} note={`${t.projectName} · ${t.columnName ?? "Backlog"}`} onOpen={panel.open} />
+            ))}
+          </section>
+        ))}
+      </div>
+    </>
+  );
+}

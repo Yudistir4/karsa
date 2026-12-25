@@ -139,6 +139,9 @@ export function createApp({ db, appUrl, clientIp = () => "local", now = () => ne
     await accounts.updateMember(c.var.ctx, c.req.param("id"), await body(c));
     return c.json({ ok: true });
   });
+  app.post("/api/members/:id/reset-password", async (c) =>
+    c.json(await accounts.resetPassword(c.var.ctx, c.req.param("id"))),
+  );
   app.get("/api/invites", async (c) => c.json(await accounts.listInvites(c.var.ctx)));
   app.post("/api/invites", async (c) => {
     const { token } = await accounts.createInvite(c.var.ctx, await body(c));

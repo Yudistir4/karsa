@@ -40,7 +40,7 @@ export const SESSION_DAYS = 30;
 const INVITE_DAYS = 7;
 const DAY_MS = 86_400_000;
 
-const toMe = (u: User): Me => ({ id: u.id, name: u.name, email: u.email, role: u.role });
+const toMe = (u: User): Me => ({ id: u.id, name: u.name, email: u.email, role: u.role, tracked: u.tracked });
 
 export async function appState(db: Db, user: User | null): Promise<AppState> {
   const [row] = await db.select().from(settings).where(eq(settings.id, 1));
@@ -254,6 +254,27 @@ export async function acceptInvite(db: Db, token: string, input: unknown, now: D
   });
   publish({ type: "workspace" });
   return createSession(db, userId, now);
+}
+
+/** Untuk yang lupa kata sandi. Kata sandi sementaranya hanya terlihat sekali, untuk disampaikan admin. */
+export async function resetPassword(ctx: Ctx, id: string): Promise<{ password: string }> {
+  requireAdmin(ctx);
+  const [member] = await ctx.db.select().from(users).where(eq(users.id, id));
+  if (!member) throw notFound("Anggota");
+  if (member.id === ctx.user.id) throw forbidden("Ganti kata sandimu sendiri lewat Pengaturan");
+  if (member.role === "owner" || (member.role === "admin" && ctx.user.role !== "owner"))
+    throw forbidden("Hanya pemilik yang bisa mengatur admin");
+  return { password: await setTemporaryPassword(ctx.db, id) };
+}
+
+export async function setTemporaryPassword(db: Db, userId: string): Promise<string> {
+  const password = newSecret().slice(0, 12);
+  const passwordHash = await hashPassword(password);
+  await db.transaction(async (tx) => {
+    await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+  });
+  return password;
 }
 
 export async function updateMember(ctx: Ctx, id: string, input: unknown): Promise<void> {

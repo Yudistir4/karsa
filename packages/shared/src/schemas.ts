@@ -1,18 +1,7 @@
 import { z } from "zod";
 import { LEAVE_TYPES, WORK_MODES } from "./attendance.ts";
+import { COLUMN_ICONS, LABEL_COLORS, PRIORITIES } from "./options.ts";
 import { isDate } from "./time.ts";
-
-export const ROLES = ["owner", "admin", "member", "client"] as const;
-export type Role = (typeof ROLES)[number];
-
-export const PRIORITIES = ["none", "low", "medium", "high", "urgent"] as const;
-export type Priority = (typeof PRIORITIES)[number];
-
-export const COLUMN_ICONS = ["todo", "progress", "review", "done", "pause", "flag"] as const;
-export type ColumnIcon = (typeof COLUMN_ICONS)[number];
-
-export const LABEL_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
-export type LabelColor = (typeof LABEL_COLORS)[number];
 
 const text = (max: number, name: string) =>
   z.string().trim().min(1, `${name} wajib diisi`).max(max, `${name} maksimal ${max} huruf`);

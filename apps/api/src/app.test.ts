@@ -287,6 +287,20 @@ describe("absensi", () => {
 });
 
 describe("mencabut akses", () => {
+  it("admin bisa membuatkan kata sandi baru, tapi tidak untuk pemilik", async () => {
+    const admin = await invite("Adminreset", { role: "admin" });
+    const lupa = await invite("Lupa", { role: "member" });
+    const members = await admin.ok<Member[]>("GET", "/api/members");
+    const idOf = (name: string) => members.find((m) => m.name === name)!.id;
+    const ownerId = members.find((m) => m.role === "owner")!.id;
+    expect((await admin.fails("POST", `/api/members/${ownerId}/reset-password`))[0]).toBe(403);
+    expect((await lupa.fails("POST", `/api/members/${idOf("Adminreset")}/reset-password`))[0]).toBe(403);
+    const { password } = await admin.ok<{ password: string }>("POST", `/api/members/${idOf("Lupa")}/reset-password`);
+    expect((await lupa.fails("GET", "/api/projects"))[0]).toBe(401);
+    const email = "lupa@contoh.test";
+    expect((await session().fails("POST", "/api/auth/login", { email, password: PASSWORD }))[0]).toBe(401);
+    await session().ok("POST", "/api/auth/login", { email, password });
+  });
   it("melepas tugas dan mengeluarkan dari semua perangkat", async () => {
     const id = await newTask(owner, projectA, { title: "Dilepas", assigneeIds: [people.Sari!.id] });
     await owner.ok("PATCH", `/api/members/${people.Sari!.id}`, { active: false });
