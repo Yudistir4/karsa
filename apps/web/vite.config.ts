@@ -8,6 +8,8 @@ const api = `http://127.0.0.1:${process.env.API_PORT ?? 4400}`;
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": resolve(import.meta.dirname, "src") } },
+  // Pemberitahuan lisensi semua pustaka yang ikut terbundel.
+  build: { license: { fileName: "lisensi.md" } },
   server: {
     port: 5400,
     strictPort: true,

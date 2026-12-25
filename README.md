@@ -24,7 +24,7 @@ pnpm build
 pnpm start      # http://localhost:4400
 ```
 
-Saat pertama dibuka, aplikasi meminta nama tim dan akun pemilik. Kalau mau melihat contoh yang sudah berisi, jalankan `pnpm seed` sebelum `pnpm start`; akunnya tertulis di layar. Data contoh hanya mau masuk ke database kosong. Untuk mulai bersih, matikan server lalu hapus folder `.data`.
+Saat pertama dibuka, aplikasi meminta nama tim dan akun pemilik. Kalau mau melihat contoh yang sudah berisi, jalankan `pnpm seed` sebelum `pnpm start`; akunnya tertulis di layar. Data contoh hanya mau masuk ke database kosong, dan hanya untuk komputer sendiri karena kata sandinya diketahui umum. Untuk mulai bersih, matikan server lalu hapus `.data/pglite` dan `.data/berkas`.
 
 Untuk mengembangkan: `pnpm dev`, lalu buka http://localhost:5400.
 
@@ -34,7 +34,7 @@ Absen dengan titik kantor hanya jalan lewat https, karena browser tidak memberik
 
 ## Memasang di VPS
 
-Yang disiapkan di server: Docker, dan Traefik yang mengurus https. Setelan bawaannya cocok dengan Traefik milik [Coolify](https://coolify.io): jaringan `coolify`, entrypoint `http` dan `https`, certresolver `letsencrypt`. Kalau punyamu berbeda, ubah di `deploy/docker-compose.yml`.
+Yang disiapkan di server: akses ssh sebagai root dengan kunci, Docker 25 ke atas beserta Compose, `bash`, `openssl`, dan Traefik yang mengurus https. Setelan bawaannya cocok dengan Traefik milik [Coolify](https://coolify.io): jaringan `coolify`, entrypoint `http` dan `https`, certresolver `letsencrypt`. Kalau punyamu berbeda, ubah di `deploy/docker-compose.yml`.
 
 Salin `deploy/tujuan.contoh.env` jadi `deploy/tujuan.env`, isi alamat servermu, lalu:
 
@@ -59,6 +59,8 @@ Database dicadangkan tiap hari ke `/opt/karsa/cadangan`, 14 salinan terbaru. Itu
 pnpm ambil-cadangan
 ```
 
+Salinannya ada di `.data/cadangan-vps`, dan tidak pernah dihapus oleh perintah itu.
+
 Memulihkan, di VPS:
 
 ```sh
@@ -70,7 +72,7 @@ cd /opt/karsa && sh app/deploy/pulihkan.sh cadangan/karsa-2026-12-25.dump
 Admin bisa membuatkan yang baru di halaman Anggota. Kalau pemiliknya yang lupa:
 
 ```sh
-pnpm --filter @karsa/api reset-password nama@contoh.com             # di komputer sendiri
+pnpm --filter @karsa/api reset-password nama@contoh.com             # di komputer sendiri, matikan servernya dulu
 docker exec karsa node server/reset-password.mjs nama@contoh.com    # di VPS
 ```
 
@@ -89,4 +91,4 @@ Susunan kode dan alasan di baliknya ada di [docs/rancangan.md](docs/rancangan.md
 
 ## Lisensi
 
-[MIT](LICENSE). Komponen di `apps/web/src/components/ui` berasal dari [shadcn/ui](https://github.com/shadcn-ui/ui), juga MIT.
+[MIT](LICENSE). Komponen di `apps/web/src/components/ui` berasal dari [shadcn/ui](https://github.com/shadcn-ui/ui), juga MIT dengan [pemberitahuannya sendiri](apps/web/src/components/ui/LICENSE).

@@ -17,6 +17,13 @@ const MAX_THUMB_BYTES = 300_000;
 const DOWNLOAD_ONLY = "application/octet-stream";
 /** Aplikasinya mengirim satu per satu dan membersihkan yang gagal, jadi pemakaian biasa tidak pernah sebanyak ini. */
 const MAX_UNFINISHED = 10;
+/** Sama, tetapi termasuk yang sudah dihapus dan izinnya masih bisa dipakai. Longgar, karena unggahan yang gagal di sinyal jelek juga dihapus. */
+const MAX_PERMITS = 30;
+/**
+ * Izin mengunggah tidak bisa ditarik lagi. Umurnya 10 menit, dan kiriman yang lambat bisa selesai jauh setelahnya. Jadi lampiran yang
+ * dihapus sebelum lewat sejam barisnya disimpan dulu: tetap dihitung, dan yang telanjur masuk ikut dibersihkan (jobs/files.ts).
+ */
+export const PERMIT_MS = 3_600_000;
 const STORAGE_FULL = "Penyimpanan tim sudah penuh. Hapus lampiran lama atau minta admin menambah batasnya.";
 /** Hanya jenis ini yang dibuka di browser. SVG, HTML, dan XML bisa memuat skrip, jadi selalu diunduh. */
 const INLINE = new Set([
@@ -169,11 +176,13 @@ async function createUpload(
   const mime = cleanMime(data.mime);
   const row = await ctx.db.transaction(async (tx) => {
     await lockStorage(tx);
+    const deleted = and(isNull(attachments.taskId), isNull(attachments.leaveId));
     const [open] = await tx
-      .select({ n: count() })
+      .select({ permits: count(), unfinished: sql<number>`(count(*) filter (where not (${deleted})))::int` })
       .from(attachments)
-      .where(and(eq(attachments.userId, ctx.user.id), isNull(attachments.readyAt)));
-    if (open!.n >= MAX_UNFINISHED) throw new AppError(429, "Masih banyak unggahanmu yang belum selesai. Coba lagi satu jam lagi.");
+      .where(and(eq(attachments.userId, ctx.user.id), or(isNull(attachments.readyAt), deleted)));
+    if (open!.unfinished >= MAX_UNFINISHED || open!.permits >= MAX_PERMITS)
+      throw new AppError(429, "Masih banyak unggahanmu yang belum selesai. Coba lagi satu jam lagi.");
     if ((await usedBytes(tx)) + data.size + (thumbSize ?? 0) > storages.limitBytes) throw new AppError(409, STORAGE_FULL);
     const [created] = await tx
       .insert(attachments)
@@ -258,7 +267,9 @@ export async function deleteAttachment(ctx: Ctx, storages: Storages, id: string)
     throw forbidden("Hanya pengunggahnya yang bisa menghapus");
   // Isinya dulu: kalau gagal, barisnya masih ada dan bisa dicoba lagi.
   await storageOf(storages, row).remove([row.key, thumbKey(row.key)]);
-  await ctx.db.delete(attachments).where(eq(attachments.id, id));
+  if (row.createdAt.getTime() > ctx.now.getTime() - PERMIT_MS)
+    await ctx.db.update(attachments).set({ taskId: null, leaveId: null }).where(eq(attachments.id, id));
+  else await ctx.db.delete(attachments).where(eq(attachments.id, id));
   if (row.readyAt) announce(project);
 }
 

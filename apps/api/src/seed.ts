@@ -12,6 +12,10 @@ import * as roles from "./services/roles.ts";
 import * as tasks from "./services/tasks.ts";
 
 const PASSWORD = "karsa-demo-123";
+if (env.appUrl.startsWith("https://")) {
+  console.error("Data contoh hanya untuk komputer sendiri: kata sandi akunnya tertulis di kode, jadi diketahui umum.");
+  process.exit(1);
+}
 const { db, close } = await openDb({ url: env.databaseUrl, dataDir: env.dataDir });
 if ((await accounts.appState(db, null)).ready) {
   console.error("Database ini sudah berisi. Data contoh hanya untuk database kosong.");

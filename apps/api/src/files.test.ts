@@ -218,8 +218,42 @@ describe("batas", () => {
     expect(accepted).toHaveLength(room);
     expect(tries.filter((t) => t.res.status === 409)).toHaveLength(3);
     for (const { who, res } of accepted) await who.ok("DELETE", `/api/attachments/${((await res.json()) as UploadTicket).id}`);
-    expect(await owner.ok("GET", "/api/storage")).toEqual({ driver: "disk", usedBytes, limitBytes, maxFileBytes: MB });
+    // Izinnya masih bisa dipakai, jadi tempatnya baru kembali setelah sejam.
+    const used = async () => (await owner.ok<StorageInfo>("GET", "/api/storage")).usedBytes;
+    expect(await used()).toBe(usedBytes + room * MB);
+    test.clock = new Date(test.clock.getTime() + 61 * 60_000);
+    await sweepFiles({ ...test.options, now: test.clock });
+    expect(await owner.ok("GET", "/api/storage")).toEqual({ driver: "disk", usedBytes: expect.any(Number), limitBytes, maxFileBytes: MB });
+    expect(await used()).toBeLessThanOrEqual(usedBytes);
     expect((await budi.fails("GET", "/api/storage"))[0]).toBe(403);
+  });
+
+  it("izin yang dipakai setelah lampirannya dihapus tetap dihitung dan dibersihkan", async () => {
+    const stored = async () => (await readdir(dir, { recursive: true })).length;
+    const before = await stored();
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const { id, file } = await ticket(client, "selundupan");
+      await client.ok("DELETE", `/api/attachments/${id}`);
+      expect((await put(file, "selundupan")).status).toBe(200);
+      expect((await client.fails("POST", `/api/attachments/${id}/done`))[0]).toBe(404);
+      ids.push(id);
+    }
+    expect(await stored()).toBe(before + 3);
+    // Dihapus terus pun jumlah izinnya ada batasnya.
+    let last = 200;
+    for (let i = 0; i < 40 && last === 200; i++) {
+      const res = await client.send("POST", `/api/tasks/${task}/attachments`, { name: "a", size: 1 });
+      last = res.status;
+      if (last === 200) await client.ok("DELETE", `/api/attachments/${((await res.json()) as UploadTicket).id}`);
+      ids.push("");
+    }
+    expect([last, ids.length]).toEqual([429, 31]);
+    test.clock = new Date(test.clock.getTime() + 61 * 60_000);
+    await sweepFiles({ ...test.options, now: test.clock });
+    expect(await stored()).toBe(before);
+    expect(await rowOf(ids[0]!)).toBeUndefined();
+    await client.ok("POST", `/api/tasks/${task}/attachments`, { name: "a", size: 1 });
   });
 });
 
@@ -263,7 +297,12 @@ describe("siapa boleh apa", () => {
     expect((await sari.fails("DELETE", `/api/attachments/${mine.id}`))[0]).toBe(403);
     await owner.ok("DELETE", `/api/attachments/${mine.id}`);
     expect(existsSync(join(dir, key))).toBe(false);
-    expect(await rowOf(mine.id)).toBeUndefined();
+    expect((await budi.fails("GET", `/api/attachments/${mine.id}/file`))[0]).toBe(404);
+    expect((await files(budi)).map((f) => f.id)).not.toContain(mine.id);
+    const old = await upload(budi, "lama");
+    test.clock = new Date(test.clock.getTime() + 61 * 60_000);
+    await budi.ok("DELETE", `/api/attachments/${old.id}`);
+    expect(await rowOf(old.id)).toBeUndefined();
   });
 
   it("peran tanpa hak komentar tidak bisa melampirkan", async () => {
@@ -312,6 +351,7 @@ describe("penyapu", () => {
     const doomed = await test.newTask(owner, project, { title: "Dihapus" });
     const orphan = await upload(budi, "yatim", {}, `/api/tasks/${doomed}/attachments`);
     const { key } = (await rowOf(orphan.id))!;
+    test.clock = new Date(test.clock.getTime() + 61 * 60_000);
     const fresh = await ticket(budi, "baru");
     const kept = await upload(budi, "tetap");
     await owner.ok("DELETE", `/api/tasks/${doomed}`);
@@ -330,7 +370,7 @@ describe("penyapu", () => {
 
   it("satu berkas yang gagal tidak menahan yang lain, dan R2 yang tidak terpasang dilewati", async () => {
     const quiet = [vi.spyOn(console, "error"), vi.spyOn(console, "warn")].map((spy) => spy.mockImplementation(() => {}));
-    const values = { userId: (await test.people()).Budi!.id, name: "x", mime: "text/plain", size: 1 };
+    const values = { userId: (await test.people()).Budi!.id, name: "x", mime: "text/plain", size: 1, createdAt: new Date("2026-12-01T00:00:00Z") };
     await test.handle.db.insert(attachments).values([
       { ...values, id: "macet", storage: "disk", key: "macet" },
       { ...values, id: "lancar", storage: "disk", key: "lancar" },

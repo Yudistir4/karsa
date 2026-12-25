@@ -18,7 +18,7 @@ import {
   type Settings,
 } from "@karsa/shared";
 import { and, asc, count, eq, gt, inArray, lt, notInArray } from "drizzle-orm";
-import { timingSafeEqual } from "node:crypto";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   accessOf,
   can,
@@ -167,6 +167,8 @@ const sameSecret = (a: string, b: string) => timingSafeEqual(Buffer.from(hashSec
 /** Akun pertama jadi pemilik. Setelah itu orang hanya bisa masuk lewat undangan. */
 export async function setup(db: Db, input: unknown, now: Date, setupCode?: string | null, ip = "?"): Promise<string> {
   const data = parse(setupInput, input);
+  const alreadyDone = () => new AppError(409, "Aplikasi sudah disiapkan, silakan masuk");
+  if ((await db.select({ id: settings.id }).from(settings).where(eq(settings.id, 1))).length) throw alreadyDone();
   if (setupCode) {
     const key = `${ip}|penyiapan`;
     countAttempt(key, now);
@@ -182,7 +184,7 @@ export async function setup(db: Db, input: unknown, now: Date, setupCode?: strin
       .values({ id: 1, workspaceName: data.workspaceName })
       .onConflictDoNothing()
       .returning({ id: settings.id });
-    if (!created.length) throw new AppError(409, "Aplikasi sudah disiapkan, silakan masuk");
+    if (!created.length) throw alreadyDone();
     const [user] = await tx
       .insert(users)
       .values({ name: data.name, email: data.email, passwordHash, role: OWNER, createdAt: now })
@@ -192,7 +194,8 @@ export async function setup(db: Db, input: unknown, now: Date, setupCode?: strin
   return createSession(db, userId, now);
 }
 
-let decoyHash: Promise<string> | null = null;
+/** Dibandingkan kalau emailnya tidak terdaftar. Isinya acak, jadi tidak ada kata sandi yang cocok. */
+const DECOY_HASH = `scrypt$${randomBytes(16).toString("base64")}$${randomBytes(32).toString("base64")}`;
 
 export async function login(db: Db, input: unknown, ip: string, now: Date): Promise<string> {
   const data = parse(loginInput, input);
@@ -203,8 +206,7 @@ export async function login(db: Db, input: unknown, ip: string, now: Date): Prom
   countAttempt(key, now);
   const [user] = await db.select().from(users).where(eq(users.email, data.email));
   // Tetap menghitung walau email tidak ada, supaya lamanya jawaban tidak membocorkan email terdaftar.
-  decoyHash ??= hashPassword(newSecret());
-  const ok = await verifyPassword(data.password, user?.passwordHash ?? (await decoyHash));
+  const ok = await verifyPassword(data.password, user?.passwordHash ?? DECOY_HASH);
   const wrong = () => new AppError(401, "Email atau kata sandi salah");
   if (!user || !ok || !user.active) throw wrong();
   attempts.delete(key);
@@ -468,7 +470,9 @@ export async function readInvite(db: Db, token: string, now: Date) {
 
 export async function acceptInvite(db: Db, token: string, input: unknown, now: Date): Promise<string> {
   const data = parse(acceptInviteInput, input);
-  const { email } = await findInvite(db, token, now);
+  const { id, email } = await findInvite(db, token, now);
+  // Mengolah kata sandi itu berat, dan undangannya tetap berlaku kalau emailnya ternyata sudah terdaftar.
+  countAttempt(`${id}|undangan`, now);
   if (email && email !== data.email) throw new AppError(400, `Undangan ini untuk ${email}`);
   const passwordHash = await hashPassword(data.password);
   const userId = await db.transaction(async (tx) => {

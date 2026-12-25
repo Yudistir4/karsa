@@ -14,6 +14,6 @@ await build({
   external: ["@electric-sql/pglite"],
   // Beberapa pustaka lama masih memakai require().
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
-  legalComments: "none",
+  legalComments: "linked",
   logLevel: "warning",
 });

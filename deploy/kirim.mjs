@@ -52,7 +52,7 @@ for (const name of readdirSync(dist, { recursive: true })) {
   writeFileSync(`${path}.br`, brotliCompressSync(content, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
 }
 
-const tar = spawnSync("tar", ["-czf", "-", "--exclude=tujuan.env", "deploy", "apps/web/dist", "apps/api/dist", "apps/api/drizzle"], { maxBuffer: 2 ** 28 });
+const tar = spawnSync("tar", ["-czf", "-", "--exclude=tujuan.env", "--exclude=pengaturan.env", "deploy", "apps/web/dist", "apps/api/dist", "apps/api/drizzle"], { maxBuffer: 2 ** 28 });
 if (tar.status !== 0) throw new Error(String(tar.stderr));
 console.log(`Kirim ${(tar.stdout.length / 2 ** 20).toFixed(1)} MB ke ${VPS}`);
 execFileSync(

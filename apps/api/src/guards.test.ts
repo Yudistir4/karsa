@@ -2,6 +2,10 @@
 import type { AppState, AttendanceMonth, Attendance, Board, Leave, Member, Person, TeamBalances, TeamDay, TeamRecap, TimeEntry, UploadTicket } from "@karsa/shared";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openDb } from "./db.ts";
 import { sweepFiles } from "./jobs/files.ts";
 import { attachments, users } from "./schema.ts";
 import { csvCell } from "./services/attendance.ts";
@@ -50,6 +54,42 @@ describe("masuk", () => {
   it("yang berhasil masuk tidak menghabiskan jatah alamat kantor", async () => {
     for (let i = 0; i < 42; i++) expect((await logIn(test.session(), "budi")).status).toBe(200);
   }, 30_000);
+
+  it("satu undangan tidak bisa dipakai membanjiri pengolah kata sandi", async () => {
+    const { url } = await owner.ok<{ url: string }>("POST", "/api/invites", { role: "member" });
+    const accept = () =>
+      test.session().send("POST", `/api/invite/${url.split("/").at(-1)}`, { name: "Budi", email: "budi@contoh.test", password: PASSWORD });
+    const seen = await settle(Array.from({ length: 12 }, accept));
+    expect(seen.filter((s) => s === 409)).toHaveLength(8);
+    expect(seen.filter((s) => s === 429)).toHaveLength(4);
+  });
+
+  it("antrean kata sandi yang penuh hanya menolak, tidak mematikan server atau membekas", async () => {
+    const lost: unknown[] = [];
+    const note = (err: unknown) => void lost.push(err);
+    process.on("unhandledRejection", note);
+    const from = (i: number, email: string) =>
+      test.session().send("POST", "/api/auth/login", { email, password: "salah-salah" }, { "x-ip": `10.9.0.${i}` });
+    const seen = await settle(Array.from({ length: 40 }, (_, i) => from(i, i % 2 ? "budi@contoh.test" : "tidak-ada@contoh.test")));
+    expect(new Set(seen)).toEqual(new Set([401, 503]));
+    expect((await from(100, "tidak-ada@contoh.test")).status).toBe(401);
+    process.off("unhandledRejection", note);
+    expect(lost).toEqual([]);
+  }, 30_000);
+
+  it("yang belum masuk hanya boleh mengirim isian kecil", async () => {
+    const big = { email: "budi@contoh.test", password: "x".repeat(20_000) };
+    expect((await test.session().send("POST", "/api/auth/login", big)).status).toBe(413);
+    // Isi besar ke alamat lain ditolak sebelum dibaca, juga yang ukurannya tidak disebut.
+    let read = 0;
+    for (const path of ["/api/projects", "/mcp"]) {
+      const body = new ReadableStream<Uint8Array>({ pull: (c) => (read++ < 50 ? c.enqueue(new Uint8Array(10_000)) : c.close()) }, { highWaterMark: 0 });
+      const request = { method: "POST", headers: { "transfer-encoding": "chunked" }, body, duplex: "half" as const };
+      expect((await test.app.request(path, request)).status).toBe(401);
+    }
+    expect(read).toBe(0);
+    expect((await budi.send("POST", "/api/projects", { name: "x", description: "x".repeat(600_000) })).status).toBe(413);
+  });
 
   it("login dengan kata sandi lama yang bersamaan dengan penggantiannya tidak bertahan", async () => {
     const old = test.session();
@@ -193,6 +233,20 @@ describe("akses", () => {
     expect(csvCell("Budi, S.Kom")).toBe("Budi, S.Kom");
     expect(csvCell(-5)).toBe("-5");
   });
+});
+
+describe("database di komputer sendiri", () => {
+  it("folder yang sedang dipakai proses lain tidak dibuka, dan sisa proses yang mati diambil alih", async () => {
+    const root = await mkdtemp(join(tmpdir(), "karsa-kunci-"));
+    const dataDir = join(root, "pglite");
+    await writeFile(`${dataDir}.kunci`, String(process.ppid));
+    await expect(openDb({ dataDir })).rejects.toThrow("sedang dipakai");
+    await writeFile(`${dataDir}.kunci`, "999999999");
+    const handle = await openDb({ dataDir });
+    await handle.close();
+    await (await openDb({ dataDir })).close();
+    await rm(root, { recursive: true, force: true });
+  }, 60_000);
 });
 
 describe("perubahan bersamaan", () => {

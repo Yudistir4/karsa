@@ -45,10 +45,12 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 ### Berkas
 
 - **Isi berkas tidak lewat server.** Server hanya memberi alamat unggah dan baca yang berlaku sebentar, lalu browser berhubungan langsung dengan R2. Selama R2 belum diisi, alamat yang sama bentuknya mengarah ke server sendiri.
+- Izin mengunggah tidak bisa ditarik lagi. Jadi lampiran yang dihapus sebelum lewat sejam masih dihitung dalam batas penyimpanan sampai sejam, lalu dibersihkan sekali lagi.
 - Hanya gambar, PDF, video, suara, dan teks biasa yang dibuka di browser. Yang lain selalu diunduh, karena HTML atau SVG bisa memuat skrip.
 
 ### Keamanan
 
+- Yang belum masuk hanya boleh mengirim isian kecil (16 KB). Batas 512 KB baru berlaku setelah orangnya dikenali.
 - Percobaan masuk dibatasi per email dan per jaringan. Mengganti kata sandi mengeluarkan perangkat lain dan mematikan kunci MCP.
 - Nomor WhatsApp baru tersimpan setelah kode yang dikirim ke nomor itu dimasukkan.
 - Di alamat https, server menolak jalan sebelum `SETUP_CODE` diisi, supaya akun pemilik tidak bisa dibuat orang lain.

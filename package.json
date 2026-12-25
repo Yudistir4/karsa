@@ -10,7 +10,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "pnpm --parallel --filter ./apps/* dev",
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm --filter @karsa/web build",
     "start": "pnpm --filter @karsa/api start",
     "seed": "pnpm --filter @karsa/api seed",

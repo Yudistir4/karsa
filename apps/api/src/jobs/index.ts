@@ -13,7 +13,7 @@ const JOBS: { name: string; every: number; run: Job }[] = [
   { name: "pengingat harian", every: 1, run: remind },
   { name: "kirim pemberitahuan", every: 1, run: sendOutbox },
   { name: "penghitung waktu", every: 5, run: stopForgottenTimers },
-  { name: "berkas yatim", every: 60, run: sweepFiles },
+  { name: "berkas yatim", every: 15, run: sweepFiles },
 ];
 
 /** Jalan tiap menit di dalam server. Mengembalikan cara menghentikannya. */

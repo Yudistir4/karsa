@@ -20,6 +20,8 @@ import * as accounts from "./services/accounts.ts";
 import * as projects from "./services/projects.ts";
 
 const COOKIE = "karsa_session";
+const MAX_ANONYMOUS_BODY = 16 * 1024;
+const MAX_BODY = 512 * 1024;
 
 export function createApp(options: AppOptions) {
   const { db, appUrl, storages, setupCode = null, clientIp = () => "local", now = () => new Date() } = options;
@@ -71,7 +73,10 @@ export function createApp(options: AppOptions) {
     }),
   );
   storageRoutes(app, options);
-  app.use("*", bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.json({ error: "Isiannya terlalu besar" }, 413) }));
+  /** Isi yang diterima ditampung di memori. Jadi yang belum masuk hanya boleh mengirim sedikit; sisanya baru dibuka setelah dikenali. */
+  const limitBody = (maxSize: number) => bodyLimit({ maxSize, onError: (c) => c.json({ error: "Isiannya terlalu besar" }, 413) });
+  app.use("/api/auth/*", limitBody(MAX_ANONYMOUS_BODY));
+  app.use("/api/invite/*", limitBody(MAX_ANONYMOUS_BODY));
 
   // Situs lain tidak boleh mengirim perubahan memakai cookie login orang.
   app.use("/api/*", async (c, next) => {
@@ -112,12 +117,16 @@ export function createApp(options: AppOptions) {
   });
   app.get("/api/public/:token", async (c) => c.json(await projects.publicTimeline(db, c.req.param("token"), now())));
 
-  app.all("/mcp", async (c) => {
+  app.use("/mcp", async (c, next) => {
     const token = c.req.header("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
     const user = token ? await accounts.userFromApiToken(db, token, now()) : null;
     if (!user) return c.json({ error: "Kunci MCP tidak valid" }, 401, { "WWW-Authenticate": "Bearer" });
-    return handleMcp({ db, user, now: now() }, c.req.raw);
+    c.set("user", user);
+    c.set("ctx", { db, user, now: now() });
+    return next();
   });
+  app.use("/mcp", limitBody(MAX_BODY));
+  app.all("/mcp", (c) => handleMcp(c.var.ctx, c.req.raw));
 
   // Semua alamat di bawah ini butuh login.
   app.use("/api/*", async (c, next) => {
@@ -128,6 +137,7 @@ export function createApp(options: AppOptions) {
     c.set("ctx", { db, user, now: now() });
     await next();
   });
+  app.use("/api/*", limitBody(MAX_BODY));
 
   workspaceRoutes(app, options, signIn);
   projectRoutes(app);
