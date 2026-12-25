@@ -2,6 +2,8 @@
   "name": "karsa",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
+  "repository": "github:Yudistir4/karsa",
   "type": "module",
   "packageManager": "pnpm@10.14.0",
   "engines": {

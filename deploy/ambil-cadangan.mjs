@@ -6,8 +6,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { VPS } from "./tujuan.mjs";
 
-const VPS = process.env.VPS ?? "root@contoh.com";
 const SOURCE = "/opt/karsa";
 const target = resolve(process.argv[2] ?? join(import.meta.dirname, "../.data/cadangan-vps"));
 const ssh = (command) => ["-o", "ConnectTimeout=15", VPS, command];

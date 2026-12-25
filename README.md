@@ -1,6 +1,8 @@
 # Karsa
 
-Manajemen proyek dan absensi untuk tim kecil. Cara kerjanya mengikuti [Kaneo](https://github.com/usekaneo/kaneo), kodenya ditulis dari awal.
+Manajemen proyek dan absensi untuk tim kecil, dipasang di server sendiri. Cara kerjanya mengikuti [Kaneo](https://github.com/usekaneo/kaneo), kodenya ditulis dari awal.
+
+*Self-hosted project management and attendance for small teams. The interface is in Indonesian.*
 
 - **Proyek**: papan, daftar, kalender, Gantt, dan backlog. Tugas bisa punya beberapa penanggung jawab, subtugas, lampiran, kaitan "menunggu tugas lain", dan pengulangan.
 - **Waktu**: penghitung waktu di tiap tugas, perkiraan, laporan per orang dan proyek, unduh CSV.
@@ -15,6 +17,8 @@ Manajemen proyek dan absensi untuk tim kecil. Cara kerjanya mengikuti [Kaneo](ht
 Butuh Node 24 dan pnpm.
 
 ```sh
+git clone https://github.com/Yudistir4/karsa.git
+cd karsa
 pnpm install
 pnpm build
 pnpm start      # http://localhost:4400
@@ -30,6 +34,10 @@ Absen dengan titik kantor hanya jalan lewat https, karena browser tidak memberik
 
 ## Memasang di VPS
 
+Yang disiapkan di server: Docker, dan Traefik yang mengurus https. Setelan bawaannya cocok dengan Traefik milik [Coolify](https://coolify.io): jaringan `coolify`, entrypoint `http` dan `https`, certresolver `letsencrypt`. Kalau punyamu berbeda, ubah di `deploy/docker-compose.yml`.
+
+Salin `deploy/tujuan.contoh.env` jadi `deploy/tujuan.env`, isi alamat servermu, lalu:
+
 ```sh
 pnpm kirim
 ```
@@ -41,7 +49,7 @@ Semuanya ada di `/opt/karsa`. Yang diisi sendiri hanya `pengaturan.env`:
 - [Lampiran di Cloudflare R2](docs/penyimpanan-r2.md)
 - [Email dan WhatsApp](docs/pemberitahuan.md)
 
-Untuk pindah ke domain sendiri, arahkan domainnya ke VPS lalu `DOMAIN=karsa.contoh.com pnpm kirim`. Setelah itu alamatnya diingat.
+Untuk pindah alamat, arahkan domain barunya ke server, ganti `DOMAIN` di `deploy/tujuan.env`, lalu `pnpm kirim` lagi.
 
 ### Cadangan
 
@@ -78,3 +86,7 @@ pnpm test
 ```
 
 Susunan kode dan alasan di baliknya ada di [docs/rancangan.md](docs/rancangan.md).
+
+## Lisensi
+
+[MIT](LICENSE). Komponen di `apps/web/src/components/ui` berasal dari [shadcn/ui](https://github.com/shadcn-ui/ui), juga MIT.

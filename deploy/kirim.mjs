@@ -3,14 +3,14 @@
  * Bangun di komputer ini, kirim ke VPS, lalu ganti versi yang jalan. Yang dikirim hanya hasil jadi: tidak ada kode sumber dan .env.
  * Sebelum diganti, databasenya dicadangkan. Kalau versi barunya tidak sehat, versi lama dinyalakan lagi.
  *
- * Alamatnya mengikuti yang sudah terpasang. Menggantinya: DOMAIN=karsa.contoh.com pnpm kirim
+ * Servernya diisi di deploy/tujuan.env. Alamat aplikasinya mengikuti yang sudah terpasang, kecuali DOMAIN diisi.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
+import { VPS } from "./tujuan.mjs";
 
-const VPS = process.env.VPS ?? "root@contoh.com";
 const TARGET = "/opt/karsa";
 process.chdir(resolve(import.meta.dirname, ".."));
 
@@ -30,8 +30,11 @@ function remote(script, { quiet = false } = {}) {
 }
 
 const saved = remote(`[ ! -f ${TARGET}/.env ] || sed -n 's/^DOMAIN=//p' ${TARGET}/.env`, { quiet: true });
-const DOMAIN = process.env.DOMAIN || saved || "karsa.contoh.com";
-if (!/^[a-z0-9.-]+$/.test(DOMAIN)) throw new Error(`Alamat "${DOMAIN}" tidak bisa dipakai`);
+const DOMAIN = process.env.DOMAIN || saved;
+if (!/^[a-z0-9.-]+$/.test(DOMAIN)) {
+  console.error(DOMAIN ? `Alamat "${DOMAIN}" tidak bisa dipakai` : "Isi DOMAIN di deploy/tujuan.env dulu, misalnya karsa.contoh.com");
+  process.exit(1);
+}
 console.log(`Alamat: https://${DOMAIN}`);
 
 pnpm("typecheck");
@@ -49,7 +52,7 @@ for (const name of readdirSync(dist, { recursive: true })) {
   writeFileSync(`${path}.br`, brotliCompressSync(content, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
 }
 
-const tar = spawnSync("tar", ["-czf", "-", "deploy", "apps/web/dist", "apps/api/dist", "apps/api/drizzle"], { maxBuffer: 2 ** 28 });
+const tar = spawnSync("tar", ["-czf", "-", "--exclude=tujuan.env", "deploy", "apps/web/dist", "apps/api/dist", "apps/api/drizzle"], { maxBuffer: 2 ** 28 });
 if (tar.status !== 0) throw new Error(String(tar.stderr));
 console.log(`Kirim ${(tar.stdout.length / 2 ** 20).toFixed(1)} MB ke ${VPS}`);
 execFileSync(

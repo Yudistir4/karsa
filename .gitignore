@@ -4,6 +4,7 @@ dist/
 .env
 .env.*
 !.env.example
+deploy/tujuan.env
 *.log
 .playwright-mcp/
 .tsbuildinfo
