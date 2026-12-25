@@ -4,7 +4,7 @@
  * jadi salinannya tetap ada walau VPS-nya hilang atau isinya terhapus.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const VPS = process.env.VPS ?? "root@contoh.com";
@@ -13,7 +13,7 @@ const target = resolve(process.argv[2] ?? join(import.meta.dirname, "../.data/ca
 const ssh = (command) => ["-o", "ConnectTimeout=15", VPS, command];
 mkdirSync(target, { recursive: true });
 
-const listed = spawnSync("ssh", ssh(`cd ${SOURCE} && find cadangan berkas -type f ! -name '*.sementara' -printf '%T@ %p\\n'`), {
+const listed = spawnSync("ssh", ssh(`cd ${SOURCE} && find cadangan berkas -type f ! -name '*.sementara' -printf '%T@ %s %p\\n'`), {
   encoding: "utf8",
   maxBuffer: 2 ** 28,
 });
@@ -21,12 +21,14 @@ if (listed.status !== 0) throw new Error(`VPS tidak bisa dibaca. ${listed.stderr
 const files = listed.stdout
   .split("\n")
   .filter(Boolean)
-  .map((line) => ({ at: Number(line.split(" ")[0]) * 1000, path: line.slice(line.indexOf(" ") + 1) }));
+  .map((line) => line.match(/^(\S+) (\d+) (.+)$/))
+  .map(([, at, size, path]) => ({ at: Number(at) * 1000, size: Number(size), path }));
 
-const missing = files.filter((f) => !existsSync(join(target, f.path)));
+// Ukurannya ikut dicocokkan, supaya yang terpotong karena sambungan putus diambil ulang.
+const missing = files.filter((f) => statSync(join(target, f.path), { throwIfNoEntry: false })?.size !== f.size);
 if (missing.length) {
   const send = spawn("ssh", ssh(`cd ${SOURCE} && tar -czf - -T -`), { stdio: ["pipe", "pipe", "inherit"] });
-  const unpack = spawn("tar", ["-xzf", "-", "-C", target], { stdio: ["pipe", "inherit", "inherit"] });
+  const unpack = spawn("tar", ["-xzf", "-"], { cwd: target, stdio: ["pipe", "inherit", "inherit"] });
   send.stdout.pipe(unpack.stdin);
   send.stdin.end(missing.map((f) => f.path).join("\n"));
   const codes = await Promise.all([send, unpack].map((p) => new Promise((done) => p.on("close", done))));
