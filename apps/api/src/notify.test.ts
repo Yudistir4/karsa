@@ -5,6 +5,7 @@ import { createServer as createTcpServer, type AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sendOutbox } from "./jobs/outbox.ts";
 import { remind } from "./jobs/reminders.ts";
+import { MaybeSentError } from "./lib/errors.ts";
 import { openMailer, toHtml } from "./lib/mail.ts";
 import { openWhatsApp } from "./lib/whatsapp.ts";
 import { attendance, jobRuns, notifications, tasks, users } from "./schema.ts";
@@ -44,6 +45,12 @@ const at = (iso: string) => (test.clock = new Date(iso));
 const later = (ms: number) => (test.clock = new Date(test.clock.getTime() + ms));
 const outbox = () => sendOutbox(job());
 const prefs = (who: Session, input: object) => who.ok<NotifyPrefs>("PATCH", "/api/me/notify", input);
+/** Pasang nomor lewat kode yang dikirim ke nomor itu. */
+async function usePhone(who: Session, phone: string): Promise<NotifyPrefs> {
+  await who.ok("POST", "/api/me/notify/phone", { phone });
+  const { text } = chats.pop()!;
+  return who.ok<NotifyPrefs>("POST", "/api/me/notify/phone/confirm", { code: text.match(/\d{6}/)![0] });
+}
 const inbox = (who: Session) => who.ok<Notification[]>("GET", "/api/notifications");
 const reminders = async (who: Session) => (await inbox(who)).filter((n) => !n.actorId).map((n) => n.text);
 const assign = (title: string, name = "Budi") => test.newTask(owner, project, { title, assigneeIds: [people[name]!.id] });
@@ -83,31 +90,64 @@ describe("pilihan pemberitahuan", () => {
       waReady: true,
     });
     expect((await budi.fails("PATCH", "/api/me/notify", { notifyWa: true }))[0]).toBe(400);
-    expect((await budi.fails("PATCH", "/api/me/notify", { phone: "abc" }))[0]).toBe(400);
+    expect((await budi.fails("PATCH", "/api/me/notify", { phone: "081234567890" }))[0]).toBe(400);
+    expect((await budi.fails("POST", "/api/me/notify/phone", { phone: "abc" }))[0]).toBe(400);
     const phone = "6281234567890";
-    expect(await prefs(budi, { phone: "0812-3456-7890", notifyWa: true })).toMatchObject({ phone, notifyWa: true });
+    expect(await usePhone(budi, "0812-3456-7890")).toMatchObject({ phone, notifyWa: false });
+    expect(await prefs(budi, { notifyWa: true })).toMatchObject({ phone, notifyWa: true });
     expect(await prefs(budi, { notifyEmail: true })).toMatchObject({ phone, notifyWa: true, notifyEmail: true });
     expect((await budi.fails("PATCH", "/api/me/notify", { phone: null, notifyWa: true }))[0]).toBe(400);
     expect(await prefs(budi, { phone: null })).toMatchObject({ phone: null, notifyWa: false, notifyEmail: true });
   });
 
   it("menghapus nomor sambil menyalakan WhatsApp tidak berakhir menyala tanpa nomor", async () => {
-    await prefs(budi, { phone: "081234567890" });
+    await usePhone(budi, "081234567891");
     await Promise.all([{ phone: null }, { notifyWa: true }].map((input) => budi.send("PATCH", "/api/me/notify", input)));
     expect(await budi.ok("GET", "/api/me/notify")).toMatchObject({ phone: null, notifyWa: false });
   });
 
   it("hanya mengubah milik sendiri, dan orang luar juga boleh", async () => {
-    const saved = await prefs(client, { phone: "+62 811 2222 333", notifyWa: true, notifyEmail: true });
+    await usePhone(client, "+62 811 2222 333");
+    const saved = await prefs(client, { notifyWa: true, notifyEmail: true });
     expect(saved).toMatchObject({ phone: "628112222333", notifyWa: true, notifyEmail: true });
     expect(await budi.ok("GET", "/api/me/notify")).toMatchObject({ phone: null, notifyEmail: false });
     expect((await test.session().fails("GET", "/api/me/notify"))[0]).toBe(401);
   });
 
+  it("nomor baru tersimpan hanya dengan kode yang dikirim ke nomor itu", async () => {
+    const confirm = (code: string) => sari.fails("POST", "/api/me/notify/phone/confirm", { code });
+    expect((await confirm("123456"))[0]).toBe(410);
+    await sari.ok("POST", "/api/me/notify/phone", { phone: "081399990000" });
+    expect(chats).toHaveLength(1);
+    expect(chats[0]).toMatchObject({ phone: "6281399990000" });
+    expect(await sari.ok("GET", "/api/me/notify")).toMatchObject({ phone: null });
+    const code = chats[0]!.text.match(/\d{6}/)![0];
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) expect((await confirm(wrong))[0]).toBe(400);
+    // Setelah lima kali salah, kode yang benar pun tidak berlaku.
+    expect((await confirm(code))[0]).toBe(429);
+    expect((await confirm(code))[0]).toBe(410);
+
+    await sari.ok("POST", "/api/me/notify/phone", { phone: "081399990000" });
+    const second = chats[1]!.text.match(/\d{6}/)![0];
+    later(11 * MINUTE);
+    expect((await confirm(second))[0]).toBe(410);
+    expect(await sari.ok("GET", "/api/me/notify")).toMatchObject({ phone: null });
+  });
+
+  it("minta kode dibatasi per orang, dan pesannya tidak bisa diisi sendiri", async () => {
+    at("2026-12-23T03:00:00Z");
+    await owner.ok("PATCH", "/api/me", { name: "Buka https://jahat.example" });
+    for (let i = 0; i < 3; i++) await owner.ok("POST", "/api/me/notify/phone", { phone: `08130000000${i}` });
+    expect((await owner.fails("POST", "/api/me/notify/phone", { phone: "081300000009" }))[0]).toBe(429);
+    expect(chats.map((c) => c.text).join()).not.toContain("jahat");
+    await owner.ok("PATCH", "/api/me", { name: "Andi" });
+  });
+
   it("percobaan hanya ke diri sendiri dan dibatasi 3 kali per 10 menit", async () => {
     expect((await budi.fails("POST", "/api/me/notify/test", { channel: "wa" }))[0]).toBe(409);
     expect((await budi.fails("POST", "/api/me/notify/test", { channel: "sms" }))[0]).toBe(400);
-    await prefs(budi, { phone: "081234567890" });
+    await test.handle.db.update(users).set({ phone: "6281234567890" }).where(eq(users.id, people.Budi!.id));
     await budi.ok("POST", "/api/me/notify/test", { channel: "wa" });
     await budi.ok("POST", "/api/me/notify/test", { channel: "email" });
     expect(chats.map((c) => c.phone)).toEqual(["6281234567890"]);
@@ -127,7 +167,7 @@ describe("pilihan pemberitahuan", () => {
     try {
       expect(await bare.owner.ok("GET", "/api/me/notify")).toMatchObject({ emailReady: false, waReady: false });
       expect((await bare.owner.fails("PATCH", "/api/me/notify", { notifyEmail: true }))[0]).toBe(409);
-      expect((await bare.owner.fails("PATCH", "/api/me/notify", { phone: "081234567890", notifyWa: true }))[0]).toBe(409);
+      expect((await bare.owner.fails("POST", "/api/me/notify/phone", { phone: "081234567890" }))[0]).toBe(409);
       for (const channel of ["email", "wa"])
         expect((await bare.owner.fails("POST", "/api/me/notify/test", { channel }))[0]).toBe(409);
       await sendOutbox({ ...bare.options, now: bare.clock });
@@ -138,8 +178,32 @@ describe("pilihan pemberitahuan", () => {
 });
 
 describe("kirim ke luar aplikasi", () => {
+  const setPhone = () => test.handle.db.update(users).set({ phone: "6281234567890" }).where(eq(users.id, people.Budi!.id));
+
+  it("yang mungkin sudah sampai tidak dikirim ulang, dan yang ditolak dicoba makin jarang", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await prefs(budi, { notifyEmail: true });
+    let tries = 0;
+    let failure: Error = new MaybeSentError("waktu habis");
+    const failing = { ...job(), mailer: { send: async () => { tries++; throw failure; } } };
+    const minutes = async (n: number) => {
+      for (let i = 0; i < n; i++) await sendOutbox({ ...failing, now: later(MINUTE) });
+    };
+    await assign("Mungkin sampai");
+    await minutes(60);
+    expect(tries).toBe(1);
+
+    failure = new Error("ditolak");
+    tries = 0;
+    await assign("Pasti ditolak");
+    await minutes(62);
+    // Menit ke 2, 3, 5, 9, 17, 33, dan seterusnya.
+    expect(tries).toBe(6);
+  });
+
   it("menunggu 2 menit, lalu menggabungkan semuanya jadi satu pesan", async () => {
-    await prefs(budi, { notifyEmail: true, phone: "081234567890", notifyWa: true });
+    await setPhone();
+    await prefs(budi, { notifyEmail: true, notifyWa: true });
     await assign("Desain beranda");
     await assign("Tulis\nisi <b>halaman</b>");
     later(MINUTE);
@@ -242,7 +306,8 @@ describe("kirim ke luar aplikasi", () => {
 
     // Menyimpan pilihan lain, atau menyalakan yang sudah menyala, tidak membuang antrean.
     await assign("Sesudah");
-    await prefs(budi, { notifyEmail: true, phone: "081234567890" });
+    await setPhone();
+    await prefs(budi, { notifyEmail: true });
     later(2 * MINUTE);
     await outbox();
     expect(mails).toHaveLength(1);
@@ -258,7 +323,8 @@ describe("kirim ke luar aplikasi", () => {
   });
 
   it("WhatsApp diam dari 21.00 sampai 07.00, email tetap jalan", async () => {
-    await prefs(budi, { notifyEmail: true, phone: "081234567890", notifyWa: true });
+    await setPhone();
+    await prefs(budi, { notifyEmail: true, notifyWa: true });
     at("2026-12-21T13:56:00Z"); // 20:56 WIB
     await assign("Sebelum malam");
     at("2026-12-21T13:59:00Z");

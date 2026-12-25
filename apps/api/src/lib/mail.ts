@@ -1,4 +1,5 @@
 import { createTransport } from "nodemailer";
+import { MaybeSentError } from "./errors.ts";
 
 export interface Mailer {
   send(message: { to: string; subject: string; text: string }): Promise<void>;
@@ -30,15 +31,21 @@ export function openMailer({ url, from }: { url: string; from: string }): Mailer
   });
   return {
     async send({ to, subject, text }) {
-      await transport.sendMail({
-        from,
-        to: { name: "", address: to },
-        subject,
-        text,
-        html: toHtml(text),
-        disableFileAccess: true,
-        disableUrlAccess: true,
-      });
+      await transport
+        .sendMail({
+          from,
+          to: { name: "", address: to },
+          subject,
+          text,
+          html: toHtml(text),
+          disableFileAccess: true,
+          disableUrlAccess: true,
+        })
+        .catch((err: Error & { code?: string; timeoutType?: string }) => {
+          // Sudah tersambung tapi jawabannya tidak datang: suratnya mungkin sudah diterima.
+          if (err.code === "ETIMEDOUT" && err.timeoutType === "SOCKET_TIMEOUT") throw new MaybeSentError(err.message);
+          throw err;
+        });
     },
   };
 }

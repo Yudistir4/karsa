@@ -1,7 +1,8 @@
 import type { Activity, Notification } from "@karsa/shared";
-import { and, desc, eq, inArray, isNull, lt, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
 import { isStaff, projectScope, type Ctx } from "../context.ts";
 import type { Db } from "../db.ts";
+import { safeError } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
 import { activities, notifications, projects, tasks } from "../schema.ts";
 
@@ -49,14 +50,20 @@ export interface Notice {
   link?: string;
 }
 
-/** Kirim ke kotak masuk. Pelakunya sendiri tidak ikut diberi tahu. */
+/** Kabar yang gagal dibuat, misalnya karena tugasnya baru saja dihapus, tidak membatalkan perubahan yang sudah tersimpan. */
+export const quietly = (send: () => Promise<void>): Promise<void> =>
+  send().catch((err: unknown) => console.error("Kabar gagal dibuat:", safeError(err)));
+
+/** Kirim ke kotak masuk. Pelakunya sendiri tidak ikut diberi tahu. Panggil setelah transaksinya selesai. */
 export async function notify(ctx: Ctx, userIds: Iterable<string>, notice: Notice): Promise<void> {
   const targets = [...new Set(userIds)].filter((id) => id !== ctx.user.id);
   if (!targets.length) return;
-  await ctx.db
-    .insert(notifications)
-    .values(targets.map((userId) => ({ ...notice, userId, actorId: ctx.user.id, createdAt: ctx.now })));
-  for (const userId of targets) publish({ type: "inbox", userId });
+  await quietly(async () => {
+    await ctx.db
+      .insert(notifications)
+      .values(targets.map((userId) => ({ ...notice, userId, actorId: ctx.user.id, createdAt: ctx.now })));
+    for (const userId of targets) publish({ type: "inbox", userId });
+  });
 }
 
 /** Kabar dari aplikasinya sendiri, tanpa pelaku. Isinya boleh berbeda untuk tiap orang. */
@@ -80,10 +87,17 @@ export async function pruneNotifications(db: Db, now: Date): Promise<void> {
 }
 
 export async function listNotifications(ctx: Ctx): Promise<Notification[]> {
+  // Kabar dari proyek yang sudah tidak boleh dibuka ikut hilang.
+  const scope = await projectScope(ctx.db, ctx.user);
   const rows = await ctx.db
     .select()
     .from(notifications)
-    .where(eq(notifications.userId, ctx.user.id))
+    .where(
+      and(
+        eq(notifications.userId, ctx.user.id),
+        scope ? or(isNull(notifications.projectId), inArray(notifications.projectId, [...scope])) : undefined,
+      ),
+    )
     .orderBy(desc(notifications.createdAt))
     .limit(100);
   return rows.map((n) => ({

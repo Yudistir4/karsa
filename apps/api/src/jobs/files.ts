@@ -3,7 +3,8 @@ import { attachments } from "../schema.ts";
 import { thumbKey } from "../services/attachments.ts";
 import type { JobOptions } from "./index.ts";
 
-const UNFINISHED_HOURS = 24;
+/** Alamat unggahnya sendiri hanya berlaku 10 menit. */
+const UNFINISHED_HOURS = 1;
 
 /** Hapus lampiran yang induknya sudah tidak ada, dan unggahan yang tidak pernah selesai. */
 export async function sweepFiles({ db, storages, now }: JobOptions): Promise<void> {

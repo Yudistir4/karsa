@@ -1,9 +1,9 @@
 import { localDate, localTime, toMinutes, weekday } from "@karsa/shared";
-import { and, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import { isStaff, loadUsers, projectScope } from "../context.ts";
 import type { Db } from "../db.ts";
-import { attendance, columns, holidays, jobRuns, leaves, projects, settings, taskAssignees, tasks, users } from "../schema.ts";
-import { trackedPeople } from "../services/attendance.ts";
+import { attendance, columns, holidays, jobRuns, projects, settings, taskAssignees, tasks, users } from "../schema.ts";
+import { peopleOnLeave, trackedPeople } from "../services/attendance.ts";
 import { notifySystem, pruneNotifications } from "../services/feed.ts";
 import type { JobOptions } from "./index.ts";
 
@@ -58,7 +58,9 @@ async function remindDue(db: Db, now: Date, today: string): Promise<void> {
     .leftJoin(columns, eq(columns.id, tasks.columnId))
     .where(and(eq(projects.archived, false), lte(tasks.dueDate, today), or(isNull(tasks.columnId), eq(columns.isDone, false))));
   const texts = new Map<string, string>();
+  const away = await peopleOnLeave(db, today, today);
   for (const user of (await loadUsers(db, eq(users.active, true))).filter(isStaff)) {
+    if (away.has(user.id)) continue;
     const own = rows.filter((r) => r.userId === user.id);
     if (!own.length) continue;
     const scope = await projectScope(db, user);
@@ -74,11 +76,8 @@ async function remindAttendance(db: Db, now: Date, today: string): Promise<void>
   if (!ids.length) return;
   const [present, away] = await Promise.all([
     db.select({ id: attendance.userId }).from(attendance).where(and(eq(attendance.date, today), inArray(attendance.userId, ids))),
-    db
-      .select({ id: leaves.userId })
-      .from(leaves)
-      .where(and(eq(leaves.status, "approved"), lte(leaves.startDate, today), gte(leaves.endDate, today))),
+    peopleOnLeave(db, today, today),
   ]);
-  const excused = new Set([...present, ...away].map((r) => r.id));
+  const excused = new Set([...present.map((r) => r.id), ...away]);
   await notifySystem(db, now, ids.filter((id) => !excused.has(id)), { text: "Kamu belum absen hari ini", link: "/absensi" });
 }

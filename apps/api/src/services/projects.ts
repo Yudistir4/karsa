@@ -11,7 +11,7 @@ import {
   type Project,
   type PublicTimeline,
 } from "@karsa/shared";
-import { and, asc, count, eq, inArray, isNotNull, isNull, max } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
 import {
   can,
   canManageProject,
@@ -32,7 +32,7 @@ import { newSecret } from "../lib/ids.ts";
 import { columns, labels, projectMembers, projects, taskLabels, tasks } from "../schema.ts";
 import { logActivity } from "./feed.ts";
 import { projectLinks } from "./relations.ts";
-import { loadCards } from "./tasks.ts";
+import { assignableIds, finish, loadCards, lockProject, tellOutcome } from "./tasks.ts";
 
 type ColumnRow = typeof columns.$inferSelect;
 
@@ -102,18 +102,21 @@ export async function listColumns(db: Db, projectId: string): Promise<ColumnRow[
 
 export async function getBoard(ctx: Ctx, projectId: string): Promise<Board> {
   const project = await requireProject(ctx, projectId);
-  const [cols, cards, totals, links] = await Promise.all([
+  const staff = isStaff(ctx.user);
+  const [cols, cards, totals, links, assignable] = await Promise.all([
     listColumns(ctx.db, projectId),
     loadCards(ctx, eq(tasks.projectId, projectId)),
     progress(ctx.db, projectId),
     // Kaitan antar tugas urusan dalam tim, sama seperti di panel tugasnya.
-    isStaff(ctx.user) ? projectLinks(ctx.db, projectId) : [],
+    staff ? projectLinks(ctx.db, projectId) : [],
+    staff ? assignableIds(ctx.db, projectId) : [],
   ]);
   return {
     project: toProject(project, totals.get(projectId), ctx.user),
     columns: cols.map(toColumn),
     tasks: cards,
     links,
+    assignableIds: assignable,
   };
 }
 
@@ -130,9 +133,11 @@ function suggestKey(name: string, taken: Set<string>): string {
 export async function createProject(ctx: Ctx, input: unknown): Promise<{ id: string }> {
   requirePermission(ctx, "projects.create");
   const data = parse(projectInput, input);
-  const taken = new Set((await ctx.db.select({ key: projects.key }).from(projects)).map((p) => p.key));
-  if (data.key && taken.has(data.key)) throw new AppError(409, `Kode ${data.key} sudah dipakai proyek lain`);
   const id = await ctx.db.transaction(async (tx) => {
+    // Antre, supaya dua proyek yang dibuat bersamaan tidak memilih kode yang sama.
+    await tx.execute(sql`select pg_advisory_xact_lock(20260105)`);
+    const taken = new Set((await tx.select({ key: projects.key }).from(projects)).map((p) => p.key));
+    if (data.key && taken.has(data.key)) throw new AppError(409, `Kode ${data.key} sudah dipakai proyek lain`);
     const [project] = await tx
       .insert(projects)
       .values({ ...data, key: data.key ?? suggestKey(data.name, taken), createdBy: ctx.user.id })
@@ -165,46 +170,72 @@ export async function updateProject(ctx: Ctx, projectId: string, input: unknown)
 export async function createColumn(ctx: Ctx, projectId: string, input: unknown): Promise<Column> {
   requireActive(await requireManagedProject(ctx, projectId));
   const data = parse(columnInput, input);
-  const [last] = await ctx.db.select({ at: max(columns.position) }).from(columns).where(eq(columns.projectId, projectId));
-  const [row] = await ctx.db
-    .insert(columns)
-    .values({ ...data, projectId, position: (last?.at ?? -1) + 1 })
-    .returning();
+  const row = await ctx.db.transaction(async (tx) => {
+    await lockProject(tx, projectId);
+    const [last] = await tx.select({ at: max(columns.position) }).from(columns).where(eq(columns.projectId, projectId));
+    const [created] = await tx
+      .insert(columns)
+      .values({ ...data, projectId, position: (last?.at ?? -1) + 1 })
+      .returning();
+    return created!;
+  });
   publish({ type: "project", projectId });
-  return toColumn(row!);
+  return toColumn(row);
 }
 
 function requireActive(project: ProjectRow): void {
   if (project.archived) throw new AppError(409, "Proyek ini sudah diarsipkan");
 }
 
-async function requireColumn(ctx: Ctx, columnId: string): Promise<ColumnRow> {
+async function requireColumn(ctx: Ctx, columnId: string): Promise<{ column: ColumnRow; project: ProjectRow }> {
   const [column] = await ctx.db.select().from(columns).where(eq(columns.id, columnId));
   if (!column) throw notFound("Kolom");
-  requireActive(await requireManagedProject(ctx, column.projectId));
-  return column;
+  const project = await requireManagedProject(ctx, column.projectId);
+  requireActive(project);
+  return { column, project };
+}
+
+/** Semua kolom proyek, setelah perubahan lain di proyek itu selesai. */
+async function lockColumns(tx: Db, { projectId, id }: ColumnRow): Promise<ColumnRow[]> {
+  await lockProject(tx, projectId);
+  const all = await listColumns(tx, projectId);
+  if (!all.some((c) => c.id === id)) throw notFound("Kolom");
+  return all;
 }
 
 export async function updateColumn(ctx: Ctx, columnId: string, input: unknown): Promise<void> {
-  const column = await requireColumn(ctx, columnId);
+  const { column, project } = await requireColumn(ctx, columnId);
   const { index, ...patch } = parse(updateColumnInput, input);
-  await ctx.db.transaction(async (tx) => {
+  const outcomes = await ctx.db.transaction(async (tx) => {
+    const all = await lockColumns(tx, column);
+    const current = all.find((c) => c.id === columnId)!;
     if (Object.keys(patch).length) await tx.update(columns).set(patch).where(eq(columns.id, columnId));
-    if (index === undefined) return;
-    const order = (await listColumns(tx, column.projectId)).filter((c) => c.id !== columnId);
-    order.splice(index, 0, column);
-    for (const [position, c] of order.entries())
-      if (c.position !== position) await tx.update(columns).set({ position }).where(eq(columns.id, c.id));
+    if (index !== undefined) {
+      const order = all.filter((c) => c.id !== columnId);
+      order.splice(index, 0, current);
+      for (const [position, c] of order.entries())
+        if (c.position !== position) await tx.update(columns).set({ position }).where(eq(columns.id, c.id));
+    }
+    if (!patch.isDone || current.isDone) return [];
+    // Isinya ikut jadi selesai, jadi akibatnya sama dengan memindahkan tugasnya satu per satu.
+    const inside = await tx.select().from(tasks).where(eq(tasks.columnId, columnId)).orderBy(asc(tasks.id)).for("no key update");
+    const done = [];
+    for (const task of inside) done.push(await finish(tx, ctx, project, task));
+    return done;
   });
   publish({ type: "project", projectId: column.projectId });
+  for (const outcome of outcomes) await tellOutcome(ctx, project, outcome);
 }
 
 export async function deleteColumn(ctx: Ctx, columnId: string): Promise<void> {
-  const column = await requireColumn(ctx, columnId);
-  const [used] = await ctx.db.select({ n: count() }).from(tasks).where(eq(tasks.columnId, columnId));
-  if (used?.n) throw new AppError(409, `Pindahkan dulu ${used.n} tugas di kolom ini`);
-  if ((await listColumns(ctx.db, column.projectId)).length <= 1) throw new AppError(409, "Proyek butuh minimal satu kolom");
-  await ctx.db.delete(columns).where(eq(columns.id, columnId));
+  const { column } = await requireColumn(ctx, columnId);
+  await ctx.db.transaction(async (tx) => {
+    const all = await lockColumns(tx, column);
+    const [used] = await tx.select({ n: count() }).from(tasks).where(eq(tasks.columnId, columnId));
+    if (used?.n) throw new AppError(409, `Pindahkan dulu ${used.n} tugas di kolom ini`);
+    if (all.length <= 1) throw new AppError(409, "Proyek butuh minimal satu kolom");
+    await tx.delete(columns).where(eq(columns.id, columnId));
+  });
   publish({ type: "project", projectId: column.projectId });
 }
 

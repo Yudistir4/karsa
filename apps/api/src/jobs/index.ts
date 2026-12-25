@@ -1,3 +1,4 @@
+import { safeError } from "../lib/errors.ts";
 import type { AppOptions } from "../routes/env.ts";
 import { sweepFiles } from "./files.ts";
 import { sendOutbox } from "./outbox.ts";
@@ -25,7 +26,7 @@ export function startJobs(options: Omit<JobOptions, "now">): () => Promise<void>
     minute++;
     for (const job of due) {
       // Satu pekerjaan yang gagal tidak boleh menahan yang lain.
-      await job.run({ ...options, now: new Date() }).catch((err: unknown) => console.error(`Gagal: ${job.name}`, err));
+      await job.run({ ...options, now: new Date() }).catch((err: unknown) => console.error(`Gagal: ${job.name}`, safeError(err)));
     }
   };
   const timer = setInterval(() => {

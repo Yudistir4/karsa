@@ -1,5 +1,6 @@
-import { notifyPrefsInput, notifyTestInput, type NotifyPrefs } from "@karsa/shared";
+import { notifyPrefsInput, notifyTestInput, phoneCodeInput, phoneInput, type NotifyPrefs } from "@karsa/shared";
 import { and, eq, isNull } from "drizzle-orm";
+import { randomInt } from "node:crypto";
 import type { Ctx } from "../context.ts";
 import { AppError, parse } from "../lib/errors.ts";
 import type { AppOptions } from "../routes/env.ts";
@@ -27,7 +28,7 @@ export async function updateNotifyPrefs(ctx: Ctx, channels: Channels, input: unk
   await ctx.db.transaction(async (tx) => {
     // Barisnya dikunci, supaya menghapus nomor dan menyalakan WhatsApp bersamaan tidak berakhir menyala tanpa nomor.
     const [current] = await tx.select().from(users).where(me).for("update");
-    const phone = data.phone === undefined ? current!.phone : data.phone;
+    const phone = data.phone === undefined ? current!.phone : null;
     if (data.notifyWa && !phone) throw new AppError(400, NO_PHONE);
     const next = {
       phone,
@@ -48,21 +49,73 @@ export async function updateNotifyPrefs(ctx: Ctx, channels: Channels, input: unk
   return getNotifyPrefs(ctx, channels);
 }
 
-const MAX_TESTS = 3;
-const TEST_WINDOW_MS = 10 * 60_000;
-const tests = new Map<string, number[]>();
+const TEN_MINUTES = 10 * 60_000;
+const DAY = 24 * 3_600_000;
+const sent = new Map<string, number[]>();
 
-function countTest(userId: string, now: number): void {
-  const recent = (tests.get(userId) ?? []).filter((at) => at > now - TEST_WINDOW_MS);
-  if (recent.length >= MAX_TESTS) throw new AppError(429, "Sudah dicoba 3 kali. Coba lagi 10 menit lagi.");
-  tests.set(userId, [...recent, now]);
+/** Tolak kalau `key` sudah `max` kali dalam `windowMs` terakhir. */
+function limit(key: string, now: number, max: number, windowMs: number, message: string): void {
+  const recent = (sent.get(key) ?? []).filter((at) => at > now - windowMs);
+  if (recent.length >= max) throw new AppError(429, message);
+  sent.set(key, [...recent, now]);
+}
+
+interface PendingPhone {
+  phone: string;
+  code: string;
+  until: number;
+  tries: number;
+}
+const MAX_TRIES = 5;
+/** Nomor yang menunggu kodenya. Cukup di memori: kalau server menyala ulang, orangnya tinggal minta kode lagi. */
+const pending = new Map<string, PendingPhone>();
+
+/**
+ * Kirim kode ke nomor yang mau dipakai. Nomornya baru tersimpan setelah kodenya benar, jadi salah ketik tidak
+ * mengirim kabar tim ke orang lain, dan nomor kantor tidak bisa dipakai mengirimi orang asing.
+ */
+export async function requestPhone(ctx: Ctx, { whatsapp }: Channels, input: unknown): Promise<void> {
+  const { phone } = parse(phoneInput, input);
+  if (!whatsapp) throw new AppError(409, NOT_READY.wa);
+  const now = ctx.now.getTime();
+  limit(`kode|${ctx.user.id}`, now, 3, TEN_MINUTES, "Sudah minta kode 3 kali. Coba lagi 10 menit lagi.");
+  limit(`kode-harian|${ctx.user.id}`, now, 6, DAY, "Sudah terlalu sering minta kode hari ini. Coba lagi besok.");
+  limit(`kode-nomor|${phone}`, now, 4, DAY, "Nomor itu sudah terlalu sering dikirimi kode. Coba lagi besok.");
+  const code = String(randomInt(1_000_000)).padStart(6, "0");
+  pending.set(ctx.user.id, { phone, code, until: now + TEN_MINUTES, tries: 0 });
+  await deliver("kode WhatsApp", () =>
+    whatsapp.send({ phone, text: `Kode Karsa: ${code}\n\nBerlaku 10 menit. Abaikan pesan ini kalau kamu tidak memintanya.` }),
+  );
+}
+
+export async function confirmPhone(ctx: Ctx, channels: Channels, input: unknown): Promise<NotifyPrefs> {
+  const { code } = parse(phoneCodeInput, input);
+  const wanted = pending.get(ctx.user.id);
+  if (!wanted || wanted.until < ctx.now.getTime()) throw new AppError(410, "Kodenya sudah tidak berlaku. Minta kode baru.");
+  if (++wanted.tries > MAX_TRIES) {
+    pending.delete(ctx.user.id);
+    throw new AppError(429, "Kodenya sudah salah 5 kali. Minta kode baru.");
+  }
+  if (wanted.code !== code) throw new AppError(400, "Kodenya salah");
+  pending.delete(ctx.user.id);
+  await ctx.db.update(users).set({ phone: wanted.phone }).where(eq(users.id, ctx.user.id));
+  return getNotifyPrefs(ctx, channels);
+}
+
+async function deliver(what: string, send: () => Promise<void>): Promise<void> {
+  try {
+    await send();
+  } catch (err) {
+    console.error(`Pengiriman ${what} gagal:`, err instanceof Error ? err.message : err);
+    throw new AppError(502, "Pesannya gagal dikirim. Coba lagi sebentar, atau minta admin memeriksa pengaturan server.");
+  }
 }
 
 /** Pesan percobaan, hanya ke alamat atau nomor milik yang meminta. */
 export async function sendTest(ctx: Ctx, { mailer, whatsapp }: Channels, input: unknown): Promise<void> {
   const { channel } = parse(notifyTestInput, input);
-  const { email, phone, name } = ctx.user;
-  const text = `Halo ${name}, ini pesan percobaan. Pemberitahuan dari Karsa sudah bisa sampai ke sini.`;
+  const { email, phone } = ctx.user;
+  const text = "Ini pesan percobaan. Pemberitahuan dari Karsa sudah bisa sampai ke sini.";
   let send: () => Promise<void>;
   if (channel === "email") {
     if (!mailer) throw new AppError(409, NOT_READY.email);
@@ -72,11 +125,6 @@ export async function sendTest(ctx: Ctx, { mailer, whatsapp }: Channels, input: 
     if (!phone) throw new AppError(409, NO_PHONE);
     send = () => whatsapp.send({ phone, text });
   }
-  countTest(ctx.user.id, ctx.now.getTime());
-  try {
-    await send();
-  } catch (err) {
-    console.error(`Percobaan ${channel} gagal:`, err instanceof Error ? err.message : err);
-    throw new AppError(502, "Pesannya gagal dikirim. Coba lagi sebentar, atau minta admin memeriksa pengaturan server.");
-  }
+  limit(`percobaan|${ctx.user.id}`, ctx.now.getTime(), 3, TEN_MINUTES, "Sudah dicoba 3 kali. Coba lagi 10 menit lagi.");
+  await deliver(`percobaan ${channel}`, send);
 }

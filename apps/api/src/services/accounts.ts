@@ -1,6 +1,8 @@
 import {
   acceptInviteInput,
+  addDays,
   inviteInput,
+  localDate,
   loginInput,
   setupInput,
   settingsInput,
@@ -123,15 +125,40 @@ export async function userFromApiToken(db: Db, token: string, now: Date): Promis
 
 const attempts = new Map<string, { count: number; until: number }>();
 const MAX_ATTEMPTS = 8;
+/** Satu kantor biasanya keluar lewat satu alamat yang sama, jadi batas per alamat lebih longgar. */
+const MAX_PER_ADDRESS = 40;
 const LOCK_MS = 15 * 60_000;
 
 /** Dihitung sebelum isinya diperiksa, supaya banyak percobaan bersamaan tidak lolos dari batasnya. */
-function countAttempt(key: string, now: Date): void {
+function countAttempt(key: string, now: Date, max = MAX_ATTEMPTS): void {
   const seen = attempts.get(key);
   const used = seen && seen.until >= now.getTime() ? seen.count : 0;
-  if (used >= MAX_ATTEMPTS) throw new AppError(429, "Terlalu banyak percobaan. Coba lagi 15 menit lagi.");
-  if (attempts.size > 10_000) attempts.clear();
+  if (used >= max) throw new AppError(429, "Terlalu banyak percobaan. Coba lagi 15 menit lagi.");
+  if (attempts.size > 10_000) {
+    for (const [old, { until }] of attempts) if (until < now.getTime()) attempts.delete(old);
+    // Masih penuh berarti sedang dibanjiri: yang paling lama dibuang, bukan semuanya.
+    for (const old of attempts.keys()) {
+      if (attempts.size <= 10_000) break;
+      attempts.delete(old);
+    }
+  }
+  attempts.delete(key);
   attempts.set(key, { count: used + 1, until: now.getTime() + LOCK_MS });
+}
+
+function forgiveAttempt(key: string): void {
+  const seen = attempts.get(key);
+  if (seen && seen.count > 1) seen.count--;
+  else attempts.delete(key);
+}
+
+/** Satu pelanggan IPv6 memegang jutaan alamat, jadi yang dihitung jaringannya. */
+function networkOf(ip: string): string {
+  if (!ip.includes(":") || ip.includes(".")) return ip;
+  const [head = "", tail] = ip.split("::");
+  const parts = head.split(":").filter(Boolean);
+  if (tail !== undefined) while (parts.length < 4) parts.push("0");
+  return parts.slice(0, 4).join(":");
 }
 
 /** Lamanya selalu sama, jadi tidak membocorkan berapa huruf yang sudah benar. */
@@ -169,36 +196,88 @@ let decoyHash: Promise<string> | null = null;
 
 export async function login(db: Db, input: unknown, ip: string, now: Date): Promise<string> {
   const data = parse(loginInput, input);
-  const key = `${ip}|${data.email}`;
+  const network = networkOf(ip);
+  const key = `${network}|${data.email}`;
+  const addressKey = `${network}|masuk`;
+  countAttempt(addressKey, now, MAX_PER_ADDRESS);
   countAttempt(key, now);
   const [user] = await db.select().from(users).where(eq(users.email, data.email));
   // Tetap menghitung walau email tidak ada, supaya lamanya jawaban tidak membocorkan email terdaftar.
   decoyHash ??= hashPassword(newSecret());
   const ok = await verifyPassword(data.password, user?.passwordHash ?? (await decoyHash));
-  if (!user || !ok || !user.active) throw new AppError(401, "Email atau kata sandi salah");
+  const wrong = () => new AppError(401, "Email atau kata sandi salah");
+  if (!user || !ok || !user.active) throw wrong();
   attempts.delete(key);
-  return createSession(db, user.id, now);
+  forgiveAttempt(addressKey);
+  return db.transaction(async (tx) => {
+    await requireSamePassword(tx, user, wrong);
+    return createSession(tx, user.id, now);
+  });
 }
 
-export async function updateMe(ctx: Ctx, input: unknown): Promise<Me> {
+/** Kata sandinya bisa saja diganti selagi yang lama masih diperiksa. Barisnya dikunci sampai transaksinya selesai. */
+async function requireSamePassword(tx: Db, user: Pick<User, "id" | "passwordHash">, wrong: () => AppError): Promise<void> {
+  const [now] = await tx.select().from(users).where(eq(users.id, user.id)).for("no key update");
+  if (!now?.active || now.passwordHash !== user.passwordHash) throw wrong();
+}
+
+/** Ganti kata sandi mengeluarkan semua perangkat lain dan mematikan kunci MCP. `session` = login baru untuk perangkat ini. */
+export async function updateMe(ctx: Ctx, input: unknown): Promise<{ me: Me; session: string | null }> {
   const data = parse(updateMeInput, input);
   const patch: Partial<typeof users.$inferInsert> = {};
   if (data.name) patch.name = data.name;
   if (data.newPassword) {
+    const key = `${ctx.user.id}|ganti-sandi`;
+    countAttempt(key, ctx.now);
     if (!(await verifyPassword(data.currentPassword ?? "", ctx.user.passwordHash)))
       throw new AppError(400, "Kata sandi sekarang salah");
+    attempts.delete(key);
     patch.passwordHash = await hashPassword(data.newPassword);
   }
-  if (!Object.keys(patch).length) return toMe(ctx.user);
-  const [row] = await ctx.db.update(users).set(patch).where(eq(users.id, ctx.user.id)).returning();
+  if (!Object.keys(patch).length) return { me: toMe(ctx.user), session: null };
+  const mine = eq(users.id, ctx.user.id);
+  const saved = await ctx.db.transaction(async (tx) => {
+    if (patch.passwordHash)
+      await requireSamePassword(tx, ctx.user, () => new AppError(409, "Kata sandinya baru saja diganti. Masuk lagi."));
+    const [row] = await tx.update(users).set(patch).where(mine).returning();
+    if (!patch.passwordHash) return { row: row!, session: null };
+    await revokeAccess(tx, ctx.user.id);
+    return { row: row!, session: await createSession(tx, ctx.user.id, ctx.now) };
+  });
   publish({ type: "workspace" });
-  return toMe({ ...row!, access: ctx.user.access });
+  return { me: toMe({ ...saved.row, access: ctx.user.access }), session: saved.session };
+}
+
+/** Semua yang sudah masuk, termasuk lewat kunci MCP, harus masuk ulang. */
+async function revokeAccess(tx: Db, userId: string): Promise<void> {
+  await tx.delete(sessions).where(eq(sessions.userId, userId));
+  await tx.delete(apiTokens).where(eq(apiTokens.userId, userId));
+}
+
+/**
+ * Orang luar yang boleh diketahui seorang anggota tim. Yang aksesnya terbatas hanya tahu orang luar di proyeknya, karena
+ * nama dan emailnya bisa membocorkan untuk siapa proyek yang disembunyikan darinya.
+ */
+async function hiddenOutsiders(ctx: Ctx, people: User[]): Promise<Set<string>> {
+  const mine = can(ctx.user, "members.manage") ? null : await projectScope(ctx.db, ctx.user);
+  if (!mine) return new Set();
+  const shared = mine.size
+    ? await ctx.db
+        .selectDistinct({ id: projectMembers.userId })
+        .from(projectMembers)
+        .where(inArray(projectMembers.projectId, [...mine]))
+    : [];
+  const known = new Set(shared.map((r) => r.id));
+  return new Set(people.filter((u) => !isStaff(u) && !known.has(u.id)).map((u) => u.id));
 }
 
 /** Nama yang boleh dilihat. Klien tidak melihat klien lain, dan tidak melihat peran di dalam tim. */
 export async function listPeople(ctx: Ctx): Promise<Person[]> {
   const people = await loadUsers(ctx.db);
-  if (isStaff(ctx.user)) return people.map(toPerson);
+  if (isStaff(ctx.user)) {
+    const hidden = await hiddenOutsiders(ctx, people);
+    return people.filter((u) => !hidden.has(u.id)).map(toPerson);
+  }
   return people
     .filter((u) => isStaff(u) || u.id === ctx.user.id)
     .map((u) => (u.id === ctx.user.id ? toPerson(u) : { ...toPerson(u), role: "", roleName: "" }));
@@ -251,15 +330,19 @@ export async function listMembers(ctx: Ctx): Promise<Member[]> {
     projectScope(ctx.db, ctx.user),
   ]);
   people.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-  return people.map((u) => {
+  const hidden = await hiddenOutsiders(ctx, people);
+  const manages = can(ctx.user, "members.manage");
+  return people.filter((u) => !hidden.has(u.id)).map((u) => {
     const allProjects = can(u, "projects.all") || (isStaff(u) && u.allProjects);
     const projectIds = access.filter((a) => a.userId === u.id).map((a) => a.projectId);
     return {
       ...toPerson(u),
-      email: u.email,
+      // Kontak orang luar dan yang sudah keluar hanya urusan pengelola anggota.
+      email: manages || u.id === ctx.user.id || (isStaff(u) && u.active) ? u.email : "",
       tracked: u.tracked,
       manageable: manageable(ctx, u, allProjects ? null : new Set(projectIds), mine),
       allProjects,
+      allProjectsByRole: can(u, "projects.all"),
       // Proyek yang tidak bisa dibuka peminta tidak disebut sama sekali.
       projectIds: projectIds.filter((id) => !mine || mine.has(id)),
       createdAt: u.createdAt.toISOString(),
@@ -432,7 +515,7 @@ export async function setTemporaryPassword(db: Db, userId: string): Promise<stri
   const passwordHash = await hashPassword(password);
   await db.transaction(async (tx) => {
     await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
-    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await revokeAccess(tx, userId);
   });
   return password;
 }
@@ -456,14 +539,18 @@ export async function updateMember(ctx: Ctx, id: string, input: unknown): Promis
     if (leavesTeam && !data.projectIds?.length) throw new AppError(400, NEEDS_PROJECT);
     const allProjects = !external && (data.allProjects ?? (joinsTeam || member.allProjects));
     if (changesAccess && allProjects) await requireAllProjects(inside);
+    const active = data.active ?? member.active;
+    const isTracked = !external && (tracked ?? (joinsTeam || member.tracked));
+    const today = localDate(ctx.now, (await getSettings(tx)).timezone);
 
     const [row] = await tx
       .update(users)
       .set({
         role: newRole?.id ?? member.role,
         allProjects,
-        active: data.active ?? member.active,
-        tracked: !external && (tracked ?? (joinsTeam || member.tracked)),
+        active,
+        tracked: isTracked,
+        trackingGaps: nextGaps(member, member.active && member.tracked, active && isTracked, today),
       })
       .where(eq(users.id, id))
       .returning();
@@ -485,6 +572,17 @@ export async function updateMember(ctx: Ctx, id: string, input: unknown): Promis
     await dropUnreachableAssignments(tx, updated);
   });
   publish({ type: "workspace" });
+}
+
+/** Selama nonaktif atau tidak ikut absensi, hari-harinya tidak boleh terhitung tanpa kabar. */
+function nextGaps(member: User, before: boolean, after: boolean, today: string): User["trackingGaps"] {
+  if (before === after) return member.trackingGaps;
+  if (!after) return [...member.trackingGaps, { from: today, to: null }];
+  const closed = member.trackingGaps.filter((gap) => gap.to !== null);
+  // Yang belum pernah ikut sejak dibuat tidak punya catatan kapan mulainya, jadi dihitung dari hari pertamanya.
+  const from = member.trackingGaps.find((gap) => gap.to === null)?.from ?? member.createdAt.toISOString().slice(0, 10);
+  const to = addDays(today, -1);
+  return from <= to ? [...closed, { from, to }] : closed;
 }
 
 /** Tugas di proyek yang tidak bisa dibuka lagi dilepas, supaya tidak ada tugas yang "nyangkut". */
@@ -510,6 +608,7 @@ const toSettings = (s: typeof settings.$inferSelect): Settings => ({
   workEnd: s.workEnd,
   lateToleranceMin: s.lateToleranceMin,
   workDays: s.workDays,
+  pastWorkDays: s.pastWorkDays,
   officeLat: s.officeLat,
   officeLng: s.officeLng,
   officeRadiusM: s.officeRadiusM,
@@ -532,13 +631,29 @@ export async function updateSettings(ctx: Ctx, input: unknown): Promise<Settings
   if ((data.officeLat === undefined) !== (data.officeLng === undefined) || (data.officeLat === null) !== (data.officeLng === null))
     throw new AppError(400, "Titik kantor harus lengkap");
   if (data.workDays) data.workDays = [...new Set(data.workDays)].sort();
-  const current = await getSettings(ctx.db);
-  if ((data.workEnd ?? current.workEnd) <= (data.workStart ?? current.workStart))
-    throw new AppError(400, "Jam pulang harus setelah jam masuk");
-  if (Object.keys(data).length) await ctx.db.update(settings).set(data).where(eq(settings.id, 1));
+  await ctx.db.transaction(async (tx) => {
+    await tx.select({ id: settings.id }).from(settings).where(eq(settings.id, 1)).for("no key update");
+    const current = await getSettings(tx);
+    if ((data.workEnd ?? current.workEnd) <= (data.workStart ?? current.workStart))
+      throw new AppError(400, "Jam pulang harus setelah jam masuk");
+    const pastWorkDays = data.workDays && pastDays(current, data.workDays, localDate(ctx.now, current.timezone));
+    if (Object.keys(data).length)
+      await tx
+        .update(settings)
+        .set({ ...data, ...(pastWorkDays ? { pastWorkDays } : {}) })
+        .where(eq(settings.id, 1));
+  });
   publish({ type: "workspace" });
   publish({ type: "attendance" });
   return toSettings(await getSettings(ctx.db));
+}
+
+/** Hari kerja baru berlaku mulai hari ini. Yang lama dicatat, supaya rekap yang sudah lewat tidak berubah. */
+function pastDays(current: typeof settings.$inferSelect, next: number[], today: string) {
+  const yesterday = addDays(today, -1);
+  const past = current.pastWorkDays;
+  if (String(current.workDays) === String(next) || past.at(-1)?.until === yesterday) return past;
+  return [...past, { until: yesterday, days: current.workDays }];
 }
 
 export async function listTokens(ctx: Ctx): Promise<ApiToken[]> {

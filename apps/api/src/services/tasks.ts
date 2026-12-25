@@ -10,7 +10,7 @@ import {
   type TaskCard,
   type TaskDetail,
 } from "@karsa/shared";
-import { and, asc, eq, ilike, inArray, isNotNull, isNull, max, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, max, ne, or, sql, type SQL } from "drizzle-orm";
 import {
   can,
   isStaff,
@@ -24,7 +24,7 @@ import {
   type ProjectRow,
   type User,
 } from "../context.ts";
-import type { Db } from "../db.ts";
+import { anyOf, type Db } from "../db.ts";
 import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
 import {
@@ -33,6 +33,7 @@ import {
   columns,
   comments,
   labels,
+  projectMembers,
   projects,
   taskAssignees,
   taskLabels,
@@ -41,11 +42,13 @@ import {
   users,
 } from "../schema.ts";
 import { listAttachments } from "./attachments.ts";
-import { loadActivities, logActivity, notify, notifySystem } from "./feed.ts";
+import { loadActivities, logActivity, notify, notifySystem, quietly } from "./feed.ts";
 import { announceUnblocked, blockedTasks, listLinks, unblockedBy } from "./relations.ts";
 import { cleanRepeat, createNext, repeatText, type NextTask } from "./repeat.ts";
 
 type TaskRow = typeof tasks.$inferSelect;
+/** Deskripsi bisa panjang dan tidak tampil di kartu, jadi tidak ikut dibaca untuk satu papan penuh. */
+const { description: _, ...cardColumns } = getTableColumns(tasks);
 
 const PRIORITY_NAMES = { none: "tanpa prioritas", low: "rendah", medium: "sedang", high: "tinggi", urgent: "mendesak" };
 
@@ -62,7 +65,7 @@ function group<T, K, V>(rows: T[], key: (row: T) => K, value: (row: T) => V): Ma
 export async function loadCards(ctx: Ctx, where: SQL | undefined): Promise<TaskCard[]> {
   const { db } = ctx;
   const rows = await db
-    .select({ task: tasks, key: projects.key, done: columns.isDone })
+    .select({ task: cardColumns, key: projects.key, done: columns.isDone })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .leftJoin(columns, eq(columns.id, tasks.columnId))
@@ -73,24 +76,24 @@ export async function loadCards(ctx: Ctx, where: SQL | undefined): Promise<TaskC
   const ids = rows.map((r) => r.task.id);
   const staff = isStaff(ctx.user);
   const [people, tags, notes, children, files, blocked, logged] = await Promise.all([
-    db.select().from(taskAssignees).where(inArray(taskAssignees.taskId, ids)),
-    db.select().from(taskLabels).where(inArray(taskLabels.taskId, ids)),
+    db.select().from(taskAssignees).where(anyOf(taskAssignees.taskId, ids)),
+    db.select().from(taskLabels).where(anyOf(taskLabels.taskId, ids)),
     db
       .select({ taskId: comments.taskId, n: sql<number>`count(*)::int` })
       .from(comments)
-      .where(and(inArray(comments.taskId, ids), staff ? undefined : eq(comments.visibleToClient, true)))
+      .where(and(anyOf(comments.taskId, ids), staff ? undefined : eq(comments.visibleToClient, true)))
       .groupBy(comments.taskId),
     db
       .select({ parentId: tasks.parentId, done: columns.isDone })
       .from(tasks)
       .leftJoin(columns, eq(columns.id, tasks.columnId))
-      .where(inArray(tasks.parentId, ids)),
+      .where(anyOf(tasks.parentId, ids)),
     db
       .select({ taskId: attachments.taskId, n: sql<number>`count(*)::int` })
       .from(attachments)
       .where(
         and(
-          inArray(attachments.taskId, ids),
+          anyOf(attachments.taskId, ids),
           isNotNull(attachments.readyAt),
           staff ? undefined : eq(attachments.visibleToClient, true),
         ),
@@ -101,7 +104,7 @@ export async function loadCards(ctx: Ctx, where: SQL | undefined): Promise<TaskC
       ? db
           .select({ taskId: timeEntries.taskId, n: sql<number>`coalesce(sum(${timeEntries.minutes}), 0)::int` })
           .from(timeEntries)
-          .where(inArray(timeEntries.taskId, ids))
+          .where(anyOf(timeEntries.taskId, ids))
           .groupBy(timeEntries.taskId)
       : [],
   ]);
@@ -201,14 +204,29 @@ async function checkColumn(db: Db, projectId: string, columnId: string) {
   return column;
 }
 
+/** Dikunci dulu, supaya orang yang sedang dinonaktifkan atau dikeluarkan dari proyek tidak ikut terpasang. */
+export const holdPeople = (tx: Db, ids: string[]) =>
+  tx.select({ id: users.id }).from(users).where(inArray(users.id, ids)).orderBy(asc(users.id)).for("share");
+
 async function checkAssignees(db: Db, projectId: string, ids: string[]): Promise<string[]> {
   const unique = [...new Set(ids)];
   if (!unique.length) return [];
+  await holdPeople(db, unique);
   const rows = await loadUsers(db, inArray(users.id, unique));
   const allowed = await Promise.all(rows.map((u) => canBeAssigned(db, u, projectId)));
   if (rows.length !== unique.length || allowed.includes(false))
     throw new AppError(400, "Ada orang yang tidak punya akses ke proyek ini");
   return unique;
+}
+
+/** Semua yang lolos canBeAssigned, untuk pilihan di layar. */
+export async function assignableIds(db: Db, projectId: string): Promise<string[]> {
+  const [people, members] = await Promise.all([
+    loadUsers(db, eq(users.active, true)),
+    db.select({ id: projectMembers.userId }).from(projectMembers).where(eq(projectMembers.projectId, projectId)),
+  ]);
+  const inside = new Set(members.map((m) => m.id));
+  return people.filter((u) => isStaff(u) && (u.allProjects || can(u, "projects.all") || inside.has(u.id))).map((u) => u.id);
 }
 
 export async function canBeAssigned(db: Db, user: User, projectId: string): Promise<boolean> {
@@ -303,12 +321,12 @@ export async function createTask(ctx: Ctx, projectId: string, input: unknown): P
     return { task: task!, assigneeIds };
   });
 
+  publish({ type: "project", projectId });
   await notify(ctx, created.assigneeIds, {
     text: `menugaskan kamu ke "${created.task.title}"`,
     taskId: created.task.id,
     projectId,
   });
-  publish({ type: "project", projectId });
   return { id: created.task.id };
 }
 
@@ -318,6 +336,10 @@ export interface TaskSaved {
   next?: NextTask;
 }
 
+/** Pemindahan tugas dan perubahan kolom di satu proyek antre, karena satu pemindahan bisa memberi nomor ulang satu kolom. */
+export const lockProject = (tx: Db, projectId: string) =>
+  tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for("no key update");
+
 /** Baca ulang dan kunci barisnya, supaya dua orang yang mengubah tugas yang sama di saat bersamaan antre. */
 async function lockTask(tx: Db, taskId: string): Promise<TaskRow> {
   const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for("no key update");
@@ -325,11 +347,17 @@ async function lockTask(tx: Db, taskId: string): Promise<TaskRow> {
   return task;
 }
 
+const changed = (before: string[], { add, remove }: { add: string[]; remove: string[] }) => [
+  ...before.filter((id) => !remove.includes(id)),
+  ...add,
+];
+
 export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Promise<TaskSaved> {
   const { project } = await findEditableTask(ctx, taskId);
-  const { assigneeIds, labelIds, columnId, ...patch } = parse(updateTaskInput, input);
+  const { assigneeIds, labelIds, assignees, labels: labelChange, columnId, ...patch } = parse(updateTaskInput, input);
 
   const saved = await ctx.db.transaction(async (tx) => {
+    if (columnId !== undefined) await lockProject(tx, project.id);
     const task = await lockTask(tx, taskId);
     const log = (text: string) => logActivity(tx, ctx, { projectId: project.id, taskId, text });
     const dueDate = patch.dueDate === undefined ? task.dueDate : patch.dueDate;
@@ -352,9 +380,9 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
       await log(repeat ? `membuat tugas ini berulang ${repeatText(repeat)}` : "mematikan pengulangan");
 
     let added: string[] = [];
-    if (assigneeIds) {
-      const next = await checkAssignees(tx, project.id, assigneeIds);
+    if (assigneeIds || assignees) {
       const before = (await tx.select().from(taskAssignees).where(eq(taskAssignees.taskId, taskId))).map((r) => r.userId);
+      const next = await checkAssignees(tx, project.id, assigneeIds ?? changed(before, assignees!));
       added = next.filter((id) => !before.includes(id));
       if (added.length || before.some((id) => !next.includes(id))) {
         await tx.delete(taskAssignees).where(eq(taskAssignees.taskId, taskId));
@@ -362,8 +390,9 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
         await log("mengubah penanggung jawab");
       }
     }
-    if (labelIds) {
-      const next = await checkLabels(tx, labelIds);
+    if (labelIds || labelChange) {
+      const before = (await tx.select().from(taskLabels).where(eq(taskLabels.taskId, taskId))).map((r) => r.labelId);
+      const next = await checkLabels(tx, labelIds ?? changed(before, labelChange!));
       await tx.delete(taskLabels).where(eq(taskLabels.taskId, taskId));
       if (next.length) await tx.insert(taskLabels).values(next.map((labelId) => ({ taskId, labelId })));
     }
@@ -371,27 +400,33 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
     return { title: patch.title ?? task.title, added, outcome: finished ? await finish(tx, ctx, project, task) : null };
   });
 
-  await notify(ctx, saved.added, { text: `menugaskan kamu ke "${saved.title}"`, taskId, projectId: project.id });
   publish({ type: "project", projectId: project.id });
+  await notify(ctx, saved.added, { text: `menugaskan kamu ke "${saved.title}"`, taskId, projectId: project.id });
   return tellOutcome(ctx, project, saved.outcome);
 }
 
 /** Akibat sebuah tugas selesai: yang menunggunya bisa jalan, dan kalau berulang, tugas berikutnya dibuat. */
-async function finish(tx: Db, ctx: Ctx, project: ProjectRow, task: TaskRow) {
+export async function finish(tx: Db, ctx: Ctx, project: ProjectRow, task: TaskRow) {
   return { task, unblocked: await unblockedBy(tx, task.id), repeated: await createNext(tx, ctx, project, task.id) };
 }
 
 /** Dipanggil setelah transaksinya selesai, supaya tidak ada kabar tentang perubahan yang batal. */
-async function tellOutcome(ctx: Ctx, project: ProjectRow, outcome: Awaited<ReturnType<typeof finish>> | null): Promise<TaskSaved> {
+export async function tellOutcome(
+  ctx: Ctx,
+  project: ProjectRow,
+  outcome: Awaited<ReturnType<typeof finish>> | null,
+): Promise<TaskSaved> {
   if (!outcome) return { ok: true };
-  await announceUnblocked(ctx, { task: outcome.task, project }, outcome.unblocked);
+  await quietly(() => announceUnblocked(ctx, { task: outcome.task, project }, outcome.unblocked));
   if (!outcome.repeated) return { ok: true };
   const { next, title, assigneeIds } = outcome.repeated;
-  await notifySystem(
-    ctx.db,
-    ctx.now,
-    assigneeIds.filter((id) => id !== ctx.user.id),
-    { text: `Tugas berulang "${title}" dibuat lagi, tenggatnya ${readableDate(next.dueDate)}`, taskId: next.id, projectId: project.id },
+  await quietly(() =>
+    notifySystem(
+      ctx.db,
+      ctx.now,
+      assigneeIds.filter((id) => id !== ctx.user.id),
+      { text: `Tugas berulang "${title}" dibuat lagi, tenggatnya ${readableDate(next.dueDate)}`, taskId: next.id, projectId: project.id },
+    ),
   );
   return { ok: true, next };
 }
@@ -436,6 +471,7 @@ export async function moveTask(ctx: Ctx, taskId: string, input: unknown): Promis
   const { project } = await findEditableTask(ctx, taskId);
   const { columnId, beforeId } = parse(moveTaskInput, input);
   const outcome = await ctx.db.transaction(async (tx) => {
+    await lockProject(tx, project.id);
     const task = await lockTask(tx, taskId);
     return (await place(tx, ctx, task, columnId, beforeId)) ? finish(tx, ctx, project, task) : null;
   });
@@ -443,11 +479,28 @@ export async function moveTask(ctx: Ctx, taskId: string, input: unknown): Promis
   return tellOutcome(ctx, project, outcome);
 }
 
+/** Catatan waktu ikut hilang bersama tugasnya, jadi yang tidak boleh mengubah waktu orang lain juga tidak boleh membuangnya. */
+async function requireOwnTime(tx: Db, userId: string, taskId: string): Promise<void> {
+  const family = await tx
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(or(eq(tasks.id, taskId), eq(tasks.parentId, taskId)))
+    .for("update");
+  const [other] = await tx
+    .select({ id: timeEntries.id })
+    .from(timeEntries)
+    .where(and(inArray(timeEntries.taskId, family.map((t) => t.id)), ne(timeEntries.userId, userId)))
+    .limit(1);
+  if (other)
+    throw new AppError(409, "Ada catatan waktu orang lain di tugas ini. Pindahkan ke kolom selesai, atau minta pengelola menghapusnya.");
+}
+
 export async function deleteTask(ctx: Ctx, taskId: string): Promise<void> {
   const { task, project } = await findEditableTask(ctx, taskId);
   if (!can(ctx.user, "tasks.delete") && task.createdBy !== ctx.user.id)
     throw forbidden("Peranmu hanya bisa menghapus tugas buatanmu sendiri");
   await ctx.db.transaction(async (tx) => {
+    if (!can(ctx.user, "time.team")) await requireOwnTime(tx, ctx.user.id, taskId);
     await tx.delete(tasks).where(eq(tasks.id, taskId));
     await logActivity(tx, ctx, { projectId: project.id, text: `menghapus tugas ${project.key}-${task.number} ${task.title}` });
   });
@@ -483,8 +536,8 @@ export async function addComment(ctx: Ctx, taskId: string, input: unknown): Prom
     const scope = await projectScope(ctx.db, person);
     if (!scope || scope.has(project.id)) targets.push(person.id);
   }
-  await notify(ctx, targets, { text: `berkomentar di "${task.title}"`, taskId, projectId: project.id });
   publish({ type: "project", projectId: project.id });
+  await notify(ctx, targets, { text: `berkomentar di "${task.title}"`, taskId, projectId: project.id });
   return toComment(row!);
 }
 
@@ -494,6 +547,7 @@ export async function deleteComment(ctx: Ctx, commentId: string): Promise<void> 
   const { project } = await findTask(ctx, comment.taskId);
   if (comment.userId !== ctx.user.id && !can(ctx.user, "comments.moderate"))
     throw forbidden("Hanya penulisnya yang bisa menghapus");
+  if (project.archived) throw new AppError(409, "Proyek ini sudah diarsipkan");
   await ctx.db.delete(comments).where(eq(comments.id, commentId));
   publish({ type: "project", projectId: project.id });
 }

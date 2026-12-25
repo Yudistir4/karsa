@@ -10,6 +10,22 @@ export class AppError extends Error {
   }
 }
 
+/** Pengirimannya terputus setelah pesannya diserahkan, jadi mungkin sudah sampai. Mengulanginya bisa mengirim dua kali. */
+export class MaybeSentError extends Error {}
+
+/** Kode kesalahan Postgres, kalau asalnya dari database. */
+export function databaseCode(err: unknown): string | null {
+  const { cause } = err as { cause?: { code?: unknown } };
+  return typeof cause?.code === "string" ? cause.code : null;
+}
+
+/** Untuk dicatat. Kesalahan database memuat semua isian, termasuk sandi teracak dan data pribadi, jadi isinya dibuang. */
+export function safeError(err: unknown): unknown {
+  if (!(err instanceof Error) || !("query" in err)) return err;
+  const cause = err.cause instanceof Error ? err.cause.message : "tanpa keterangan";
+  return `Database menolak (${databaseCode(err) ?? "?"}): ${cause}\n  ${String(err.query)}`;
+}
+
 export const notFound = (what: string) => new AppError(404, `${what} tidak ditemukan`);
 export const forbidden = (message = "Kamu tidak punya akses untuk ini") => new AppError(403, message);
 

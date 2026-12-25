@@ -1,6 +1,6 @@
 import { updateAttachmentInput, uploadInput, type Attachment, type StorageInfo, type UploadTicket } from "@karsa/shared";
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
-import { can, isStaff, loadUser, requireEditableProject, requirePermission, type Ctx, type ProjectRow } from "../context.ts";
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { can, isStaff, loadUser, OWNER, requireEditableProject, requirePermission, type Ctx, type ProjectRow } from "../context.ts";
 import type { Db } from "../db.ts";
 import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
@@ -15,6 +15,9 @@ type AttachmentRow = typeof attachments.$inferSelect;
 const THUMB_MIME = "image/webp";
 const MAX_THUMB_BYTES = 300_000;
 const DOWNLOAD_ONLY = "application/octet-stream";
+/** Aplikasinya mengirim satu per satu dan membersihkan yang gagal, jadi pemakaian biasa tidak pernah sebanyak ini. */
+const MAX_UNFINISHED = 10;
+const STORAGE_FULL = "Penyimpanan tim sudah penuh. Hapus lampiran lama atau minta admin menambah batasnya.";
 /** Hanya jenis ini yang dibuka di browser. SVG, HTML, dan XML bisa memuat skrip, jadi selalu diunduh. */
 const INLINE = new Set([
   "image/png",
@@ -130,10 +133,16 @@ async function findAttachment(ctx: Ctx, id: string): Promise<{ row: AttachmentRo
 const announce = (project: ProjectRow | null) =>
   publish(project ? { type: "project", projectId: project.id } : { type: "attendance" });
 
+/** Unggahan yang belum selesai ikut dihitung, karena isinya bisa saja sudah sampai di penyimpanan. */
 const usedBytes = async (db: Db): Promise<number> => {
-  const [row] = await db.select({ n: sql<number>`coalesce(sum(${attachments.size}), 0)::float8` }).from(attachments);
+  const [row] = await db
+    .select({ n: sql<number>`coalesce(sum(${attachments.size} + ${attachments.thumbSize}), 0)::float8` })
+    .from(attachments);
   return row!.n;
 };
+
+/** Antre di baris pengaturan, supaya beberapa unggahan bersamaan tidak lolos melewati batas total. */
+const lockStorage = (tx: Db) => tx.select({ id: settings.id }).from(settings).where(eq(settings.id, 1)).for("update");
 
 export async function uploadToTask(ctx: Ctx, storages: Storages, taskId: string, input: unknown): Promise<UploadTicket> {
   const { project } = await findTask(ctx, taskId);
@@ -159,10 +168,13 @@ async function createUpload(
   const storage = storages.primary;
   const mime = cleanMime(data.mime);
   const row = await ctx.db.transaction(async (tx) => {
-    // Antre di baris pengaturan, supaya beberapa unggahan bersamaan tidak lolos melewati batas total.
-    await tx.select({ id: settings.id }).from(settings).where(eq(settings.id, 1)).for("update");
-    if ((await usedBytes(tx)) + data.size > storages.limitBytes)
-      throw new AppError(409, "Penyimpanan tim sudah penuh. Hapus lampiran lama atau minta admin menambah batasnya.");
+    await lockStorage(tx);
+    const [open] = await tx
+      .select({ n: count() })
+      .from(attachments)
+      .where(and(eq(attachments.userId, ctx.user.id), isNull(attachments.readyAt)));
+    if (open!.n >= MAX_UNFINISHED) throw new AppError(429, "Masih banyak unggahanmu yang belum selesai. Coba lagi satu jam lagi.");
+    if ((await usedBytes(tx)) + data.size + (thumbSize ?? 0) > storages.limitBytes) throw new AppError(409, STORAGE_FULL);
     const [created] = await tx
       .insert(attachments)
       .values({
@@ -174,6 +186,7 @@ async function createUpload(
         storage: storage.kind,
         key: `${ctx.now.toISOString().slice(0, 7)}/${newId()}`,
         hasThumb: thumbSize !== undefined,
+        thumbSize: thumbSize ?? 0,
         width: width ?? null,
         height: height ?? null,
         // Berkas dari klien pasti terlihat klien; berkas tim internal kecuali sengaja dibuka.
@@ -199,10 +212,12 @@ export async function finishUpload(ctx: Ctx, storages: Storages, id: string): Pr
   const storage = storageOf(storages, row);
   const [file, thumb] = await Promise.all([storage.head(row.key), row.hasThumb ? storage.head(thumbKey(row.key)) : null]);
   if (file?.size !== row.size) throw new AppError(409, "Berkasnya belum sampai dengan utuh. Coba unggah lagi.");
+  const hasThumb = thumb !== null && thumb.size <= MAX_THUMB_BYTES;
+  const thumbSize = hasThumb ? thumb.size : 0;
   const ready = await ctx.db.transaction(async (tx) => {
     const [changed] = await tx
       .update(attachments)
-      .set({ readyAt: ctx.now, hasThumb: thumb !== null && thumb.size <= MAX_THUMB_BYTES })
+      .set({ readyAt: ctx.now, hasThumb, thumbSize })
       .where(and(eq(attachments.id, id), isNull(attachments.readyAt)))
       .returning();
     if (changed && project)
@@ -226,9 +241,20 @@ export async function updateAttachment(ctx: Ctx, id: string, input: unknown): Pr
   announce(project);
 }
 
+/** Bukti izin tidak bisa ditarik oleh yang mengajukan setelah pengajuannya diputuskan berdasarkan bukti itu. */
+async function requireRemovableProof(ctx: Ctx, row: AttachmentRow, leaveId: string): Promise<void> {
+  const leave = await findLeave(ctx, leaveId);
+  if (can(ctx.user, "leaves.decide") && (leave.userId !== ctx.user.id || ctx.user.role === OWNER)) return;
+  if (row.userId !== ctx.user.id) throw forbidden("Hanya pengunggahnya yang bisa menghapus");
+  if (row.readyAt && leave.status !== "pending")
+    throw new AppError(409, "Pengajuannya sudah diputuskan, jadi buktinya tidak bisa dihapus lagi");
+}
+
 export async function deleteAttachment(ctx: Ctx, storages: Storages, id: string): Promise<void> {
   const { row, project } = await findAttachment(ctx, id);
-  if (row.userId !== ctx.user.id && !can(ctx.user, project ? "comments.moderate" : "leaves.decide"))
+  if (project?.archived && row.readyAt) throw new AppError(409, "Proyek ini sudah diarsipkan");
+  if (row.leaveId) await requireRemovableProof(ctx, row, row.leaveId);
+  else if (row.userId !== ctx.user.id && !can(ctx.user, "comments.moderate"))
     throw forbidden("Hanya pengunggahnya yang bisa menghapus");
   // Isinya dulu: kalau gagal, barisnya masih ada dan bisa dicoba lagi.
   await storageOf(storages, row).remove([row.key, thumbKey(row.key)]);

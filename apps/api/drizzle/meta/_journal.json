@@ -15,6 +15,13 @@
       "when": 1798184469436,
       "tag": "0001_lengkap",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798188423802,
+      "tag": "0002_rapi",
+      "breakpoints": true
     }
   ]
 }

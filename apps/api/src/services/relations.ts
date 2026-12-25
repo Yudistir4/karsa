@@ -2,7 +2,7 @@ import { linkInput, type TaskLink, type TaskLinkType } from "@karsa/shared";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { isStaff, loadUsers, projectScope, requirePermission, type Ctx, type ProjectRow } from "../context.ts";
-import type { Db } from "../db.ts";
+import { anyOf, type Db } from "../db.ts";
 import { AppError, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
 import { columns, projects, taskAssignees, taskRelations, tasks, users } from "../schema.ts";
@@ -28,7 +28,7 @@ export async function blockedTasks(db: Db, ids: string[]): Promise<Set<string>> 
     .from(taskRelations)
     .innerJoin(tasks, eq(tasks.id, taskRelations.fromId))
     .leftJoin(columns, eq(columns.id, tasks.columnId))
-    .where(and(eq(taskRelations.type, "blocks"), inArray(taskRelations.toId, ids), stillOpen));
+    .where(and(eq(taskRelations.type, "blocks"), anyOf(taskRelations.toId, ids), stillOpen));
   return new Set(rows.map((r) => r.id));
 }
 
@@ -163,6 +163,10 @@ export async function removeLink(ctx: Ctx, linkId: string): Promise<void> {
   });
   if (from.project.archived && to.project.archived) throw new AppError(409, "Proyek ini sudah diarsipkan");
   await ctx.db.transaction(async (tx) => {
+    // Tugasnya dikunci lebih dulu, urutannya sama dengan saat tugas dihapus, supaya keduanya tidak saling menunggu.
+    const ids = [from.task.id, to.task.id];
+    const alive = await tx.select({ id: tasks.id }).from(tasks).where(inArray(tasks.id, ids)).orderBy(asc(tasks.id)).for("key share");
+    if (alive.length < ids.length) throw missing();
     const gone = await tx.delete(taskRelations).where(eq(taskRelations.id, linkId)).returning({ id: taskRelations.id });
     if (!gone.length) throw missing();
     const words = (other: string) => `melepas kaitan dengan ${other}`;

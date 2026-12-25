@@ -6,7 +6,7 @@ import { AppError } from "../lib/errors.ts";
 import { newId } from "../lib/ids.ts";
 import { columns, taskAssignees, taskLabels, tasks, users } from "../schema.ts";
 import { logActivity } from "./feed.ts";
-import { bottomPosition, canBeAssigned, takeNumbers } from "./tasks.ts";
+import { bottomPosition, canBeAssigned, holdPeople, takeNumbers } from "./tasks.ts";
 
 type TaskRow = typeof tasks.$inferSelect;
 
@@ -108,7 +108,9 @@ export async function createNext(
 
   const assigned = await tx.select().from(taskAssignees).where(inArray(taskAssignees.taskId, sourceIds));
   const allowed = new Set<string>();
-  for (const person of await loadUsers(tx, inArray(users.id, assigned.map((a) => a.userId))))
+  const people = [...new Set(assigned.map((a) => a.userId))];
+  if (people.length) await holdPeople(tx, people);
+  for (const person of await loadUsers(tx, inArray(users.id, people)))
     if (await canBeAssigned(tx, person, project.id)) allowed.add(person.id);
   const labelled = await tx.select().from(taskLabels).where(inArray(taskLabels.taskId, sourceIds));
   const copyOf = new Map(copies.map((c) => [c.source.id, c.id]));

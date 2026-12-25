@@ -4,7 +4,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { secureHeaders } from "hono/secure-headers";
 import { streamSSE } from "hono/streaming";
 import { isStaff, projectScope } from "./context.ts";
-import { AppError, notFound } from "./lib/errors.ts";
+import { AppError, databaseCode, notFound, safeError } from "./lib/errors.ts";
 import { subscribe, type LiveEvent } from "./lib/events.ts";
 import { handleMcp } from "./mcp.ts";
 import { attendanceRoutes } from "./routes/attendance.ts";
@@ -25,9 +25,13 @@ export function createApp(options: AppOptions) {
   const { db, appUrl, storages, setupCode = null, clientIp = () => "local", now = () => new Date() } = options;
   const app = new Hono<Env>();
   const secure = appUrl.startsWith("https://");
+  // Awalan __Host- membuat browser menolak cookie bernama sama yang dipasang situs lain di domain induk yang sama.
+  const cookiePrefix = secure ? { prefix: "host" as const } : {};
+  const sessionOf = (c: Context) => (secure ? getCookie(c, COOKIE, "host") : getCookie(c, COOKIE));
 
   const signIn = (c: Context, token: string) =>
     setCookie(c, COOKIE, token, {
+      ...cookiePrefix,
       httpOnly: true,
       secure,
       sameSite: "Lax",
@@ -37,7 +41,10 @@ export function createApp(options: AppOptions) {
 
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json({ error: err.message }, err.status);
-    console.error(err);
+    // Data kembar, atau menunjuk sesuatu yang baru saja dihapus orang lain.
+    if (["23505", "23503"].includes(databaseCode(err) ?? ""))
+      return c.json({ error: "Datanya baru saja diubah orang lain. Muat ulang, lalu coba lagi." }, 409);
+    console.error(safeError(err));
     return c.json({ error: "Ada kesalahan di server. Coba lagi sebentar." }, 500);
   });
 
@@ -81,7 +88,7 @@ export function createApp(options: AppOptions) {
   app.get("/api/health", (c) => c.json(OK));
 
   app.get("/api/state", async (c) => {
-    const token = getCookie(c, COOKIE);
+    const token = sessionOf(c);
     return c.json(await accounts.appState(db, token ? await accounts.userFromSession(db, token, now()) : null, Boolean(setupCode)));
   });
   app.post("/api/auth/setup", async (c) => {
@@ -93,9 +100,9 @@ export function createApp(options: AppOptions) {
     return c.json(OK);
   });
   app.post("/api/auth/logout", async (c) => {
-    const token = getCookie(c, COOKIE);
+    const token = sessionOf(c);
     if (token) await accounts.endSession(db, token);
-    deleteCookie(c, COOKIE, { path: "/" });
+    deleteCookie(c, COOKIE, { ...cookiePrefix, path: "/", secure });
     return c.json(OK);
   });
   app.get("/api/invite/:token", async (c) => c.json(await accounts.readInvite(db, c.req.param("token"), now())));
@@ -114,7 +121,7 @@ export function createApp(options: AppOptions) {
 
   // Semua alamat di bawah ini butuh login.
   app.use("/api/*", async (c, next) => {
-    const token = getCookie(c, COOKIE);
+    const token = sessionOf(c);
     const user = token ? await accounts.userFromSession(db, token, now()) : null;
     if (!user) throw new AppError(401, "Silakan masuk dulu");
     c.set("user", user);
@@ -133,7 +140,7 @@ export function createApp(options: AppOptions) {
 
   app.get("/api/events", (c) => {
     const { user } = c.var;
-    const token = getCookie(c, COOKIE)!;
+    const token = sessionOf(c)!;
     c.header("X-Accel-Buffering", "no");
     return streamSSE(c, async (stream) => {
       const queue: LiveEvent[] = [];

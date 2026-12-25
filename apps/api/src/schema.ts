@@ -1,4 +1,14 @@
-import type { ColumnIcon, LabelColor, LeaveType, Permission, Priority, RepeatRule, WorkMode } from "@karsa/shared";
+import type {
+  AbsenceGap,
+  ColumnIcon,
+  LabelColor,
+  LeaveType,
+  PastWorkDays,
+  Permission,
+  Priority,
+  RepeatRule,
+  WorkMode,
+} from "@karsa/shared";
 import { isNull, sql } from "drizzle-orm";
 import {
   bigint,
@@ -30,6 +40,8 @@ export const settings = pgTable("settings", {
   workEnd: text("work_end").notNull().default("17:00"),
   lateToleranceMin: integer("late_tolerance_min").notNull().default(10),
   workDays: jsonb("work_days").$type<number[]>().notNull().default([1, 2, 3, 4, 5]),
+  /** Hari kerja sebelum diganti, supaya rekap bulan lalu tidak ikut berubah. */
+  pastWorkDays: jsonb("past_work_days").$type<PastWorkDays[]>().notNull().default([]),
   officeLat: doublePrecision("office_lat"),
   officeLng: doublePrecision("office_lng"),
   officeRadiusM: integer("office_radius_m").notNull().default(150),
@@ -61,6 +73,8 @@ export const users = pgTable("users", {
   active: boolean("active").notNull().default(true),
   allProjects: boolean("all_projects").notNull().default(true),
   tracked: boolean("tracked").notNull().default(true),
+  /** Masa tidak ikut absensi atau nonaktif. Hari-hari itu tidak dihitung tanpa kabar. */
+  trackingGaps: jsonb("tracking_gaps").$type<AbsenceGap[]>().notNull().default([]),
   /** Nomor WhatsApp, hanya angka dan diawali kode negara: 62812… */
   phone: text("phone"),
   notifyEmail: boolean("notify_email").notNull().default(false),
@@ -360,6 +374,7 @@ export const attachments = pgTable(
     /** Alamat isinya di penyimpanan. Gambar kecilnya, kalau ada, di alamat yang sama ditambah ".kecil". */
     key: text("key").notNull().unique(),
     hasThumb: boolean("has_thumb").notNull().default(false),
+    thumbSize: integer("thumb_size").notNull().default(0),
     width: integer("width"),
     height: integer("height"),
     visibleToClient: boolean("visible_to_client").notNull().default(false),

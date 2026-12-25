@@ -207,13 +207,17 @@ describe("batas", () => {
   it("menjaga jatah total walau diminta bersamaan, termasuk unggahan yang belum selesai", async () => {
     const { usedBytes, limitBytes } = await owner.ok<StorageInfo>("GET", "/api/storage");
     const room = Math.floor((limitBytes - usedBytes) / MB);
+    // Dua orang, karena satu orang hanya boleh punya sepuluh unggahan yang belum selesai.
     const tries = await Promise.all(
-      Array.from({ length: room + 3 }, () => budi.send("POST", `/api/tasks/${task}/attachments`, { name: "besar", size: MB })),
+      Array.from({ length: room + 3 }, async (_, i) => {
+        const who = i % 2 ? owner : budi;
+        return { who, res: await who.send("POST", `/api/tasks/${task}/attachments`, { name: "besar", size: MB }) };
+      }),
     );
-    const accepted = tries.filter((r) => r.ok);
+    const accepted = tries.filter((t) => t.res.ok);
     expect(accepted).toHaveLength(room);
-    expect(tries.filter((r) => r.status === 409)).toHaveLength(3);
-    for (const res of accepted) await budi.ok("DELETE", `/api/attachments/${((await res.json()) as UploadTicket).id}`);
+    expect(tries.filter((t) => t.res.status === 409)).toHaveLength(3);
+    for (const { who, res } of accepted) await who.ok("DELETE", `/api/attachments/${((await res.json()) as UploadTicket).id}`);
     expect(await owner.ok("GET", "/api/storage")).toEqual({ driver: "disk", usedBytes, limitBytes, maxFileBytes: MB });
     expect((await budi.fails("GET", "/api/storage"))[0]).toBe(403);
   });
@@ -304,7 +308,7 @@ describe("penyapu", () => {
   const sweep = (over: Partial<Storages> = {}) =>
     sweepFiles({ ...test.options, storages: { ...storages, ...over }, now: test.clock });
 
-  it("membuang yang induknya dihapus dan yang tidak selesai setelah sehari", async () => {
+  it("membuang yang induknya dihapus dan yang tidak selesai setelah satu jam", async () => {
     const doomed = await test.newTask(owner, project, { title: "Dihapus" });
     const orphan = await upload(budi, "yatim", {}, `/api/tasks/${doomed}/attachments`);
     const { key } = (await rowOf(orphan.id))!;
@@ -318,7 +322,7 @@ describe("penyapu", () => {
     expect(await rowOf(orphan.id)).toBeUndefined();
     expect(await rowOf(fresh.id)).toBeDefined();
 
-    test.clock = new Date(test.clock.getTime() + 25 * 3_600_000);
+    test.clock = new Date(test.clock.getTime() + 61 * 60_000);
     await sweep();
     expect(await rowOf(fresh.id)).toBeUndefined();
     expect(await (await open(budi, kept.id)).text()).toBe("tetap");

@@ -2,6 +2,7 @@ import { and, desc, eq, gt, inArray, isNull, lte } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isStaff, loadUsers, projectScope, type SettingsRow, type User } from "../context.ts";
 import type { Db } from "../db.ts";
+import { MaybeSentError, safeError } from "../lib/errors.ts";
 import { notifications, projects, tasks } from "../schema.ts";
 
 /** Ditunggu sebentar, supaya yang langsung dibaca di aplikasi tidak ikut dikirim dan yang berdekatan jadi satu pesan. */
@@ -9,6 +10,17 @@ const WAIT_MS = 2 * 60_000;
 /** Yang belum terkirim setelah ini sudah basi. */
 const GIVE_UP_MS = 24 * 3_600_000;
 const MAX_LINES = 10;
+const MAX_PAUSE_MIN = 60;
+
+/** Kabar yang gagal dikirim, dan kapan boleh dicoba lagi. Jedanya makin lama: 1, 2, 4, … paling lama 60 menit. */
+const failures = new Map<string, { count: number; until: number }>();
+
+function noteFailure(ids: string[], now: number): void {
+  const count = Math.max(...ids.map((id) => failures.get(id)?.count ?? 0)) + 1;
+  const until = now + Math.min(2 ** (count - 1), MAX_PAUSE_MIN) * 60_000;
+  for (const id of ids) failures.set(id, { count, until });
+  for (const [id, { until: at }] of failures) if (at < now - GIVE_UP_MS) failures.delete(id);
+}
 
 type Row = typeof notifications.$inferSelect;
 
@@ -42,8 +54,12 @@ export async function deliver(source: Source, channel: Channel): Promise<void> {
   );
   const mark = (at: Date | null) => (channel.sentAt === "emailedAt" ? { emailedAt: at } : { waSentAt: at });
 
-  const waiting = await db.selectDistinct({ userId: notifications.userId }).from(notifications).where(due);
-  if (!waiting.length) return;
+  const all = await db.select({ id: notifications.id, userId: notifications.userId }).from(notifications).where(due);
+  const resting = new Set(
+    all.filter((n) => (failures.get(`${channel.sentAt}|${n.id}`)?.until ?? 0) > now.getTime()).map((n) => n.userId),
+  );
+  const waiting = new Set(all.map((n) => n.userId).filter((id) => !resting.has(id)));
+  if (!waiting.size) return;
   const people = await loadUsers(db);
 
   async function sendTo(user: User, address: string): Promise<void> {
@@ -57,14 +73,17 @@ export async function deliver(source: Source, channel: Channel): Promise<void> {
     try {
       await channel.send(address, await compose(source, user, people, claimed));
     } catch (err) {
+      // Lebih baik satu pesan tidak sampai daripada orangnya dikirimi pesan yang sama berkali-kali.
+      if (err instanceof MaybeSentError) throw err;
       const ids = claimed.map((n) => n.id);
+      noteFailure(ids.map((id) => `${channel.sentAt}|${id}`), now.getTime());
       await db.update(notifications).set(mark(null)).where(inArray(notifications.id, ids));
       throw err;
     }
   }
 
   const receivers = people.flatMap((user) => {
-    const address = user.active && waiting.some((w) => w.userId === user.id) ? channel.addressOf(user) : null;
+    const address = user.active && waiting.has(user.id) ? channel.addressOf(user) : null;
     return address ? [{ user, address }] : [];
   });
   for (let i = 0; i < receivers.length; i += channel.atOnce) {
@@ -72,7 +91,7 @@ export async function deliver(source: Source, channel: Channel): Promise<void> {
     await Promise.all(
       receivers.slice(i, i + channel.atOnce).map(({ user, address }) =>
         sendTo(user, address).catch((err: unknown) =>
-          console.error(`${channel.name} untuk ${user.id} gagal:`, err instanceof Error ? err.message : err),
+          console.error(`${channel.name} untuk ${user.id} gagal:`, err instanceof Error && !("query" in err) ? err.message : safeError(err)),
         ),
       ),
     );

@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
 import { can, getSettings, isStaff, type Ctx } from "./context.ts";
-import { AppError, parse } from "./lib/errors.ts";
+import { AppError, parse, safeError } from "./lib/errors.ts";
 import * as accounts from "./services/accounts.ts";
 import * as attendance from "./services/attendance.ts";
 import * as leaves from "./services/leaves.ts";
@@ -23,7 +23,7 @@ function buildServer(ctx: Ctx): McpServer {
     try {
       return { content: [{ type: "text" as const, text: JSON.stringify((await work()) ?? { ok: true }, null, 1) }] };
     } catch (err) {
-      if (!(err instanceof AppError)) console.error(err);
+      if (!(err instanceof AppError)) console.error(safeError(err));
       const text = err instanceof AppError ? err.message : "Ada kesalahan di server";
       return { content: [{ type: "text" as const, text }], isError: true };
     }

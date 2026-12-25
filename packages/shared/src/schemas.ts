@@ -58,10 +58,13 @@ const phone = z
   .transform((v) => v.replace(/[\s\-().]/g, "").replace(/^\+/, "").replace(/^0/, "62"))
   .pipe(z.string().regex(/^[1-9]\d{8,14}$/, "Nomor WhatsApp tidak valid"));
 export const notifyPrefsInput = z.object({
-  phone: phone.nullable().optional(),
+  /** Hanya untuk menghapus. Nomor baru disimpan lewat kode yang dikirim ke nomor itu. */
+  phone: z.null("Nomor baru harus dikonfirmasi dengan kode").optional(),
   notifyEmail: z.boolean().optional(),
   notifyWa: z.boolean().optional(),
 });
+export const phoneInput = z.object({ phone });
+export const phoneCodeInput = z.object({ code: z.string().trim().regex(/^\d{6}$/, "Kodenya 6 angka") });
 export const notifyTestInput = z.object({ channel: z.enum(["email", "wa"]) });
 
 export const settingsInput = z.object({
@@ -140,6 +143,8 @@ export const taskInput = z.object({
   estimateMin: taskFields.estimateMin.optional(),
   repeat: taskFields.repeat.optional(),
 });
+/** Satu perubahan, bukan daftar penuh, supaya dua orang yang memilih bersamaan tidak saling menghapus. */
+const listChange = z.object({ add: z.array(id).max(20).default([]), remove: z.array(id).max(20).default([]) });
 export const updateTaskInput = z.object({
   title: text(300, "Judul").optional(),
   columnId: id.nullable().optional(),
@@ -149,6 +154,8 @@ export const updateTaskInput = z.object({
   dueDate: taskFields.dueDate.optional(),
   assigneeIds: taskFields.assigneeIds.optional(),
   labelIds: taskFields.labelIds.optional(),
+  assignees: listChange.optional(),
+  labels: listChange.optional(),
   estimateMin: taskFields.estimateMin.optional(),
   repeat: taskFields.repeat.optional(),
 });

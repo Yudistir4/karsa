@@ -5,18 +5,20 @@ import {
   correctionInput,
   dayStatus,
   distanceMeters,
+  isWorkday,
   lateMinutes,
   localDate,
+  localTime,
   readableDate,
   monthDays,
   monthStatuses,
   recap,
-  weekday,
   workedMinutes,
   zonedToDate,
   type Attendance,
   type AttendanceMonth,
   type AttendanceToday,
+  type DayStatus,
   type LeaveType,
   type TeamDay,
   type TeamRecap,
@@ -27,6 +29,7 @@ import {
   isStaff,
   loadUser,
   loadUsers,
+  OWNER,
   requirePermission,
   requireStaff,
   type Ctx,
@@ -61,6 +64,10 @@ const toAttendance = (r: Row): Attendance => ({
   corrected: r.correctedBy !== null,
 });
 
+/** Keterlambatan tidak ditampilkan di hari yang tidak dihitung terlambat, misalnya izinnya disetujui belakangan. */
+const recordFor = (r: Row, status: DayStatus): Attendance =>
+  status === "terlambat" ? toAttendance(r) : { ...toAttendance(r), lateMinutes: 0 };
+
 export function requireTracked(ctx: Ctx): void {
   requireStaff(ctx);
   if (!ctx.user.tracked) throw forbidden("Akunmu tidak ikut absensi");
@@ -94,7 +101,7 @@ async function approvedLeave(db: Db, userId: string, date: string): Promise<Leav
 
 /** Hari libur dan hari izin yang disetujui tidak punya jam masuk, jadi yang tetap datang tidak bisa terlambat. */
 async function canBeLate(db: Db, settings: SettingsRow, userId: string, date: string): Promise<boolean> {
-  if (!settings.workDays.includes(weekday(date))) return false;
+  if (!isWorkday(date, settings)) return false;
   const [holiday, leave] = await Promise.all([isHoliday(db, date), approvedLeave(db, userId, date)]);
   return !holiday && !leave;
 }
@@ -108,18 +115,21 @@ export async function today(ctx: Ctx): Promise<AttendanceToday> {
     isHoliday(ctx.db, date),
     approvedLeave(ctx.db, ctx.user.id, date),
   ]);
+  const status = dayStatus({
+    date,
+    today: date,
+    since: localDate(ctx.user.createdAt, settings.timezone),
+    gaps: ctx.user.trackingGaps,
+    rules: settings,
+    record: record?.date === date ? record : null,
+    leave,
+    holiday,
+  });
   return {
     date,
-    status: dayStatus({
-      date,
-      today: date,
-      since: localDate(ctx.user.createdAt, settings.timezone),
-      rules: settings,
-      record: record?.date === date ? record : null,
-      leave,
-      holiday,
-    }),
-    record: record ? toAttendance(record) : null,
+    status,
+    // Catatan kemarin yang belum ditutup tampil apa adanya.
+    record: record && (record.date === date ? recordFor(record, status) : toAttendance(record)),
     settings: await readSettings(ctx),
   };
 }
@@ -230,6 +240,7 @@ async function monthData(ctx: Ctx, month: string, userIds: string[]) {
           month,
           today: localDate(ctx.now, settings.timezone),
           since: localDate(user.createdAt, settings.timezone),
+          gaps: user.trackingGaps,
           rules: settings,
           records: rows,
           leaves: leaveByDate,
@@ -253,7 +264,7 @@ export async function month(ctx: Ctx, monthValue: string, userId?: string): Prom
     userId: target,
     days: monthStatuses(input).map(({ date, status }) => {
       const row = rows.get(date);
-      return { date, status, record: row ? toAttendance(row) : null, holiday: data.holidayNames.get(date) ?? null };
+      return { date, status, record: row ? recordFor(row, status) : null, holiday: data.holidayNames.get(date) ?? null };
     }),
     recap: recap(input),
   };
@@ -263,11 +274,35 @@ export async function trackedPeople(db: Db): Promise<User[]> {
   return (await loadUsers(db, and(eq(users.active, true), eq(users.tracked, true)))).filter(isStaff);
 }
 
+/** Yang ikut absensi sekarang, ditambah yang punya catatan di rentang itu walau sekarang sudah tidak ikut atau nonaktif. */
+async function peopleBetween(db: Db, first: string, last: string): Promise<User[]> {
+  const [current, everyone, records, away] = await Promise.all([
+    trackedPeople(db),
+    loadUsers(db),
+    db
+      .selectDistinct({ userId: attendance.userId })
+      .from(attendance)
+      .where(and(gte(attendance.date, first), lte(attendance.date, last))),
+    peopleOnLeave(db, first, last),
+  ]);
+  const ids = new Set([...current.map((u) => u.id), ...records.map((r) => r.userId), ...away]);
+  return everyone.filter((u) => ids.has(u.id));
+}
+
+/** Orang yang izinnya disetujui di rentang itu. */
+export async function peopleOnLeave(db: Db, first: string, last: string): Promise<Set<string>> {
+  const rows = await db
+    .selectDistinct({ userId: leaves.userId })
+    .from(leaves)
+    .where(and(eq(leaves.status, "approved"), lte(leaves.startDate, last), gte(leaves.endDate, first)));
+  return new Set(rows.map((r) => r.userId));
+}
+
 export async function teamDay(ctx: Ctx, dateValue?: string): Promise<TeamDay> {
   requirePermission(ctx, "attendance.view");
   const settings = await getSettings(ctx.db);
   const date = dateValue ?? localDate(ctx.now, settings.timezone);
-  const people = await trackedPeople(ctx.db);
+  const people = await peopleBetween(ctx.db, date, date);
   if (!people.length) return { date, rows: [] };
   const data = await monthData(ctx, date.slice(0, 7), people.map((p) => p.id));
   return {
@@ -275,24 +310,22 @@ export async function teamDay(ctx: Ctx, dateValue?: string): Promise<TeamDay> {
     rows: people.map((user) => {
       const { rows, input } = data.forUser(user);
       const row = rows.get(date) ?? null;
-      return {
-        person: toPerson(user),
-        status: dayStatus({
-          ...input,
-          date,
-          record: row,
-          leave: input.leaves.get(date) ?? null,
-          holiday: input.holidays.has(date),
-        }),
-        record: row ? toAttendance(row) : null,
-      };
+      const status = dayStatus({
+        ...input,
+        date,
+        record: row,
+        leave: input.leaves.get(date) ?? null,
+        holiday: input.holidays.has(date),
+      });
+      return { person: toPerson(user), status, record: row && recordFor(row, status) };
     }),
   };
 }
 
 export async function teamRecap(ctx: Ctx, monthValue: string): Promise<TeamRecap> {
   requirePermission(ctx, "attendance.view");
-  const people = await trackedPeople(ctx.db);
+  const days = monthDays(monthValue);
+  const people = await peopleBetween(ctx.db, days[0]!, days.at(-1)!);
   if (!people.length) return { month: monthValue, rows: [] };
   const data = await monthData(ctx, monthValue, people.map((p) => p.id));
   return {
@@ -303,8 +336,8 @@ export async function teamRecap(ctx: Ctx, monthValue: string): Promise<TeamRecap
 
 export function csvCell(value: string | number): string {
   let text = String(value);
-  // Nama yang diawali = + - @ bisa dibaca Excel sebagai rumus.
-  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  // Yang diawali = + - @ bisa dibaca Excel sebagai rumus, juga setelah koma (pemisah Excel berbahasa Inggris) dan baris baru.
+  if (typeof value === "string") text = text.replace(/(^|[,\r\n])([\s"]*)(?=[=+\-@])/g, "$1$2'");
   return /[";\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
@@ -331,6 +364,8 @@ export async function recapCsv(ctx: Ctx, monthValue: string): Promise<string> {
 export async function correct(ctx: Ctx, input: unknown): Promise<Attendance> {
   requirePermission(ctx, "attendance.edit");
   const data = parse(correctionInput, input);
+  // Pemilik tidak punya atasan yang bisa memperbaikinya.
+  if (data.userId === ctx.user.id && ctx.user.role !== OWNER) throw forbidden("Absensimu sendiri harus diperbaiki orang lain");
   const user = await loadUser(ctx.db, data.userId);
   if (!user || !isStaff(user)) throw notFound("Anggota");
   const settings = await getSettings(ctx.db);
@@ -345,12 +380,18 @@ export async function correct(ctx: Ctx, input: unknown): Promise<Attendance> {
   }
   if (checkInAt > ctx.now || (checkOutAt && checkOutAt > ctx.now)) throw new AppError(400, "Jamnya belum terjadi");
 
-  const countLate = await canBeLate(ctx.db, settings, data.userId, data.date);
+  const [before] = await ctx.db
+    .select()
+    .from(attendance)
+    .where(and(eq(attendance.userId, data.userId), eq(attendance.date, data.date)));
+  // Jam masuknya tidak diubah: keterlambatannya tetap memakai aturan yang berlaku hari itu.
+  const sameStart = before && localTime(before.checkInAt, settings.timezone) === data.checkIn;
+  const late = async () => ((await canBeLate(ctx.db, settings, data.userId, data.date)) ? lateMinutes(checkInAt, settings) : 0);
   const values = {
     mode: data.mode,
-    checkInAt,
+    checkInAt: sameStart ? before.checkInAt : checkInAt,
     checkOutAt,
-    lateMin: countLate ? lateMinutes(checkInAt, settings) : 0,
+    lateMin: sameStart ? before.lateMin : await late(),
     note: data.note,
     correctedBy: ctx.user.id,
   };

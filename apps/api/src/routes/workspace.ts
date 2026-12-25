@@ -1,18 +1,11 @@
-import { eq } from "drizzle-orm";
-import { sessions } from "../schema.ts";
 import * as accounts from "../services/accounts.ts";
 import * as roles from "../services/roles.ts";
 import { body, OK, type App, type AppOptions, type SignIn } from "./env.ts";
 
-export function workspaceRoutes(app: App, { db, appUrl }: AppOptions, signIn: SignIn): void {
+export function workspaceRoutes(app: App, { appUrl }: AppOptions, signIn: SignIn): void {
   app.patch("/api/me", async (c) => {
-    const input = await body(c);
-    const me = await accounts.updateMe(c.var.ctx, input);
-    if ((input as { newPassword?: string }).newPassword) {
-      // Ganti kata sandi mengeluarkan semua perangkat lain.
-      await db.delete(sessions).where(eq(sessions.userId, me.id));
-      signIn(c, await accounts.createSession(db, me.id, c.var.ctx.now));
-    }
+    const { me, session } = await accounts.updateMe(c.var.ctx, await body(c));
+    if (session) signIn(c, session);
     return c.json(me);
   });
   app.get("/api/people", async (c) => c.json(await accounts.listPeople(c.var.ctx)));

@@ -3,6 +3,7 @@ import {
   decideLeaveInput,
   diffDays,
   holidayInput,
+  isWorkday,
   isDate,
   leaveInput,
   leaveQuotaInput,
@@ -13,7 +14,6 @@ import {
   rangeQuery,
   readableRange,
   updateLeaveTypeInput,
-  weekday,
   type AwayDay,
   type Holiday,
   type Leave,
@@ -27,6 +27,7 @@ import {
   getSettings,
   isStaff,
   loadUser,
+  loadUsers,
   OWNER,
   requirePermission,
   requireStaff,
@@ -40,7 +41,7 @@ import { publish } from "../lib/events.ts";
 import { holidays, leaveQuotas, leaves, leaveTypes, users } from "../schema.ts";
 import { toPerson } from "./accounts.ts";
 import { attachmentsByLeave } from "./attachments.ts";
-import { requireTracked, trackedPeople } from "./attendance.ts";
+import { peopleOnLeave, requireTracked, trackedPeople } from "./attendance.ts";
 import { notify } from "./feed.ts";
 
 type LeaveRow = typeof leaves.$inferSelect;
@@ -62,14 +63,14 @@ const yearOf = (date: string) => Number(date.slice(0, 4));
 
 /** Menghitung hari kerja di sebuah rentang: akhir pekan dan hari libur tidak dihitung. */
 export async function workdayCounter(db: Db, from: string, to: string): Promise<WorkdayCounter> {
-  const [{ workDays }, off] = await Promise.all([
+  const [rules, off] = await Promise.all([
     getSettings(db),
     db.select().from(holidays).where(and(gte(holidays.date, from), lte(holidays.date, to))),
   ]);
   const closed = new Set(off.map((h) => h.date));
   return (start, end) => {
     let n = 0;
-    for (let day = start; day <= end; day = addDays(day, 1)) if (workDays.includes(weekday(day)) && !closed.has(day)) n++;
+    for (let day = start; day <= end; day = addDays(day, 1)) if (isWorkday(day, rules) && !closed.has(day)) n++;
     return n;
   };
 }
@@ -208,8 +209,15 @@ export async function myBalances(ctx: Ctx, year: number): Promise<LeaveBalance[]
 }
 
 export async function teamBalances(ctx: Ctx, year: number): Promise<TeamBalances> {
-  if (!seesTeam(ctx.user)) throw forbidden("Peranmu tidak punya akses untuk ini");
-  const people = await trackedPeople(ctx.db);
+  // Yang mengatur jatah perlu melihat jatah siapa yang diaturnya.
+  if (!seesTeam(ctx.user) && !can(ctx.user, "attendance.settings")) throw forbidden("Peranmu tidak punya akses untuk ini");
+  const [current, away, everyone] = await Promise.all([
+    trackedPeople(ctx.db),
+    peopleOnLeave(ctx.db, yearStart(year), yearEnd(year)),
+    loadUsers(ctx.db),
+  ]);
+  // Yang sudah keluar tetap ada di tahun dia masih mengambil izin.
+  const people = everyone.filter((u) => away.has(u.id) || current.some((c) => c.id === u.id));
   const balances = await balancesOf(ctx.db, year, people.map((p) => p.id));
   return { year, rows: people.map((p) => ({ person: toPerson(p), balances: balances.get(p.id)! })) };
 }
@@ -387,9 +395,11 @@ export async function decideLeave(ctx: Ctx, id: string, input: unknown): Promise
 
 export async function cancelLeave(ctx: Ctx, id: string): Promise<void> {
   requireStaff(ctx);
-  const decider = can(ctx.user, "leaves.decide");
   const found = await findLeave(ctx.db, id);
-  if (!found || (found.leave.userId !== ctx.user.id && !decider)) throw notFound("Pengajuan");
+  const own = found?.leave.userId === ctx.user.id;
+  // Untuk izinnya sendiri, yang berhak memutuskan pun mengikuti aturan pengaju. Hanya pemilik yang tidak punya atasan.
+  const decider = can(ctx.user, "leaves.decide") && (!own || ctx.user.role === OWNER);
+  if (!found || (!own && !decider)) throw notFound("Pengajuan");
   const { leave, type } = found;
   if (!decider && leave.status !== "pending") {
     if (leave.status === "rejected") throw new AppError(409, "Pengajuan ini sudah ditolak");

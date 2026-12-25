@@ -16,6 +16,17 @@ export type DayStatus =
   | "mendatang"
   | "kosong";
 
+/** Hari kerja yang pernah berlaku, sampai dengan tanggal `until`. */
+export interface PastWorkDays {
+  until: string;
+  days: number[];
+}
+/** Masa tidak ikut absensi. `to` null = sampai sekarang. */
+export interface AbsenceGap {
+  from: string;
+  to: string | null;
+}
+
 export interface WorkRules {
   timezone: string;
   workStart: string;
@@ -23,6 +34,13 @@ export interface WorkRules {
   lateToleranceMin: number;
   /** 0 = Minggu … 6 = Sabtu */
   workDays: number[];
+  /** Diurutkan dari yang terlama, supaya mengganti hari kerja tidak mengubah hitungan bulan-bulan lalu. */
+  pastWorkDays?: PastWorkDays[];
+}
+
+export function isWorkday(date: string, rules: Pick<WorkRules, "workDays" | "pastWorkDays">): boolean {
+  const days = rules.pastWorkDays?.find((past) => date <= past.until)?.days ?? rules.workDays;
+  return days.includes(weekday(date));
 }
 
 export interface DayRecord {
@@ -53,6 +71,7 @@ export interface DayInput {
   today: string;
   /** Tanggal bergabung; hari sebelum itu tidak dihitung. */
   since: string;
+  gaps?: AbsenceGap[];
   rules: WorkRules;
   record?: DayRecord | null;
   leave?: LeaveType | null;
@@ -60,13 +79,13 @@ export interface DayInput {
 }
 
 export function dayStatus(input: DayInput): DayStatus {
-  const { date, today, since, rules, record, leave, holiday } = input;
-  const isWorkday = !holiday && rules.workDays.includes(weekday(date));
-  // Masuk di hari libur tetap tercatat hadir, tapi tidak bisa terlambat.
-  if (record) return isWorkday && lateOf(record, rules) > 0 ? "terlambat" : "hadir";
-  if (!isWorkday) return "libur";
+  const { date, today, since, gaps = [], rules, record, leave, holiday } = input;
+  const open = !holiday && isWorkday(date, rules);
+  // Masuk di hari libur atau saat izinnya disetujui tetap tercatat hadir, tapi tidak bisa terlambat.
+  if (record) return open && !leave && lateOf(record, rules) > 0 ? "terlambat" : "hadir";
+  if (!open) return "libur";
   if (leave) return leave;
-  if (date < since) return "kosong";
+  if (date < since || gaps.some((gap) => date >= gap.from && (gap.to === null || date <= gap.to))) return "kosong";
   if (date > today) return "mendatang";
   if (date === today) return "belum";
   return "alpa";
@@ -89,6 +108,7 @@ export interface RecapInput {
   month: string;
   today: string;
   since: string;
+  gaps?: AbsenceGap[];
   rules: WorkRules;
   records: Map<string, DayRecord>;
   leaves: Map<string, LeaveType>;
@@ -102,6 +122,7 @@ export function monthStatuses(input: RecapInput): { date: string; status: DaySta
       date,
       today: input.today,
       since: input.since,
+      gaps: input.gaps ?? [],
       rules: input.rules,
       record: input.records.get(date) ?? null,
       leave: input.leaves.get(date) ?? null,

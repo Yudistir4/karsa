@@ -1,4 +1,4 @@
-import type { DayStatus, LeaveType, Recap, WorkMode } from "./attendance.ts";
+import type { DayStatus, LeaveType, PastWorkDays, Recap, WorkMode } from "./attendance.ts";
 import type { ColumnIcon, LabelColor, Permission, Priority, TaskLinkType } from "./options.ts";
 import type { RepeatRule } from "./repeat.ts";
 
@@ -50,10 +50,13 @@ export interface Role {
 }
 
 export interface Member extends Person {
+  /** Kosong kalau yang meminta tidak perlu tahu. */
   email: string;
   /** Ikut dihitung di absensi. */
   tracked: boolean;
   allProjects: boolean;
+  /** Semua proyek karena perannya, jadi bukan pilihan untuk orang ini. */
+  allProjectsByRole: boolean;
   projectIds: string[];
   createdAt: string;
   /** Boleh diatur oleh yang meminta. */
@@ -75,6 +78,8 @@ export interface Settings {
   workEnd: string;
   lateToleranceMin: number;
   workDays: number[];
+  /** Hari kerja yang dulu berlaku, untuk menghitung tanggal yang sudah lewat. */
+  pastWorkDays: PastWorkDays[];
   officeLat: number | null;
   officeLng: number | null;
   officeRadiusM: number;
@@ -155,6 +160,8 @@ export interface Board {
   tasks: TaskCard[];
   /** Pasangan "from menghalangi to" yang keduanya ada di proyek ini, untuk garis di Gantt. */
   links: { from: string; to: string }[];
+  /** Yang bisa ditugaskan di proyek ini. Kosong untuk klien. */
+  assignableIds: string[];
 }
 
 export interface TaskLink {
