@@ -46,7 +46,7 @@ export const env = {
 
   /** Berkas lampiran disimpan di sini selama R2 belum diisi. */
   filesDir: process.env.FILES_DIR ?? resolve(root, ".data/berkas"),
-  /** `endpoint` hanya diisi untuk mencoba dengan R2 tiruan di komputer sendiri. */
+  /** `endpoint` hanya diisi untuk bucket di wilayah khusus, atau R2 tiruan di komputer sendiri. */
   r2: r2 && { ...r2, endpoint: process.env.R2_ENDPOINT || null },
   maxFileBytes: positive("MAX_FILE_MB", 100) * 1024 ** 2,
   storageLimitBytes: positive("STORAGE_LIMIT_GB", 5) * 1024 ** 3,

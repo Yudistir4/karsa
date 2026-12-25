@@ -1,12 +1,14 @@
 /** Mengisi data contoh untuk mencoba aplikasi. Hanya mau jalan di database yang masih kosong. */
-import { addDays, lateMinutes, localDate, weekday, zonedToDate, type Priority, type TaskInput, type WorkMode } from "@karsa/shared";
+import { addDays, lateMinutes, localDate, weekday, zonedToDate, type Priority, type RepeatInput, type TaskInput, type WorkMode } from "@karsa/shared";
 import { asc, eq } from "drizzle-orm";
 import { getSettings, loadUsers, type Ctx, type User } from "./context.ts";
 import { openDb } from "./db.ts";
 import { env } from "./env.ts";
-import { attendance, columns, holidays, leaves, users } from "./schema.ts";
+import { attendance, columns, holidays, leaves, timeEntries, users } from "./schema.ts";
 import * as accounts from "./services/accounts.ts";
 import * as projects from "./services/projects.ts";
+import * as relations from "./services/relations.ts";
+import * as roles from "./services/roles.ts";
 import * as tasks from "./services/tasks.ts";
 
 const PASSWORD = "karsa-demo-123";
@@ -57,6 +59,8 @@ interface Sample {
   labels?: string[];
   description?: string;
   sub?: Omit<Sample, "sub">[];
+  estimate?: number;
+  repeat?: RepeatInput;
 }
 
 async function addProject(input: object, samples: Sample[]) {
@@ -77,6 +81,8 @@ async function addProject(input: object, samples: Sample[]) {
       dueDate: s.to === undefined ? null : addDays(today, s.to),
       assigneeIds: (s.who ?? []).map((u) => u.id),
       labelIds: s.labels ?? [],
+      estimateMin: s.estimate ?? null,
+      repeat: s.repeat ?? null,
       ...(parentId ? { parentId } : {}),
     };
     return (await tasks.createTask(as(sari, madeAt(s, order++)), id, body)).id;
@@ -109,8 +115,8 @@ const web = await addProject(
         { title: "Pilih foto utama", col: 0, who: [maya], to: 2 },
       ],
     },
-    { title: "Bangun halaman menu", col: 1, who: [budi], from: -5, to: 4, priority: "medium" },
-    { title: "Formulir pemesanan lewat WhatsApp", col: 1, who: [budi, rizky], from: -2, to: 8, priority: "high", labels: [klien] },
+    { title: "Bangun halaman menu", col: 1, who: [budi], from: -5, to: 4, priority: "medium", estimate: 960 },
+    { title: "Formulir pemesanan lewat WhatsApp", col: 1, who: [budi, rizky], from: -2, to: 8, priority: "high", labels: [klien], estimate: 600 },
     { title: "Peta lokasi tidak muncul di iPhone", col: 1, who: [rizky], from: -4, to: -1, priority: "urgent", labels: [bug] },
     { title: "Tulis cerita kedai", col: 0, who: [maya], from: 2, to: 9, labels: [konten] },
     { title: "Uji coba di beberapa HP", col: 0, who: [rizky], from: 9, to: 13 },
@@ -128,6 +134,7 @@ await addProject({ name: "Aplikasi Gudang", key: "GDG", color: "blue", descripti
 ]);
 await addProject({ name: "Konten Januari", key: "KJAN", color: "teal" }, [
   { title: "Rencana 12 posting", col: 1, who: [maya], from: -1, to: 3, labels: [konten] },
+  { title: "Laporan mingguan ke klien", col: 0, who: [sari], to: 5, repeat: { every: 1, unit: "week" }, estimate: 60 },
   { title: "Rekam video proses kerja", col: 0, who: [maya, dewi], from: 5, to: 7 },
   { title: "Jadwalkan posting minggu pertama", col: 0, who: [maya], from: 8, to: 8 },
 ]);
@@ -140,6 +147,39 @@ await tasks.addComment(as(sari, hoursAgo(6)), design, { body: "Tiga pilihan desa
 await tasks.addComment(as(hendra, hoursAgo(3)), design, { body: "Saya suka yang kedua. Warnanya bisa lebih hangat?" });
 await tasks.addComment(as(budi, hoursAgo(1)), order, { body: "Pesan WhatsApp-nya sudah terkirim di Android, iPhone dicek besok." });
 await projects.updateProject(as(owner), web.id, { isPublic: true });
+await roles.createRole(as(owner), {
+  name: "Koordinator",
+  permissions: ["projects.create", "projects.manage", "tasks.edit", "comments.write", "time.team", "attendance.view", "leaves.decide"],
+});
+
+// Uji coba menunggu halaman menu dan formulir pemesanan; serah terima menunggu uji coba.
+const [menu, trial, handover] = [web.ids[3]!, web.ids[7]!, web.ids[8]!];
+for (const [taskId, waitsFor] of [
+  [trial, menu],
+  [trial, order],
+  [handover, trial],
+] as const)
+  await relations.addLink(as(sari), taskId, { type: "blocked_by", taskId: waitsFor });
+
+const worked: [User, string, number, number, string][] = [
+  [budi, menu, 1, 150, "Daftar menu dan foto"],
+  [budi, menu, 2, 210, "Kerangka halaman"],
+  [budi, order, 1, 95, ""],
+  [rizky, order, 2, 120, "Format pesan WhatsApp"],
+  [dewi, design, 1, 180, "Arah kedua"],
+  [dewi, design, 3, 240, ""],
+  [maya, design, 2, 75, "Pilih foto"],
+];
+await db.insert(timeEntries).values(
+  worked.map(([user, taskId, back, minutes, note]) => ({
+    userId: user.id,
+    taskId,
+    date: addDays(today, -back),
+    minutes,
+    note,
+    createdAt: now,
+  })),
+);
 
 const settings = await getSettings(db);
 const staff = [owner, sari, budi, dewi, rizky, maya];

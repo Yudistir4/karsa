@@ -1,20 +1,23 @@
-import { PRIORITIES, localDate } from "@karsa/shared";
+import { PRIORITIES, REPEAT_UNITS, TASK_LINKS, localDate, timeReportQuery, yearQuery } from "@karsa/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { can, getSettings, type Ctx } from "./context.ts";
-import { AppError } from "./lib/errors.ts";
+import { can, getSettings, isStaff, type Ctx } from "./context.ts";
+import { AppError, parse } from "./lib/errors.ts";
 import * as accounts from "./services/accounts.ts";
 import * as attendance from "./services/attendance.ts";
+import * as leaves from "./services/leaves.ts";
 import * as projects from "./services/projects.ts";
+import * as relations from "./services/relations.ts";
 import * as tasks from "./services/tasks.ts";
+import * as time from "./services/time.ts";
 
 /**
  * Pintu untuk asisten AI. Semua lewat layanan yang sama dengan halaman web, jadi batas aksesnya sama persis
  * dengan pemilik kunci. Absen masuk/pulang sengaja tidak disediakan: absen harus dilakukan orangnya sendiri.
  */
 function buildServer(ctx: Ctx): McpServer {
-  const server = new McpServer({ name: "karsa", version: "0.1.0" });
+  const server = new McpServer({ name: "karsa", version: "0.2.0" });
 
   const run = async (work: () => Promise<unknown>) => {
     try {
@@ -34,6 +37,17 @@ function buildServer(ctx: Ctx): McpServer {
     startDate: day.nullable().optional(),
     dueDate: day.nullable().optional(),
     assigneeIds: z.array(z.string()).optional().describe("id dari list_people; menggantikan daftar yang lama"),
+    estimateMin: z.number().int().nullable().optional().describe("perkiraan lama pengerjaan, dalam menit"),
+    repeat: z
+      .object({
+        every: z.number().int(),
+        unit: z.enum(REPEAT_UNITS),
+        weekdays: z.array(z.number().int()).optional().describe("hanya untuk week; 0 = Minggu … 6 = Sabtu"),
+        until: day.optional(),
+      })
+      .nullable()
+      .optional()
+      .describe("tugas berulang, butuh dueDate; tugas berikutnya dibuat saat yang ini selesai"),
   };
 
   server.registerTool("whoami", { description: "Akun pemilik kunci ini dan tanggal hari ini", ...readOnly }, () =>
@@ -61,7 +75,7 @@ function buildServer(ctx: Ctx): McpServer {
   );
   server.registerTool(
     "get_task",
-    { description: "Isi lengkap satu tugas: deskripsi, subtugas, komentar, riwayat", inputSchema: { taskId: id }, ...readOnly },
+    { description: "Isi lengkap satu tugas: deskripsi, subtugas, komentar, lampiran, tugas terkait, riwayat", inputSchema: { taskId: id }, ...readOnly },
     ({ taskId }) => run(() => tasks.getTask(ctx, taskId)),
   );
   server.registerTool("my_tasks", { description: "Tugas yang ditugaskan ke pemilik kunci", ...readOnly }, () =>
@@ -102,6 +116,63 @@ function buildServer(ctx: Ctx): McpServer {
     },
     ({ taskId, ...input }) => run(() => tasks.addComment(ctx, taskId, input)),
   );
+  // Klien hanya memantau proyeknya, jadi alat di bawah ini tidak ditawarkan ke mereka.
+  if (!isStaff(ctx.user)) return server;
+
+  server.registerTool(
+    "link_tasks",
+    {
+      description:
+        "Kaitkan dua tugas, dibaca dari taskId. blocked_by: taskId menunggu otherTaskId selesai. blocks: sebaliknya. Hapus dengan unlink_tasks.",
+      inputSchema: { taskId: id, type: z.enum(TASK_LINKS), otherTaskId: id },
+    },
+    ({ taskId, type, otherTaskId }) => run(() => relations.addLink(ctx, taskId, { type, taskId: otherTaskId })),
+  );
+  server.registerTool(
+    "unlink_tasks",
+    { description: "Lepas kaitan dua tugas", inputSchema: { linkId: z.string().describe("id dari links di get_task") } },
+    ({ linkId }) => run(() => relations.removeLink(ctx, linkId)),
+  );
+  server.registerTool(
+    "log_time",
+    {
+      description: "Catat waktu kerja pemilik kunci di sebuah tugas",
+      inputSchema: { taskId: id, date: day, minutes: z.number().int(), note: z.string().optional() },
+    },
+    (input) => run(() => time.logTime(ctx, input)),
+  );
+  server.registerTool(
+    "time_report",
+    {
+      description: "Waktu tercatat di sebuah rentang, per orang dan per proyek. Tanpa akses tim hanya milik pemilik kunci.",
+      inputSchema: { from: day, to: day, userId: z.string().optional(), projectId: z.string().optional() },
+      ...readOnly,
+    },
+    (query) => run(() => time.report(ctx, parse(timeReportQuery, query))),
+  );
+  server.registerTool(
+    "who_is_away",
+    { description: "Siapa yang izin, sakit, atau cuti di sebuah rentang", inputSchema: { from: day, to: day }, ...readOnly },
+    (range) => run(() => leaves.listAway(ctx, range)),
+  );
+  server.registerTool("list_holidays", { description: "Hari libur yang tercatat", ...readOnly }, () =>
+    run(() => leaves.listHolidays(ctx)),
+  );
+  if (ctx.user.tracked) {
+    server.registerTool(
+      "leave_balance",
+      { description: "Sisa jatah cuti dan izin pemilik kunci", inputSchema: { year: z.number().int() }, ...readOnly },
+      ({ year }) => run(() => leaves.myBalances(ctx, parse(yearQuery, { year }).year)),
+    );
+    server.registerTool(
+      "request_leave",
+      {
+        description: "Ajukan izin, sakit, atau cuti atas nama pemilik kunci. Tetap harus disetujui seperti biasa.",
+        inputSchema: { leaveTypeId: z.string().describe("id dari leave_balance"), startDate: day, endDate: day, reason: z.string() },
+      },
+      (input) => run(() => leaves.requestLeave(ctx, input)),
+    );
+  }
   server.registerTool(
     "attendance_month",
     {
