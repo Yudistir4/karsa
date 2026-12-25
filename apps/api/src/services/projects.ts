@@ -1,0 +1,259 @@
+import {
+  columnInput,
+  labelInput,
+  localDate,
+  projectInput,
+  updateColumnInput,
+  updateProjectInput,
+  type Board,
+  type Column,
+  type Label,
+  type Project,
+  type PublicTimeline,
+} from "@karsa/shared";
+import { and, asc, count, eq, isNotNull, isNull, max } from "drizzle-orm";
+import {
+  getSettings,
+  isAdmin,
+  projectScope,
+  requireAdmin,
+  requireEditableProject,
+  requireProject,
+  requireStaff,
+  type Ctx,
+  type ProjectRow,
+} from "../context.ts";
+import type { Db } from "../db.ts";
+import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
+import { publish } from "../lib/events.ts";
+import { newSecret } from "../lib/ids.ts";
+import { columns, labels, projectMembers, projects, tasks } from "../schema.ts";
+import { logActivity } from "./feed.ts";
+import { loadCards } from "./tasks.ts";
+
+type ColumnRow = typeof columns.$inferSelect;
+
+const DEFAULT_COLUMNS = [
+  { name: "Belum mulai", icon: "todo", isDone: false },
+  { name: "Dikerjakan", icon: "progress", isDone: false },
+  { name: "Diperiksa", icon: "review", isDone: false },
+  { name: "Selesai", icon: "done", isDone: true },
+] as const;
+
+const toColumn = (c: ColumnRow): Column => ({
+  id: c.id,
+  name: c.name,
+  icon: c.icon,
+  isDone: c.isDone,
+  position: c.position,
+});
+
+function toProject(p: ProjectRow, totals: { total: number; done: number } | undefined, showToken: boolean): Project {
+  return {
+    id: p.id,
+    name: p.name,
+    key: p.key,
+    description: p.description,
+    color: p.color,
+    archived: p.archived,
+    isPublic: p.publicToken !== null,
+    publicToken: showToken ? p.publicToken : null,
+    total: totals?.total ?? 0,
+    done: totals?.done ?? 0,
+  };
+}
+
+/** Kemajuan dihitung dari tugas utama di papan; backlog dan subtugas tidak ikut. */
+async function progress(db: Db, projectId?: string) {
+  const rows = await db
+    .select({ projectId: tasks.projectId, isDone: columns.isDone, n: count() })
+    .from(tasks)
+    .innerJoin(columns, eq(columns.id, tasks.columnId))
+    .where(and(isNull(tasks.parentId), projectId ? eq(tasks.projectId, projectId) : undefined))
+    .groupBy(tasks.projectId, columns.isDone);
+  const out = new Map<string, { total: number; done: number }>();
+  for (const row of rows) {
+    const entry = out.get(row.projectId) ?? { total: 0, done: 0 };
+    entry.total += row.n;
+    if (row.isDone) entry.done += row.n;
+    out.set(row.projectId, entry);
+  }
+  return out;
+}
+
+export async function listProjects(ctx: Ctx): Promise<Project[]> {
+  const [rows, scope, totals] = await Promise.all([
+    ctx.db.select().from(projects).orderBy(asc(projects.createdAt)),
+    projectScope(ctx.db, ctx.user),
+    progress(ctx.db),
+  ]);
+  return rows.filter((p) => !scope || scope.has(p.id)).map((p) => toProject(p, totals.get(p.id), isAdmin(ctx.user)));
+}
+
+export async function listColumns(db: Db, projectId: string): Promise<ColumnRow[]> {
+  return db.select().from(columns).where(eq(columns.projectId, projectId)).orderBy(asc(columns.position));
+}
+
+export async function getBoard(ctx: Ctx, projectId: string): Promise<Board> {
+  const project = await requireProject(ctx, projectId);
+  const [cols, cards, totals] = await Promise.all([
+    listColumns(ctx.db, projectId),
+    loadCards(ctx, eq(tasks.projectId, projectId)),
+    progress(ctx.db, projectId),
+  ]);
+  return {
+    project: toProject(project, totals.get(projectId), isAdmin(ctx.user)),
+    columns: cols.map(toColumn),
+    tasks: cards,
+  };
+}
+
+/** "Website Klien" jadi WK, "Gudang" jadi GUD. Kalau sudah dipakai, ditambah angka. */
+function suggestKey(name: string, taken: Set<string>): string {
+  const words = name.toUpperCase().replace(/[^A-Z0-9 ]/g, "").split(/\s+/).filter(Boolean);
+  let base = words.length > 1 ? words.map((w) => w[0]).join("").slice(0, 4) : (words[0] ?? "").slice(0, 3);
+  if (!/^[A-Z]/.test(base)) base = `P${base}`;
+  if (base.length < 2) base = `${base}R`;
+  if (!taken.has(base)) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base}${i}`)) return `${base}${i}`;
+}
+
+export async function createProject(ctx: Ctx, input: unknown): Promise<{ id: string }> {
+  requireStaff(ctx);
+  const data = parse(projectInput, input);
+  const taken = new Set((await ctx.db.select({ key: projects.key }).from(projects)).map((p) => p.key));
+  if (data.key && taken.has(data.key)) throw new AppError(409, `Kode ${data.key} sudah dipakai proyek lain`);
+  const id = await ctx.db.transaction(async (tx) => {
+    const [project] = await tx
+      .insert(projects)
+      .values({ ...data, key: data.key ?? suggestKey(data.name, taken), createdBy: ctx.user.id })
+      .returning({ id: projects.id });
+    const projectId = project!.id;
+    await tx.insert(columns).values(DEFAULT_COLUMNS.map((c, position) => ({ ...c, projectId, position })));
+    // Anggota yang aksesnya terbatas tetap bisa membuka proyek buatannya sendiri.
+    if ((await projectScope(tx, ctx.user)) !== null)
+      await tx.insert(projectMembers).values({ projectId, userId: ctx.user.id });
+    await logActivity(tx, ctx, { projectId, text: "membuat proyek ini" });
+    return projectId;
+  });
+  publish({ type: "projects" });
+  return { id };
+}
+
+export async function updateProject(ctx: Ctx, projectId: string, input: unknown): Promise<void> {
+  const project = await requireProject(ctx, projectId);
+  requireStaff(ctx);
+  const { isPublic, archived, ...data } = parse(updateProjectInput, input);
+  const patch: Partial<ProjectRow> = { ...data };
+  if (isPublic !== undefined) {
+    if (!isAdmin(ctx.user)) throw forbidden("Hanya admin yang bisa mengatur link klien");
+    // Mematikan link membuang kuncinya, jadi link lama tidak hidup lagi saat dinyalakan ulang.
+    patch.publicToken = isPublic ? (project.publicToken ?? newSecret()) : null;
+  }
+  if (archived !== undefined) {
+    if (!isAdmin(ctx.user) && project.createdBy !== ctx.user.id)
+      throw forbidden("Hanya admin atau pembuat proyek yang bisa mengarsipkan");
+    patch.archived = archived;
+  }
+  if (Object.keys(patch).length) await ctx.db.update(projects).set(patch).where(eq(projects.id, projectId));
+  publish({ type: "projects" });
+  publish({ type: "project", projectId });
+}
+
+export async function createColumn(ctx: Ctx, projectId: string, input: unknown): Promise<Column> {
+  await requireEditableProject(ctx, projectId);
+  const data = parse(columnInput, input);
+  const [last] = await ctx.db.select({ at: max(columns.position) }).from(columns).where(eq(columns.projectId, projectId));
+  const [row] = await ctx.db
+    .insert(columns)
+    .values({ ...data, projectId, position: (last?.at ?? -1) + 1 })
+    .returning();
+  publish({ type: "project", projectId });
+  return toColumn(row!);
+}
+
+async function requireColumn(ctx: Ctx, columnId: string): Promise<ColumnRow> {
+  const [column] = await ctx.db.select().from(columns).where(eq(columns.id, columnId));
+  if (!column) throw notFound("Kolom");
+  await requireEditableProject(ctx, column.projectId);
+  return column;
+}
+
+export async function updateColumn(ctx: Ctx, columnId: string, input: unknown): Promise<void> {
+  const column = await requireColumn(ctx, columnId);
+  const { index, ...patch } = parse(updateColumnInput, input);
+  await ctx.db.transaction(async (tx) => {
+    if (Object.keys(patch).length) await tx.update(columns).set(patch).where(eq(columns.id, columnId));
+    if (index === undefined) return;
+    const order = (await listColumns(tx, column.projectId)).filter((c) => c.id !== columnId);
+    order.splice(index, 0, column);
+    for (const [position, c] of order.entries())
+      if (c.position !== position) await tx.update(columns).set({ position }).where(eq(columns.id, c.id));
+  });
+  publish({ type: "project", projectId: column.projectId });
+}
+
+export async function deleteColumn(ctx: Ctx, columnId: string): Promise<void> {
+  const column = await requireColumn(ctx, columnId);
+  const [used] = await ctx.db.select({ n: count() }).from(tasks).where(eq(tasks.columnId, columnId));
+  if (used?.n) throw new AppError(409, `Pindahkan dulu ${used.n} tugas di kolom ini`);
+  if ((await listColumns(ctx.db, column.projectId)).length <= 1) throw new AppError(409, "Proyek butuh minimal satu kolom");
+  await ctx.db.delete(columns).where(eq(columns.id, columnId));
+  publish({ type: "project", projectId: column.projectId });
+}
+
+export async function listLabels(ctx: Ctx): Promise<Label[]> {
+  return ctx.db.select().from(labels).orderBy(asc(labels.name));
+}
+
+export async function createLabel(ctx: Ctx, input: unknown): Promise<Label> {
+  requireStaff(ctx);
+  const [row] = await ctx.db.insert(labels).values(parse(labelInput, input)).onConflictDoNothing().returning();
+  if (!row) throw new AppError(409, "Label dengan nama itu sudah ada");
+  publish({ type: "workspace" });
+  return row;
+}
+
+export async function deleteLabel(ctx: Ctx, id: string): Promise<void> {
+  requireAdmin(ctx);
+  await ctx.db.delete(labels).where(eq(labels.id, id));
+  publish({ type: "workspace" });
+}
+
+/** Isi halaman link klien. Sengaja tidak memuat nama anggota, komentar, deskripsi tugas, dan backlog. */
+export async function publicTimeline(db: Db, token: string, now: Date): Promise<PublicTimeline> {
+  const [project] = await db
+    .select()
+    .from(projects)
+    .where(and(eq(projects.publicToken, token), eq(projects.archived, false)));
+  if (!project) throw new AppError(404, "Link ini sudah tidak aktif");
+  const [settings, cols, rows] = await Promise.all([
+    getSettings(db),
+    listColumns(db, project.id),
+    db
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.projectId, project.id), isNull(tasks.parentId), isNotNull(tasks.columnId)))
+      .orderBy(asc(tasks.position)),
+  ]);
+  const doneColumns = new Set(cols.filter((c) => c.isDone).map((c) => c.id));
+  const items = rows.map((t) => ({
+    id: t.id,
+    title: t.title,
+    columnId: t.columnId!,
+    startDate: t.startDate,
+    dueDate: t.dueDate,
+    done: doneColumns.has(t.columnId!),
+  }));
+  return {
+    workspaceName: settings.workspaceName,
+    projectName: project.name,
+    description: project.description,
+    color: project.color,
+    today: localDate(now, settings.timezone),
+    total: items.length,
+    done: items.filter((t) => t.done).length,
+    columns: cols.map(toColumn),
+    tasks: items,
+  };
+}

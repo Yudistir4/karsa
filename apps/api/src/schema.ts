@@ -1,0 +1,245 @@
+import type { ColumnIcon, LabelColor, LeaveType, Priority, Role, WorkMode } from "@karsa/shared";
+import {
+  boolean,
+  date,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  type AnyPgColumn,
+} from "drizzle-orm/pg-core";
+import { newId } from "./lib/ids.ts";
+
+const id = () => text("id").primaryKey().$defaultFn(newId);
+const at = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const createdAt = () => at("created_at").notNull().defaultNow();
+
+export const settings = pgTable("settings", {
+  id: integer("id").primaryKey().default(1),
+  workspaceName: text("workspace_name").notNull(),
+  timezone: text("timezone").notNull().default("Asia/Jakarta"),
+  workStart: text("work_start").notNull().default("09:00"),
+  workEnd: text("work_end").notNull().default("17:00"),
+  lateToleranceMin: integer("late_tolerance_min").notNull().default(10),
+  workDays: jsonb("work_days").$type<number[]>().notNull().default([1, 2, 3, 4, 5]),
+  officeLat: doublePrecision("office_lat"),
+  officeLng: doublePrecision("office_lng"),
+  officeRadiusM: integer("office_radius_m").notNull().default(150),
+});
+
+export const users = pgTable("users", {
+  id: id(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  role: text("role").$type<Role>().notNull(),
+  active: boolean("active").notNull().default(true),
+  allProjects: boolean("all_projects").notNull().default(true),
+  tracked: boolean("tracked").notNull().default(true),
+  createdAt: createdAt(),
+});
+const userId = (name = "user_id") =>
+  text(name)
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" });
+
+export const sessions = pgTable("sessions", {
+  tokenHash: text("token_hash").primaryKey(),
+  userId: userId(),
+  expiresAt: at("expires_at").notNull(),
+});
+
+export const apiTokens = pgTable("api_tokens", {
+  id: id(),
+  userId: userId(),
+  name: text("name").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  createdAt: createdAt(),
+  lastUsedAt: at("last_used_at"),
+});
+
+export const invites = pgTable("invites", {
+  id: id(),
+  tokenHash: text("token_hash").notNull().unique(),
+  email: text("email"),
+  role: text("role").$type<Role>().notNull(),
+  allProjects: boolean("all_projects").notNull(),
+  projectIds: jsonb("project_ids").$type<string[]>().notNull().default([]),
+  createdBy: userId("created_by"),
+  expiresAt: at("expires_at").notNull(),
+  createdAt: createdAt(),
+});
+
+export const projects = pgTable("projects", {
+  id: id(),
+  name: text("name").notNull(),
+  key: text("key").notNull().unique(),
+  description: text("description").notNull().default(""),
+  color: text("color").$type<LabelColor>().notNull().default("blue"),
+  nextNumber: integer("next_number").notNull().default(1),
+  archived: boolean("archived").notNull().default(false),
+  publicToken: text("public_token").unique(),
+  createdBy: userId("created_by"),
+  createdAt: createdAt(),
+});
+const projectId = () =>
+  text("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" });
+
+export const projectMembers = pgTable(
+  "project_members",
+  { projectId: projectId(), userId: userId() },
+  (t) => [primaryKey({ columns: [t.projectId, t.userId] })],
+);
+
+export const columns = pgTable(
+  "columns",
+  {
+    id: id(),
+    projectId: projectId(),
+    name: text("name").notNull(),
+    icon: text("icon").$type<ColumnIcon>().notNull().default("todo"),
+    isDone: boolean("is_done").notNull().default(false),
+    position: integer("position").notNull(),
+  },
+  (t) => [index("columns_project_idx").on(t.projectId)],
+);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: id(),
+    projectId: projectId(),
+    /** null = backlog */
+    columnId: text("column_id").references(() => columns.id, { onDelete: "restrict" }),
+    parentId: text("parent_id").references((): AnyPgColumn => tasks.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    priority: text("priority").$type<Priority>().notNull().default("none"),
+    startDate: date("start_date", { mode: "string" }),
+    dueDate: date("due_date", { mode: "string" }),
+    position: doublePrecision("position").notNull(),
+    createdBy: userId("created_by"),
+    createdAt: createdAt(),
+    updatedAt: at("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("tasks_number_idx").on(t.projectId, t.number), index("tasks_parent_idx").on(t.parentId)],
+);
+const taskId = () =>
+  text("task_id")
+    .notNull()
+    .references(() => tasks.id, { onDelete: "cascade" });
+
+export const taskAssignees = pgTable(
+  "task_assignees",
+  { taskId: taskId(), userId: userId() },
+  (t) => [primaryKey({ columns: [t.taskId, t.userId] }), index("task_assignees_user_idx").on(t.userId)],
+);
+
+export const labels = pgTable("labels", {
+  id: id(),
+  name: text("name").notNull().unique(),
+  color: text("color").$type<LabelColor>().notNull(),
+});
+
+export const taskLabels = pgTable(
+  "task_labels",
+  {
+    taskId: taskId(),
+    labelId: text("label_id")
+      .notNull()
+      .references(() => labels.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.labelId] })],
+);
+
+export const comments = pgTable(
+  "comments",
+  {
+    id: id(),
+    taskId: taskId(),
+    userId: userId(),
+    body: text("body").notNull(),
+    visibleToClient: boolean("visible_to_client").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index("comments_task_idx").on(t.taskId)],
+);
+
+export const activities = pgTable(
+  "activities",
+  {
+    id: id(),
+    projectId: projectId(),
+    taskId: text("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+    userId: userId(),
+    text: text("text").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("activities_project_idx").on(t.projectId, t.createdAt), index("activities_task_idx").on(t.taskId)],
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: id(),
+    userId: userId(),
+    actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+    taskId: text("task_id").references(() => tasks.id, { onDelete: "cascade" }),
+    projectId: text("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    link: text("link"),
+    text: text("text").notNull(),
+    readAt: at("read_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const attendance = pgTable(
+  "attendance",
+  {
+    id: id(),
+    userId: userId(),
+    date: date("date", { mode: "string" }).notNull(),
+    mode: text("mode").$type<WorkMode>().notNull(),
+    checkInAt: at("check_in_at").notNull(),
+    checkOutAt: at("check_out_at"),
+    lateMin: integer("late_min").notNull().default(0),
+    inLat: doublePrecision("in_lat"),
+    inLng: doublePrecision("in_lng"),
+    outLat: doublePrecision("out_lat"),
+    outLng: doublePrecision("out_lng"),
+    distanceM: integer("distance_m"),
+    note: text("note").notNull().default(""),
+    correctedBy: text("corrected_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("attendance_user_date_idx").on(t.userId, t.date), index("attendance_date_idx").on(t.date)],
+);
+
+export const leaves = pgTable(
+  "leaves",
+  {
+    id: id(),
+    userId: userId(),
+    type: text("type").$type<LeaveType>().notNull(),
+    startDate: date("start_date", { mode: "string" }).notNull(),
+    endDate: date("end_date", { mode: "string" }).notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").$type<"pending" | "approved" | "rejected">().notNull().default("pending"),
+    decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("leaves_user_idx").on(t.userId)],
+);
+
+export const holidays = pgTable("holidays", {
+  date: date("date", { mode: "string" }).primaryKey(),
+  name: text("name").notNull(),
+});

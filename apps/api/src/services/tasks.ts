@@ -1,0 +1,444 @@
+import {
+  commentInput,
+  moveTaskInput,
+  taskInput,
+  updateTaskInput,
+  type Comment,
+  type MyTask,
+  type SearchResult,
+  type TaskCard,
+  type TaskDetail,
+} from "@karsa/shared";
+import { and, asc, eq, ilike, inArray, isNull, max, ne, or, sql, type SQL } from "drizzle-orm";
+import {
+  isAdmin,
+  isStaff,
+  projectScope,
+  requireEditableProject,
+  requireProject,
+  requireStaff,
+  type Ctx,
+  type ProjectRow,
+  type User,
+} from "../context.ts";
+import type { Db } from "../db.ts";
+import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
+import { publish } from "../lib/events.ts";
+import { activities, columns, comments, labels, projects, taskAssignees, taskLabels, tasks, users } from "../schema.ts";
+import { loadActivities, logActivity, notify } from "./feed.ts";
+
+type TaskRow = typeof tasks.$inferSelect;
+
+const PRIORITY_NAMES = { none: "tanpa prioritas", low: "rendah", medium: "sedang", high: "tinggi", urgent: "mendesak" };
+
+function group<T, K, V>(rows: T[], key: (row: T) => K, value: (row: T) => V): Map<K, V[]> {
+  const out = new Map<K, V[]>();
+  for (const row of rows) {
+    const list = out.get(key(row));
+    if (list) list.push(value(row));
+    else out.set(key(row), [value(row)]);
+  }
+  return out;
+}
+
+export async function loadCards(ctx: Ctx, where: SQL | undefined): Promise<TaskCard[]> {
+  const { db } = ctx;
+  const rows = await db
+    .select({ task: tasks, key: projects.key, done: columns.isDone })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(columns, eq(columns.id, tasks.columnId))
+    .where(where)
+    .orderBy(asc(tasks.position), asc(tasks.number));
+  if (!rows.length) return [];
+
+  const ids = rows.map((r) => r.task.id);
+  const [people, tags, notes, children] = await Promise.all([
+    db.select().from(taskAssignees).where(inArray(taskAssignees.taskId, ids)),
+    db.select().from(taskLabels).where(inArray(taskLabels.taskId, ids)),
+    db
+      .select({ taskId: comments.taskId, n: sql<number>`count(*)::int` })
+      .from(comments)
+      .where(and(inArray(comments.taskId, ids), isStaff(ctx.user) ? undefined : eq(comments.visibleToClient, true)))
+      .groupBy(comments.taskId),
+    db
+      .select({ parentId: tasks.parentId, done: columns.isDone })
+      .from(tasks)
+      .leftJoin(columns, eq(columns.id, tasks.columnId))
+      .where(inArray(tasks.parentId, ids)),
+  ]);
+  const assignees = group(people, (r) => r.taskId, (r) => r.userId);
+  const labelIds = group(tags, (r) => r.taskId, (r) => r.labelId);
+  const commentCounts = new Map(notes.map((r) => [r.taskId, r.n]));
+  const subtasks = group(children, (r) => r.parentId, (r) => r.done === true);
+
+  return rows.map(({ task: t, key, done }) => ({
+    id: t.id,
+    projectId: t.projectId,
+    columnId: t.columnId,
+    parentId: t.parentId,
+    code: `${key}-${t.number}`,
+    title: t.title,
+    priority: t.priority,
+    startDate: t.startDate,
+    dueDate: t.dueDate,
+    position: t.position,
+    done: done === true,
+    assigneeIds: assignees.get(t.id) ?? [],
+    labelIds: labelIds.get(t.id) ?? [],
+    commentCount: commentCounts.get(t.id) ?? 0,
+    subtaskTotal: subtasks.get(t.id)?.length ?? 0,
+    subtaskDone: subtasks.get(t.id)?.filter(Boolean).length ?? 0,
+  }));
+}
+
+async function findTask(ctx: Ctx, taskId: string): Promise<{ task: TaskRow; project: ProjectRow }> {
+  const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
+  if (!task) throw notFound("Tugas");
+  try {
+    return { task, project: await requireProject(ctx, task.projectId) };
+  } catch {
+    throw notFound("Tugas");
+  }
+}
+
+async function findEditableTask(ctx: Ctx, taskId: string) {
+  const found = await findTask(ctx, taskId);
+  await requireEditableProject(ctx, found.project.id);
+  return found;
+}
+
+export async function getTask(ctx: Ctx, taskId: string): Promise<TaskDetail> {
+  const { task, project } = await findTask(ctx, taskId);
+  const staff = isStaff(ctx.user);
+  const [[card], subtasks, notes, log, [parent]] = await Promise.all([
+    loadCards(ctx, eq(tasks.id, taskId)),
+    loadCards(ctx, eq(tasks.parentId, taskId)),
+    ctx.db
+      .select()
+      .from(comments)
+      .where(and(eq(comments.taskId, taskId), staff ? undefined : eq(comments.visibleToClient, true)))
+      .orderBy(asc(comments.createdAt)),
+    staff ? loadActivities(ctx, eq(activities.taskId, taskId), 100) : [],
+    task.parentId ? ctx.db.select().from(tasks).where(eq(tasks.id, task.parentId)) : [],
+  ]);
+  return {
+    ...card!,
+    description: task.description,
+    createdAt: task.createdAt.toISOString(),
+    createdBy: task.createdBy,
+    parent: parent ? { id: parent.id, code: `${project.key}-${parent.number}`, title: parent.title } : null,
+    subtasks,
+    comments: notes.map(toComment),
+    activities: log,
+  };
+}
+
+const toComment = (c: typeof comments.$inferSelect): Comment => ({
+  id: c.id,
+  userId: c.userId,
+  body: c.body,
+  visibleToClient: c.visibleToClient,
+  createdAt: c.createdAt.toISOString(),
+});
+
+async function checkColumn(db: Db, projectId: string, columnId: string) {
+  const [column] = await db
+    .select()
+    .from(columns)
+    .where(and(eq(columns.id, columnId), eq(columns.projectId, projectId)));
+  if (!column) throw new AppError(400, "Kolom itu tidak ada di proyek ini");
+  return column;
+}
+
+async function checkAssignees(db: Db, projectId: string, ids: string[]): Promise<string[]> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return [];
+  const rows = await db.select().from(users).where(inArray(users.id, unique));
+  const allowed = await Promise.all(rows.map((u) => canBeAssigned(db, u, projectId)));
+  if (rows.length !== unique.length || allowed.includes(false))
+    throw new AppError(400, "Ada orang yang tidak punya akses ke proyek ini");
+  return unique;
+}
+
+async function canBeAssigned(db: Db, user: User, projectId: string): Promise<boolean> {
+  if (!user.active || !isStaff(user)) return false;
+  const scope = await projectScope(db, user);
+  return !scope || scope.has(projectId);
+}
+
+async function checkLabels(db: Db, ids: string[]): Promise<string[]> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return [];
+  const rows = await db.select({ id: labels.id }).from(labels).where(inArray(labels.id, unique));
+  if (rows.length !== unique.length) throw new AppError(400, "Ada label yang sudah dihapus");
+  return unique;
+}
+
+function checkDates(start: string | null | undefined, due: string | null | undefined): void {
+  if (start && due && due < start) throw new AppError(400, "Tenggat tidak boleh sebelum tanggal mulai");
+}
+
+const inColumn = (projectId: string, columnId: string | null) =>
+  and(eq(tasks.projectId, projectId), columnId ? eq(tasks.columnId, columnId) : isNull(tasks.columnId));
+
+async function bottomPosition(db: Db, projectId: string, columnId: string | null): Promise<number> {
+  const [last] = await db.select({ at: max(tasks.position) }).from(tasks).where(inColumn(projectId, columnId));
+  return (last?.at ?? 0) + 1024;
+}
+
+export async function createTask(ctx: Ctx, projectId: string, input: unknown): Promise<{ id: string }> {
+  await requireEditableProject(ctx, projectId);
+  const data = parse(taskInput, input);
+  checkDates(data.startDate, data.dueDate);
+
+  const created = await ctx.db.transaction(async (tx) => {
+    if (data.parentId) {
+      const [parent] = await tx
+        .select()
+        .from(tasks)
+        .where(and(eq(tasks.id, data.parentId), eq(tasks.projectId, projectId)));
+      if (!parent) throw new AppError(400, "Tugas utamanya tidak ditemukan");
+      if (parent.parentId) throw new AppError(400, "Subtugas tidak bisa punya subtugas lagi");
+    }
+    let columnId = data.columnId;
+    if (columnId) await checkColumn(tx, projectId, columnId);
+    else if (columnId === undefined) {
+      const [first] = await tx
+        .select({ id: columns.id })
+        .from(columns)
+        .where(eq(columns.projectId, projectId))
+        .orderBy(asc(columns.position))
+        .limit(1);
+      columnId = first?.id ?? null;
+    }
+    const assigneeIds = await checkAssignees(tx, projectId, data.assigneeIds ?? []);
+    const labelIds = await checkLabels(tx, data.labelIds ?? []);
+    // Nomor diambil lewat UPDATE supaya dua tugas yang dibuat bersamaan tidak bernomor sama.
+    const [numbered] = await tx
+      .update(projects)
+      .set({ nextNumber: sql`${projects.nextNumber} + 1` })
+      .where(eq(projects.id, projectId))
+      .returning({ next: projects.nextNumber });
+    const [task] = await tx
+      .insert(tasks)
+      .values({
+        projectId,
+        columnId,
+        parentId: data.parentId ?? null,
+        number: numbered!.next - 1,
+        title: data.title,
+        description: data.description ?? "",
+        priority: data.priority ?? "none",
+        startDate: data.startDate ?? null,
+        dueDate: data.dueDate ?? null,
+        position: await bottomPosition(tx, projectId, columnId),
+        createdBy: ctx.user.id,
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+      })
+      .returning();
+    const taskId = task!.id;
+    if (assigneeIds.length) await tx.insert(taskAssignees).values(assigneeIds.map((userId) => ({ taskId, userId })));
+    if (labelIds.length) await tx.insert(taskLabels).values(labelIds.map((labelId) => ({ taskId, labelId })));
+    await logActivity(tx, ctx, { projectId, taskId, text: "membuat tugas ini" });
+    return { task: task!, assigneeIds };
+  });
+
+  await notify(ctx, created.assigneeIds, {
+    text: `menugaskan kamu ke "${created.task.title}"`,
+    taskId: created.task.id,
+    projectId,
+  });
+  publish({ type: "project", projectId });
+  return { id: created.task.id };
+}
+
+export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Promise<void> {
+  const { task, project } = await findEditableTask(ctx, taskId);
+  const { assigneeIds, labelIds, columnId, ...patch } = parse(updateTaskInput, input);
+  checkDates(
+    patch.startDate === undefined ? task.startDate : patch.startDate,
+    patch.dueDate === undefined ? task.dueDate : patch.dueDate,
+  );
+
+  let added: string[] = [];
+  await ctx.db.transaction(async (tx) => {
+    const log = (text: string) => logActivity(tx, ctx, { projectId: project.id, taskId, text });
+    if (Object.keys(patch).length)
+      await tx.update(tasks).set({ ...patch, updatedAt: ctx.now }).where(eq(tasks.id, taskId));
+    if (patch.title && patch.title !== task.title) await log("mengganti judul");
+    if (patch.priority && patch.priority !== task.priority) await log(`mengubah prioritas jadi ${PRIORITY_NAMES[patch.priority]}`);
+    if (patch.startDate !== undefined && patch.startDate !== task.startDate)
+      await log(patch.startDate ? `mengatur tanggal mulai ${patch.startDate}` : "menghapus tanggal mulai");
+    if (patch.dueDate !== undefined && patch.dueDate !== task.dueDate)
+      await log(patch.dueDate ? `mengatur tenggat ${patch.dueDate}` : "menghapus tenggat");
+
+    if (assigneeIds) {
+      const next = await checkAssignees(tx, project.id, assigneeIds);
+      const before = (await tx.select().from(taskAssignees).where(eq(taskAssignees.taskId, taskId))).map((r) => r.userId);
+      added = next.filter((id) => !before.includes(id));
+      if (added.length || before.some((id) => !next.includes(id))) {
+        await tx.delete(taskAssignees).where(eq(taskAssignees.taskId, taskId));
+        if (next.length) await tx.insert(taskAssignees).values(next.map((userId) => ({ taskId, userId })));
+        await log("mengubah penanggung jawab");
+      }
+    }
+    if (labelIds) {
+      const next = await checkLabels(tx, labelIds);
+      await tx.delete(taskLabels).where(eq(taskLabels.taskId, taskId));
+      if (next.length) await tx.insert(taskLabels).values(next.map((labelId) => ({ taskId, labelId })));
+    }
+    if (columnId !== undefined && columnId !== task.columnId) await place(tx, ctx, task, columnId, null);
+  });
+
+  await notify(ctx, added, { text: `menugaskan kamu ke "${patch.title ?? task.title}"`, taskId, projectId: project.id });
+  publish({ type: "project", projectId: project.id });
+}
+
+/** Letakkan tugas di atas `beforeId`, atau paling bawah. */
+async function place(db: Db, ctx: Ctx, task: TaskRow, columnId: string | null, beforeId: string | null): Promise<void> {
+  const column = columnId ? await checkColumn(db, task.projectId, columnId) : null;
+  let position: number;
+  if (!beforeId || beforeId === task.id) position = await bottomPosition(db, task.projectId, columnId);
+  else {
+    const siblings = await db
+      .select({ id: tasks.id, position: tasks.position })
+      .from(tasks)
+      .where(and(inColumn(task.projectId, columnId), ne(tasks.id, task.id)))
+      .orderBy(asc(tasks.position), asc(tasks.number));
+    const index = siblings.findIndex((s) => s.id === beforeId);
+    if (index < 0) position = (siblings.at(-1)?.position ?? 0) + 1024;
+    else {
+      const below = siblings[index]!.position;
+      const above = siblings[index - 1]?.position ?? below - 2048;
+      position = (above + below) / 2;
+      if (below - above < 1e-6) {
+        // Celahnya habis setelah sangat sering digeser; beri nomor ulang satu kolom.
+        for (const [i, s] of siblings.entries())
+          await db.update(tasks).set({ position: (i + 1) * 1024 }).where(eq(tasks.id, s.id));
+        position = (index + 1) * 1024 - 512;
+      }
+    }
+  }
+  await db.update(tasks).set({ columnId, position, updatedAt: ctx.now }).where(eq(tasks.id, task.id));
+  if (columnId !== task.columnId)
+    await logActivity(db, ctx, {
+      projectId: task.projectId,
+      taskId: task.id,
+      text: `memindahkan ke ${column?.name ?? "Backlog"}`,
+    });
+}
+
+export async function moveTask(ctx: Ctx, taskId: string, input: unknown): Promise<void> {
+  const { task, project } = await findEditableTask(ctx, taskId);
+  const { columnId, beforeId } = parse(moveTaskInput, input);
+  await ctx.db.transaction((tx) => place(tx, ctx, task, columnId, beforeId));
+  publish({ type: "project", projectId: project.id });
+}
+
+export async function deleteTask(ctx: Ctx, taskId: string): Promise<void> {
+  const { task, project } = await findEditableTask(ctx, taskId);
+  if (!isAdmin(ctx.user) && task.createdBy !== ctx.user.id)
+    throw forbidden("Hanya admin atau pembuat tugas yang bisa menghapus");
+  await ctx.db.transaction(async (tx) => {
+    await tx.delete(tasks).where(eq(tasks.id, taskId));
+    await logActivity(tx, ctx, { projectId: project.id, text: `menghapus tugas ${project.key}-${task.number} ${task.title}` });
+  });
+  publish({ type: "project", projectId: project.id });
+}
+
+export async function addComment(ctx: Ctx, taskId: string, input: unknown): Promise<Comment> {
+  const { task, project } = await findTask(ctx, taskId);
+  if (project.archived) throw new AppError(409, "Proyek ini sudah diarsipkan");
+  const data = parse(commentInput, input);
+  const [row] = await ctx.db
+    .insert(comments)
+    .values({
+      taskId,
+      userId: ctx.user.id,
+      body: data.body,
+      // Komentar klien pasti terbaca klien; komentar tim internal kecuali sengaja dibuka.
+      visibleToClient: !isStaff(ctx.user) || data.visibleToClient,
+      createdAt: ctx.now,
+    })
+    .returning();
+
+  const [assignees, earlier] = await Promise.all([
+    ctx.db.select({ id: taskAssignees.userId }).from(taskAssignees).where(eq(taskAssignees.taskId, taskId)),
+    ctx.db.selectDistinct({ id: comments.userId }).from(comments).where(eq(comments.taskId, taskId)),
+  ]);
+  const candidates = [...new Set([task.createdBy, ...assignees.map((r) => r.id), ...earlier.map((r) => r.id)])];
+  const people = await ctx.db.select().from(users).where(inArray(users.id, candidates));
+  const targets: string[] = [];
+  for (const person of people) {
+    if (!person.active || (!isStaff(person) && !row!.visibleToClient)) continue;
+    const scope = await projectScope(ctx.db, person);
+    if (!scope || scope.has(project.id)) targets.push(person.id);
+  }
+  await notify(ctx, targets, { text: `berkomentar di "${task.title}"`, taskId, projectId: project.id });
+  publish({ type: "project", projectId: project.id });
+  return toComment(row!);
+}
+
+export async function deleteComment(ctx: Ctx, commentId: string): Promise<void> {
+  const [comment] = await ctx.db.select().from(comments).where(eq(comments.id, commentId));
+  if (!comment) throw notFound("Komentar");
+  const { project } = await findTask(ctx, comment.taskId);
+  if (comment.userId !== ctx.user.id && !isAdmin(ctx.user)) throw forbidden("Hanya penulisnya yang bisa menghapus");
+  await ctx.db.delete(comments).where(eq(comments.id, commentId));
+  publish({ type: "project", projectId: project.id });
+}
+
+export async function myTasks(ctx: Ctx): Promise<MyTask[]> {
+  requireStaff(ctx);
+  const mine = ctx.db.select({ id: taskAssignees.taskId }).from(taskAssignees).where(eq(taskAssignees.userId, ctx.user.id));
+  const [cards, projectRows, columnRows, scope] = await Promise.all([
+    loadCards(ctx, and(inArray(tasks.id, mine), eq(projects.archived, false))),
+    ctx.db.select().from(projects),
+    ctx.db.select().from(columns),
+    projectScope(ctx.db, ctx.user),
+  ]);
+  const projectById = new Map(projectRows.map((p) => [p.id, p]));
+  const columnById = new Map(columnRows.map((c) => [c.id, c]));
+  return cards
+    .filter((t) => !scope || scope.has(t.projectId))
+    .map((t) => ({
+      ...t,
+      projectName: projectById.get(t.projectId)!.name,
+      projectColor: projectById.get(t.projectId)!.color,
+      columnName: t.columnId ? (columnById.get(t.columnId)?.name ?? null) : null,
+    }));
+}
+
+export async function search(ctx: Ctx, query: string): Promise<SearchResult> {
+  const term = query.trim().slice(0, 100);
+  if (!term) return { projects: [], tasks: [] };
+  const like = `%${term.replace(/[\\%_]/g, "\\$&")}%`;
+  const scope = await projectScope(ctx.db, ctx.user);
+  if (scope && !scope.size) return { projects: [], tasks: [] };
+  const allowed = and(eq(projects.archived, false), scope ? inArray(projects.id, [...scope]) : undefined);
+  const [foundProjects, foundTasks] = await Promise.all([
+    ctx.db
+      .select({ id: projects.id, name: projects.name, key: projects.key })
+      .from(projects)
+      .where(and(allowed, or(ilike(projects.name, like), ilike(projects.key, like))))
+      .limit(6),
+    ctx.db
+      .select({ id: tasks.id, projectId: tasks.projectId, number: tasks.number, title: tasks.title, key: projects.key, projectName: projects.name })
+      .from(tasks)
+      .innerJoin(projects, eq(projects.id, tasks.projectId))
+      .where(
+        and(
+          allowed,
+          or(ilike(tasks.title, like), ilike(tasks.description, like), ilike(sql`${projects.key} || '-' || ${tasks.number}`, like)),
+        ),
+      )
+      .orderBy(asc(tasks.title))
+      .limit(12),
+  ]);
+  return {
+    projects: foundProjects,
+    tasks: foundTasks.map(({ key, number, ...t }) => ({ ...t, code: `${key}-${number}` })),
+  };
+}
