@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AvatarStack, ColumnGlyph, PriorityIcon } from "./common";
 import { useNewTask } from "./new-task";
-import { DueDate, TaskLabels, TaskMeta } from "./task-card";
+import { DueDate, TaskLabels, TaskMeta, Waiting } from "./task-card";
 
 export function TaskRow({ task, onOpen, note }: { task: TaskCard; onOpen: (id: string) => void; note?: string }) {
   return (
@@ -22,6 +22,7 @@ export function TaskRow({ task, onOpen, note }: { task: TaskCard; onOpen: (id: s
           <span className={cn("truncate text-[13px] font-medium", task.done && "text-muted-foreground line-through")}>
             {task.title}
           </span>
+          {task.blocked && <Waiting brief className="sm:hidden" />}
         </span>
         {note && <span className="text-muted-foreground block truncate text-xs">{note}</span>}
       </span>

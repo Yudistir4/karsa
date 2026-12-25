@@ -1,5 +1,5 @@
 import type { Activity, Notification } from "@karsa/shared";
-import { and, desc, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, type SQL } from "drizzle-orm";
 import { isStaff, projectScope, type Ctx } from "../context.ts";
 import type { Db } from "../db.ts";
 import { publish } from "../lib/events.ts";
@@ -57,6 +57,26 @@ export async function notify(ctx: Ctx, userIds: Iterable<string>, notice: Notice
     .insert(notifications)
     .values(targets.map((userId) => ({ ...notice, userId, actorId: ctx.user.id, createdAt: ctx.now })));
   for (const userId of targets) publish({ type: "inbox", userId });
+}
+
+/** Kabar dari aplikasinya sendiri, tanpa pelaku. Isinya boleh berbeda untuk tiap orang. */
+export async function notifySystem(
+  db: Db,
+  now: Date,
+  userIds: Iterable<string>,
+  notice: Notice | ((userId: string) => Notice),
+): Promise<void> {
+  const targets = [...new Set(userIds)];
+  if (!targets.length) return;
+  await db
+    .insert(notifications)
+    .values(targets.map((userId) => ({ ...(typeof notice === "function" ? notice(userId) : notice), userId, createdAt: now })));
+  for (const userId of targets) publish({ type: "inbox", userId });
+}
+
+const KEEP_DAYS = 180;
+export async function pruneNotifications(db: Db, now: Date): Promise<void> {
+  await db.delete(notifications).where(lt(notifications.createdAt, new Date(now.getTime() - KEEP_DAYS * 86_400_000)));
 }
 
 export async function listNotifications(ctx: Ctx): Promise<Notification[]> {

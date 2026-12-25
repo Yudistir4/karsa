@@ -1,6 +1,8 @@
 /** Pembantu tes: aplikasi utuh dengan database baru di memori dan jam yang bisa diatur. */
 import type { Person } from "@karsa/shared";
 import { createApp } from "./app.ts";
+import { randomBytes } from "node:crypto";
+import postgres from "postgres";
 import { openDb, type DbHandle } from "./db.ts";
 import { openStorages } from "./lib/storage.ts";
 import type { AppOptions } from "./routes/env.ts";
@@ -53,8 +55,31 @@ function createSession(app: TestApp["app"]) {
   };
 }
 
+/**
+ * Biasanya PGlite di memori. Isi TEST_PG_URL (alamat server Postgres percobaan) untuk menguji di Postgres sungguhan;
+ * setiap aplikasi tes membuat database sendiri di sana dan menghapusnya lagi.
+ */
+async function openTestDb(): Promise<DbHandle> {
+  const server = process.env.TEST_PG_URL;
+  if (!server) return openDb({});
+  const name = `karsa_tes_${randomBytes(6).toString("hex")}`;
+  const admin = postgres(server, { max: 1, onnotice: () => {} });
+  await admin.unsafe(`create database ${name}`);
+  const url = new URL(server);
+  url.pathname = `/${name}`;
+  const handle = await openDb({ url: url.toString() });
+  return {
+    db: handle.db,
+    async close() {
+      await handle.close();
+      await admin.unsafe(`drop database ${name} with (force)`);
+      await admin.end();
+    },
+  };
+}
+
 export async function startTestApp(overrides: Partial<AppOptions> = {}): Promise<TestApp> {
-  const handle = await openDb({});
+  const handle = await openTestDb();
   const test = { clock: new Date("2026-12-21T02:05:00Z") } as TestApp;
   const options: AppOptions = {
     db: handle.db,

@@ -1,6 +1,7 @@
-import type { TaskCard as Task } from "@karsa/shared";
+import { formatDuration, type TaskCard as Task } from "@karsa/shared";
 import { cn } from "cn";
-import { CalendarDays, CornerDownRight, ListChecks, MessageSquare } from "lucide-react";
+import { CalendarDays, CornerDownRight, Hourglass, ListChecks, MessageSquare, Paperclip, Repeat, Timer } from "lucide-react";
+import type { ReactNode } from "react";
 import { dueLabel } from "@/lib/format";
 import { useLabels } from "@/lib/queries";
 import { AvatarStack, LabelChip, PriorityIcon } from "./common";
@@ -19,22 +20,55 @@ export function DueDate({ task, className }: { task: Pick<Task, "dueDate" | "don
   );
 }
 
+/** Tanda bahwa tugas ini masih menunggu tugas lain. `brief` = ikonnya saja. */
+export function Waiting({ brief, className }: { brief?: boolean; className?: string }) {
+  return (
+    <span className={cn("text-warn inline-flex shrink-0 items-center gap-1 text-xs whitespace-nowrap", className)}>
+      <Hourglass className="size-3.5" aria-hidden />
+      <span className={cn(brief && "sr-only")}>Menunggu</span>
+      <span className="sr-only">tugas lain selesai</span>
+    </span>
+  );
+}
+
+function Meta({ icon, name, children }: { icon: ReactNode; name: string; children?: ReactNode }) {
+  return (
+    <span className="text-muted-foreground inline-flex items-center gap-1 text-xs whitespace-nowrap tabular-nums [&_svg]:size-3.5">
+      {icon}
+      <span className="sr-only">{name}</span>
+      {children}
+    </span>
+  );
+}
+
+/** Tugas ini punya sesuatu untuk ditampilkan di TaskMeta. */
+const hasMeta = (t: Task) =>
+  t.blocked || t.repeats || t.estimateMin !== null || t.subtaskTotal > 0 || t.attachmentCount > 0 || t.commentCount > 0;
+
 export function TaskMeta({ task }: { task: Task }) {
   return (
     <>
+      {task.blocked && <Waiting />}
+      {task.repeats && <Meta icon={<Repeat aria-hidden />} name="Berulang" />}
+      {task.estimateMin !== null && (
+        <Meta icon={<Timer aria-hidden />} name="Perkiraan">
+          {formatDuration(task.estimateMin)}
+        </Meta>
+      )}
       {task.subtaskTotal > 0 && (
-        <span className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums">
-          <ListChecks className="size-3.5" aria-hidden />
-          <span className="sr-only">Subtugas selesai</span>
+        <Meta icon={<ListChecks aria-hidden />} name="Subtugas selesai">
           {task.subtaskDone}/{task.subtaskTotal}
-        </span>
+        </Meta>
+      )}
+      {task.attachmentCount > 0 && (
+        <Meta icon={<Paperclip aria-hidden />} name="Lampiran">
+          {task.attachmentCount}
+        </Meta>
       )}
       {task.commentCount > 0 && (
-        <span className="text-muted-foreground inline-flex items-center gap-1 text-xs tabular-nums">
-          <MessageSquare className="size-3.5" aria-hidden />
-          <span className="sr-only">Komentar</span>
+        <Meta icon={<MessageSquare aria-hidden />} name="Komentar">
           {task.commentCount}
-        </span>
+        </Meta>
       )}
     </>
   );
@@ -48,7 +82,7 @@ export function TaskLabels({ ids }: { ids: string[] }) {
 
 /** Isi kartu di papan. Pembungkusnya (tombol, geser) diurus pemakainya. */
 export function TaskCardBody({ task }: { task: Task }) {
-  const hasFooter = task.priority !== "none" || task.dueDate || task.subtaskTotal > 0 || task.commentCount > 0;
+  const hasFooter = task.priority !== "none" || task.dueDate || hasMeta(task);
   return (
     <>
       <div className="flex min-h-6 items-center gap-2">

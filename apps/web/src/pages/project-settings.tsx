@@ -2,7 +2,7 @@ import { COLUMN_ICONS, type Column, type ColumnIcon, type Project, type UpdateCo
 import { Link, useParams } from "@tanstack/react-router";
 import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { ColumnGlyph, LoadError, Skeleton } from "@/components/common";
+import { ColumnGlyph, EmptyState, LoadError, Skeleton } from "@/components/common";
 import { CopyField, Field, Section } from "@/components/form";
 import { ColorPicker } from "@/components/new-project";
 import { PageHeader } from "@/components/shell";
@@ -40,11 +40,27 @@ export function ProjectSettingsPage() {
       <div className="thin-scroll flex-1 overflow-y-auto">
         {error && <LoadError error={error} retry={() => void refetch()} />}
         {!board && !error && <Skeleton className="m-6 h-60" />}
-        {board && (
+        {board && !board.project.canManage && (
+          <EmptyState
+            title="Kamu tidak bisa mengatur proyek ini"
+            action={
+              <Link to="/proyek/$projectId" params={{ projectId }} className="text-sm font-medium underline underline-offset-4">
+                Kembali ke proyek
+              </Link>
+            }
+          >
+            Yang bisa mengaturnya adalah pembuat proyek, atau yang perannya boleh mengatur proyek.
+          </EmptyState>
+        )}
+        {board?.project.canManage && (
           <div className="mx-auto max-w-2xl p-4 sm:p-8">
             <Details key={board.project.id} project={board.project} />
-            <ClientLink project={board.project} />
-            <Columns projectId={projectId} columns={board.columns} />
+            {!board.project.archived && (
+              <>
+                <ClientLink project={board.project} />
+                <Columns projectId={projectId} columns={board.columns} />
+              </>
+            )}
             <Archive project={board.project} />
           </div>
         )}
@@ -92,12 +108,19 @@ function ClientLink({ project }: { project: Project }) {
       title="Link timeline untuk klien"
       description="Siapa pun yang memegang link bisa melihat judul tugas, tanggal, dan kemajuannya tanpa login. Nama orang, komentar, penjelasan tugas, dan backlog tidak ditampilkan."
     >
-      <div className="flex items-center gap-3">
-        <Switch id="publik" checked={project.isPublic} disabled={!project.canPublish || update.isPending} onCheckedChange={(isPublic) => update.mutate({ isPublic })} />
-        <Label htmlFor="publik" className="font-normal">
-          {project.isPublic ? "Link aktif" : "Link mati"}
-        </Label>
-      </div>
+      {project.canPublish ? (
+        <div className="flex items-center gap-3">
+          <Switch id="publik" checked={project.isPublic} disabled={update.isPending} onCheckedChange={(isPublic) => update.mutate({ isPublic })} />
+          <Label htmlFor="publik" className="font-normal">
+            {project.isPublic ? "Link aktif" : "Link mati"}
+          </Label>
+        </div>
+      ) : (
+        <p className="text-[13px]">
+          {project.isPublic ? "Link sedang aktif." : "Link sedang mati."}{" "}
+          <span className="text-muted-foreground">Peranmu tidak punya akses untuk menyalakan atau mematikannya.</span>
+        </p>
+      )}
       {url && (
         <>
           <CopyField label="Link" value={url} />
@@ -106,9 +129,6 @@ function ClientLink({ project }: { project: Project }) {
           </a>
           <p className="text-muted-foreground text-xs">Kalau dimatikan, link ini tidak berlaku lagi. Menyalakannya kembali membuat link baru.</p>
         </>
-      )}
-      {!project.canPublish && (
-        <p className="text-muted-foreground text-xs">Peranmu tidak punya akses untuk menyalakan atau mematikan link.</p>
       )}
     </Section>
   );
@@ -191,7 +211,14 @@ function Columns({ projectId, columns }: { projectId: string; columns: Column[] 
 function Archive({ project }: { project: Project }) {
   const update = useUpdate(project.id, project.archived ? "Proyek diaktifkan lagi" : "Proyek diarsipkan");
   return (
-    <Section title="Arsip" description="Proyek yang diarsipkan tidak bisa diubah, tapi isinya tetap tersimpan dan bisa diaktifkan lagi.">
+    <Section
+      title="Arsip"
+      description={
+        project.archived
+          ? "Proyek ini diarsipkan. Tugas dan kolomnya tidak bisa diubah, dan link kliennya tidak bisa dibuka sampai diaktifkan lagi."
+          : "Tugas dan kolom proyek yang diarsipkan tidak bisa diubah, tapi isinya tetap tersimpan dan bisa diaktifkan lagi."
+      }
+    >
       <Button variant="outline" className="justify-self-start" disabled={update.isPending} onClick={() => update.mutate({ archived: !project.archived })}>
         {project.archived ? "Aktifkan lagi" : "Arsipkan proyek"}
       </Button>

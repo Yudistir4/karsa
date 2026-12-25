@@ -56,7 +56,7 @@ export function AttendancePage() {
           </Button>
         )}
       </PageHeader>
-      <div className="flex shrink-0 overflow-x-auto border-b px-2 py-1.5 sm:px-3">
+      <div className="thin-scroll flex shrink-0 overflow-x-auto border-b px-2 py-1.5 sm:px-3">
         <Segmented
           label="Bagian absensi"
           value={tab}

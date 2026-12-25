@@ -6,6 +6,7 @@ import { dragSpan, ganttRange, span } from "@/lib/board-view";
 import { dateRange, longDate, monthName } from "@/lib/format";
 import { EmptyState } from "./common";
 import { Segmented } from "./form";
+import { Waiting } from "./task-card";
 
 export interface GanttTask {
   id: string;
@@ -14,6 +15,7 @@ export interface GanttTask {
   startDate: string | null;
   dueDate: string | null;
   done: boolean;
+  blocked?: boolean;
 }
 
 const ZOOMS = { hari: 36, minggu: 16, bulan: 6 } as const;
@@ -30,15 +32,51 @@ interface Drag {
   days: number;
 }
 
+interface Bar {
+  row: number;
+  left: number;
+  width: number;
+}
+type Point = [x: number, y: number];
+const STUB = 8;
+const CORNER = 4;
+
+/**
+ * Garis dari ujung kanan `from` ke ujung kiri `to`, hanya mendatar dan tegak. Kalau `to` mulai sebelum `from` berakhir,
+ * garisnya memutar lewat celah di antara baris.
+ */
+function linkPath(from: Bar, to: Bar): string {
+  const [x1, y1] = [from.left + from.width, (from.row + 0.5) * ROW];
+  const [x2, y2] = [to.left, (to.row + 0.5) * ROW];
+  const gap = y2 + (y2 > y1 ? -0.4 : 0.4) * ROW;
+  const bends: Point[] =
+    x2 - x1 >= STUB * 2
+      ? [[x1 + STUB, y1], [x1 + STUB, y2]]
+      : [[x1 + STUB, y1], [x1 + STUB, gap], [x2 - STUB, gap], [x2 - STUB, y2]];
+  const points: Point[] = [[x1, y1], ...bends, [x2 - 2, y2]];
+  const towards = ([x, y]: Point, [tx, ty]: Point, by: number): Point => [x + Math.sign(tx - x) * by, y + Math.sign(ty - y) * by];
+  const length = (a: Point, b: Point) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+  const corners = bends.map((point, i) => {
+    const [before, after] = [points[i]!, points[i + 2]!];
+    const radius = Math.min(CORNER, length(before, point) / 2, length(point, after) / 2);
+    return `L${towards(point, before, radius)}Q${point} ${towards(point, after, radius)}`;
+  });
+  return `M${points[0]}${corners.join("")}L${points.at(-1)}`;
+}
+
+const arrowHead = ({ left, row }: Bar) => `M${left - 5},${(row + 0.5) * ROW - 3.5}l5,3.5l-5,3.5z`;
+
 interface Props {
   tasks: GanttTask[];
+  /** Pasangan "from menghalangi to". Garisnya hanya digambar kalau kedua baloknya tampil. */
+  links?: { from: string; to: string }[];
   today: string;
   onOpen?: (id: string) => void;
   /** Kalau diisi, balok bisa digeser dan ditarik ujungnya. */
   onChange?: (id: string, dates: { startDate: string; dueDate: string }) => void;
 }
 
-export function Gantt({ tasks, today, onOpen, onChange }: Props) {
+export function Gantt({ tasks, links = [], today, onOpen, onChange }: Props) {
   const [zoom, setZoom] = useState<Zoom>(() => (window.innerWidth < 640 ? "minggu" : "hari"));
   const [drag, setDrag] = useState<Drag | null>(null);
   const [width, setWidth] = useState(0);
@@ -102,6 +140,22 @@ export function Gantt({ tasks, today, onOpen, onChange }: Props) {
     setDrag(null);
   };
 
+  const bars = dated.map(({ task, span: saved }, row) => {
+    const live = drag?.id === task.id ? dragSpan(drag.original, drag.part, drag.days) : saved;
+    const room = (diffDays(live.start, live.end) + 1) * cell;
+    return { task, saved, live, row, left: diffDays(range.start, live.start) * cell + 1, width: Math.max(room - 2, 5) };
+  });
+  const barOf = new Map(bars.map((bar) => [bar.task.id, bar]));
+  const arrows = links
+    .flatMap(({ from, to }) => {
+      const [blocker, waiting] = [barOf.get(from), barOf.get(to)];
+      if (!blocker || !waiting) return [];
+      return { blocker, waiting, early: !blocker.task.done && waiting.live.start < blocker.live.end };
+    })
+    // Yang bermasalah digambar terakhir supaya tidak tertutup garis lain.
+    .sort((a, b) => Number(a.early) - Number(b.early));
+  const early = new Set(arrows.filter((a) => a.early).map((a) => a.waiting.task.id)).size;
+
   const undated = tasks.length - dated.length;
   if (!dated.length)
     return (
@@ -123,6 +177,7 @@ export function Gantt({ tasks, today, onOpen, onChange }: Props) {
           options={(Object.keys(ZOOMS) as Zoom[]).map((z) => ({ value: z, label: ZOOM_LABEL[z] }))}
         />
         {undated > 0 && <span className="text-muted-foreground text-xs">{undated} tugas belum punya tanggal</span>}
+        {early > 0 && <span className="text-destructive text-xs">{early} tugas mulai sebelum yang ditunggunya selesai</span>}
       </div>
 
       <div className="thin-scroll flex min-h-0 flex-1 overflow-y-auto">
@@ -139,6 +194,7 @@ export function Gantt({ tasks, today, onOpen, onChange }: Props) {
                   </span>
                 )}
                 <span className={cn("truncate text-[13px]", task.done && "text-muted-foreground")}>{task.title}</span>
+                {task.blocked && <Waiting brief className="ml-auto" />}
               </>
             );
             const style = "flex w-full items-center gap-2 border-b px-3 text-left";
@@ -200,12 +256,26 @@ export function Gantt({ tasks, today, onOpen, onChange }: Props) {
               <span className="bg-destructive absolute inset-y-0 w-px" style={{ left: (todayAt + 0.5) * cell }} />
             </div>
 
-            {dated.map(({ task, span: saved }) => {
-              const live = drag?.id === task.id ? dragSpan(drag.original, drag.part, drag.days) : saved;
-              const left = diffDays(range.start, live.start) * cell;
-              const barWidth = (diffDays(live.start, live.end) + 1) * cell;
+            {arrows.length > 0 && (
+              <svg
+                aria-hidden
+                className="pointer-events-none absolute top-12 left-0 overflow-visible"
+                width={range.days * cell}
+                height={bars.length * ROW}
+              >
+                {arrows.map(({ blocker, waiting, early: wrong }) => (
+                  <g key={`${blocker.task.id}-${waiting.task.id}`} className={wrong ? "text-destructive" : "text-muted-foreground opacity-70"}>
+                    <path d={linkPath(blocker, waiting)} fill="none" stroke="currentColor" strokeWidth={1.25} />
+                    <path d={arrowHead(waiting)} fill="currentColor" />
+                  </g>
+                ))}
+              </svg>
+            )}
+
+            {bars.map(({ task, saved, live, left, width: barWidth }) => {
               const late = !task.done && live.end < today;
-              const label = `${task.title}, ${dateRange(live.start, live.end)}${task.done ? ", selesai" : late ? ", lewat tenggat" : ""}`;
+              const state = `${task.done ? ", selesai" : late ? ", lewat tenggat" : ""}${task.blocked ? ", menunggu tugas lain selesai" : ""}`;
+              const label = `${task.title}, ${dateRange(live.start, live.end)}${state}`;
               return (
                 <div key={task.id} className="relative border-b" style={{ height: ROW }}>
                   <div
@@ -226,7 +296,7 @@ export function Gantt({ tasks, today, onOpen, onChange }: Props) {
                       task.done ? "bg-ok/25 text-foreground" : late ? "bg-destructive/25" : "bg-info/30",
                       onChange && "cursor-grab active:cursor-grabbing",
                     )}
-                    style={{ left: left + 1, width: Math.max(barWidth - 2, 5) }}
+                    style={{ left, width: barWidth }}
                   >
                     <span
                       className={cn(
@@ -234,7 +304,7 @@ export function Gantt({ tasks, today, onOpen, onChange }: Props) {
                         task.done ? "bg-ok" : late ? "bg-destructive" : "bg-info",
                       )}
                     />
-                    {barWidth > 70 && <span className="truncate px-1.5 text-xs">{task.title}</span>}
+                    {barWidth > 68 && <span className="truncate px-1.5 text-xs">{task.title}</span>}
                     {onChange && (
                       <>
                         <span

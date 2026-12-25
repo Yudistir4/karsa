@@ -45,6 +45,8 @@ export function createApp(options: AppOptions) {
   const fileHosts = Object.values(storages.byKind).flatMap((s) => s.origins);
   app.use(
     secureHeaders({
+      // Isi berkas membawa CSP sendiri yang lebih ketat.
+      overwrite: false,
       xFrameOptions: "DENY",
       referrerPolicy: "same-origin",
       strictTransportSecurity: secure ? "max-age=31536000" : false,
@@ -83,7 +85,7 @@ export function createApp(options: AppOptions) {
     return c.json(await accounts.appState(db, token ? await accounts.userFromSession(db, token, now()) : null, Boolean(setupCode)));
   });
   app.post("/api/auth/setup", async (c) => {
-    signIn(c, await accounts.setup(db, await body(c), now(), setupCode));
+    signIn(c, await accounts.setup(db, await body(c), now(), setupCode, clientIp(c)));
     return c.json(OK);
   });
   app.post("/api/auth/login", async (c) => {
@@ -160,9 +162,16 @@ export function createApp(options: AppOptions) {
           continue;
         }
         if ((event.type === "inbox" || event.type === "timer") && event.userId !== user.id) continue;
-        if (event.type === "attendance" && !isStaff(user)) continue;
+        // Peran, proyek, dan status akunnya bisa berubah selagi tersambung, jadi dibaca ulang tiap ada kabar.
+        const current = await accounts.userFromSession(db, token, now());
+        if (!current) {
+          // Kabar terakhir membuat layarnya memeriksa login lagi, lalu sambungannya ditutup.
+          await stream.writeSSE({ event: "ubah", data: JSON.stringify({ type: "workspace" }) });
+          break;
+        }
+        if (event.type === "attendance" && !isStaff(current)) continue;
         if (event.type === "project") {
-          const scope = await projectScope(db, user);
+          const scope = await projectScope(db, current);
           if (scope && !scope.has(event.projectId)) continue;
         }
         await stream.writeSSE({ event: "ubah", data: JSON.stringify(event) });

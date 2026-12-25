@@ -40,7 +40,12 @@ function step(rule: RepeatRule, from: string): string {
  * jadi hasilnya tidak pernah sebelum `today`. null = sudah melewati batas akhirnya.
  */
 export function nextRepeat(rule: RepeatRule, due: string, today: string): string | null {
-  let next = step(rule, due);
+  // Tahun sejauh ini pasti salah ketik, dan setelah 9999 tanggal tidak bisa lagi dibandingkan sebagai teks.
+  if (due >= "9000") return null;
+  // Yang telat lama langsung lompat ke putaran terakhir sebelum hari ini, tidak dihitung satu per satu dari awal.
+  const round = { day: rule.every, week: rule.every * 7, month: 0 }[rule.unit];
+  const missed = round ? Math.max(0, Math.floor((diffDays(due, today) - 1) / round)) : 0;
+  let next = step(rule, addDays(due, missed * round));
   while (next < today) next = step(rule, next);
   return rule.until && next > rule.until ? null : next;
 }

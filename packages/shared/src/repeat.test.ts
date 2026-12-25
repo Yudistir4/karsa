@@ -31,6 +31,24 @@ describe("tugas berulang", () => {
     expect(nextRepeat({ every: 1, unit: "day", until: "2026-12-26" }, "2026-12-25", "2026-12-25")).toBe("2026-12-26");
   });
 
+  it("melompat jauh tetap jatuh di minggu dan hari yang benar", () => {
+    // Senin 14 Des 2026 tepat 54 minggu setelah Senin 1 Des 2025, jadi minggunya kena dan minggu depannya tidak.
+    const rule = { every: 2, unit: "week" as const, weekdays: [1, 4] };
+    expect(nextRepeat(rule, "2025-12-01", "2026-12-15")).toBe("2026-12-17");
+    expect(nextRepeat(rule, "2025-12-01", "2026-12-18")).toBe("2026-12-28");
+    expect(nextRepeat({ every: 3, unit: "day" }, "2025-12-01", "2026-12-25")).toBe("2026-12-26");
+    expect(nextRepeat({ every: 3, unit: "day" }, "2025-12-01", "2026-12-26")).toBe("2026-12-26");
+  });
+
+  it("tahun yang salah ketik tidak membuat hitungannya macet", () => {
+    const start = Date.now();
+    expect(nextRepeat({ every: 1, unit: "day" }, "0026-12-25", "2026-12-25")).toBe("2026-12-25");
+    expect(nextRepeat({ every: 1, unit: "week" }, "0026-12-25", "2026-12-25")).toBe("2026-12-25");
+    expect(nextRepeat({ every: 1, unit: "day" }, "9999-12-31", "2026-12-25")).toBeNull();
+    expect(nextRepeat({ every: 1, unit: "month", monthDay: 31 }, "9999-12-31", "2026-12-25")).toBeNull();
+    expect(Date.now() - start).toBeLessThan(500);
+  });
+
   it("bisa dijelaskan dengan kata-kata", () => {
     expect(describeRepeat({ every: 1, unit: "week", weekdays: [0, 4, 1] })).toBe("Setiap minggu, Senin, Kamis dan Minggu");
     expect(describeRepeat({ every: 2, unit: "month", monthDay: 5 })).toBe("Setiap 2 bulan, tanggal 5");

@@ -33,7 +33,7 @@ import { NewProjectDialog } from "./new-project";
 import { NewTaskProvider, useNewTask } from "./new-task";
 import { SearchDialog } from "./search-dialog";
 import { TaskPanel } from "./task-panel";
-import { TimerPill } from "./time";
+import { TimerBar, TimerPill } from "./time";
 
 interface SidebarState {
   toggle: () => void;
@@ -76,6 +76,7 @@ export function Shell() {
               <Outlet />
             </div>
           </main>
+          <TimerBar />
           <BottomNav />
         </div>
         <Sheet open={menu} onOpenChange={setMenu}>

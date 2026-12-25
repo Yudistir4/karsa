@@ -1,7 +1,7 @@
 import type { Notification } from "@karsa/shared";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
-import { CheckCheck } from "lucide-react";
+import { Bell, CheckCheck } from "lucide-react";
 import { EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -42,9 +42,15 @@ export function InboxPage() {
                 <span className={cn("mt-2 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-info")}>
                   {!n.read && <span className="sr-only">Belum dibaca</span>}
                 </span>
-                <UserAvatar id={n.actorId ?? "?"} name={nameOf(n.actorId)} />
-                <span className="min-w-0 flex-1 text-[13px]">
-                  <span className="font-medium">{nameOf(n.actorId)}</span>{" "}
+                {n.actorId ? (
+                  <UserAvatar id={n.actorId} name={nameOf(n.actorId)} />
+                ) : (
+                  <span aria-hidden className="bg-muted text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-full">
+                    <Bell className="size-3.5" />
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 text-[13px] break-words">
+                  {n.actorId && <span className="font-medium">{nameOf(n.actorId)} </span>}
                   <span className={cn(n.read && "text-muted-foreground")}>{n.text}</span>
                 </span>
                 <time dateTime={n.createdAt} className="text-muted-foreground shrink-0 text-xs">

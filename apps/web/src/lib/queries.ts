@@ -37,6 +37,7 @@ import { keepPreviousData, QueryCache, QueryClient, useMutation, useQuery, useQu
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "./api";
+import { shortDate } from "./format";
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -167,6 +168,12 @@ export const useTimeReport = (query: string) =>
     placeholderData: keepPreviousData,
   });
 
+/** Menyelesaikan tugas berulang membuat tugas berikutnya. Dikabarkan di sini, dari layar mana pun diselesaikannya. */
+function announceNext(result: unknown): void {
+  const next = (result as { next?: { dueDate: string } } | null)?.next;
+  if (next) toast.success(`Tugas berikutnya dibuat untuk ${shortDate(next.dueDate)}`);
+}
+
 /**
  * Kirim perubahan lalu segarkan data terkait. Pesan gagalnya langsung muncul sebagai notifikasi,
  * jadi pemanggil hanya mengurus kalau berhasil.
@@ -175,8 +182,9 @@ export function useSend<V, R = unknown>(send: (input: V) => Promise<R>, refresh:
   const client = useQueryClient();
   return useMutation({
     mutationFn: send,
-    onSuccess: () => {
+    onSuccess: (result) => {
       if (success) toast.success(success);
+      announceNext(result);
     },
     onError: (err) => toast.error(err.message),
     onSettled: () => Promise.all(refresh.map((key) => client.invalidateQueries({ queryKey: [key] }))),

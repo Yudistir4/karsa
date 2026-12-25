@@ -1,9 +1,45 @@
-import type { Attachment } from "@karsa/shared";
-import { and, asc, eq, isNotNull } from "drizzle-orm";
-import { isStaff, type Ctx } from "../context.ts";
-import { attachments } from "../schema.ts";
+import { updateAttachmentInput, uploadInput, type Attachment, type StorageInfo, type UploadTicket } from "@karsa/shared";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { can, isStaff, loadUser, requireEditableProject, requirePermission, type Ctx, type ProjectRow } from "../context.ts";
+import type { Db } from "../db.ts";
+import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
+import { publish } from "../lib/events.ts";
+import { newId } from "../lib/ids.ts";
+import type { Storage, Storages } from "../lib/storage.ts";
+import { attachments, leaves, settings } from "../schema.ts";
+import { logActivity } from "./feed.ts";
+import { findTask } from "./tasks.ts";
 
-export const toAttachment = (a: typeof attachments.$inferSelect): Attachment => ({
+type AttachmentRow = typeof attachments.$inferSelect;
+
+const THUMB_MIME = "image/webp";
+const MAX_THUMB_BYTES = 300_000;
+const DOWNLOAD_ONLY = "application/octet-stream";
+/** Hanya jenis ini yang dibuka di browser. SVG, HTML, dan XML bisa memuat skrip, jadi selalu diunduh. */
+const INLINE = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "application/pdf",
+  "video/mp4",
+  "video/webm",
+  "video/ogg",
+  "audio/mpeg",
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/webm",
+  "audio/ogg",
+  "audio/wav",
+  "audio/x-wav",
+  "text/plain",
+]);
+
+/** Gambar kecil disimpan di sebelah berkas aslinya. */
+export const thumbKey = (key: string) => `${key}.kecil`;
+
+export const toAttachment = (a: AttachmentRow): Attachment => ({
   id: a.id,
   name: a.name,
   mime: a.mime,
@@ -15,6 +51,29 @@ export const toAttachment = (a: typeof attachments.$inferSelect): Attachment => 
   height: a.height,
   createdAt: a.createdAt.toISOString(),
 });
+
+/** Buang folder, huruf kendali, dan penanda arah teks yang bisa menyamarkan akhiran nama berkas. */
+function cleanName(name: string): string {
+  const base = name.split(/[\\/]/).at(-1)!.replace(/[\p{Cc}\p{Cs}\u202a-\u202e\u2066-\u2069]/gu, "").trim();
+  return /^\.*$/.test(base) ? "berkas" : base;
+}
+
+function cleanMime(mime: string): string {
+  const base = mime.split(";")[0]!.trim().toLowerCase();
+  return /^[\w.+-]+\/[\w.+-]+$/.test(base) ? base : DOWNLOAD_ONLY;
+}
+
+function readableSize(bytes: number): string {
+  const mb = bytes / 1024 ** 2;
+  const format = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 1 });
+  return mb >= 1024 ? `${format(mb / 1024)} GB` : `${format(mb)} MB`;
+}
+
+function storageOf(storages: Storages, row: AttachmentRow): Storage {
+  const storage = storages.byKind[row.storage];
+  if (!storage) throw new AppError(409, "Penyimpanan tempat berkas ini berada sedang tidak terpasang. Hubungi admin.");
+  return storage;
+}
 
 /** Akses ke tugasnya sudah harus diperiksa pemanggil. */
 export async function listAttachments(ctx: Ctx, { taskId }: { taskId: string }): Promise<Attachment[]> {
@@ -33,6 +92,174 @@ export async function listAttachments(ctx: Ctx, { taskId }: { taskId: string }):
 }
 
 /** Bukti yang menempel di pengajuan izin, dikelompokkan per pengajuan. Akses ke pengajuannya sudah harus diperiksa pemanggil. */
-export async function attachmentsByLeave(_ctx: Ctx, _leaveIds: string[]): Promise<Map<string, Attachment[]>> {
-  return new Map();
+export async function attachmentsByLeave(ctx: Ctx, leaveIds: string[]): Promise<Map<string, Attachment[]>> {
+  const out = new Map<string, Attachment[]>();
+  if (!leaveIds.length) return out;
+  const rows = await ctx.db
+    .select()
+    .from(attachments)
+    .where(and(inArray(attachments.leaveId, leaveIds), isNotNull(attachments.readyAt)))
+    .orderBy(asc(attachments.createdAt));
+  for (const row of rows) out.set(row.leaveId!, [...(out.get(row.leaveId!) ?? []), toAttachment(row)]);
+  return out;
+}
+
+/** Pengajuan izin hanya terlihat oleh yang mengajukan dan yang memutuskan. */
+async function findLeave(ctx: Ctx, leaveId: string) {
+  const [leave] = await ctx.db.select().from(leaves).where(eq(leaves.id, leaveId));
+  const visible = leave && isStaff(ctx.user) && (leave.userId === ctx.user.id || can(ctx.user, "leaves.decide"));
+  if (!visible) throw notFound("Pengajuan");
+  return leave;
+}
+
+/** Lampiran yang boleh dilihat peminta. `project` null = menempel di pengajuan izin. */
+async function findAttachment(ctx: Ctx, id: string): Promise<{ row: AttachmentRow; project: ProjectRow | null }> {
+  const [row] = await ctx.db.select().from(attachments).where(eq(attachments.id, id));
+  // Unggahan yang belum selesai hanya urusan pengunggahnya.
+  if (!row || (!row.readyAt && row.userId !== ctx.user.id) || (!isStaff(ctx.user) && !row.visibleToClient)) throw notFound("Lampiran");
+  try {
+    if (row.taskId) return { row, project: (await findTask(ctx, row.taskId)).project };
+    if (row.leaveId) await findLeave(ctx, row.leaveId);
+  } catch (err) {
+    throw err instanceof AppError ? notFound("Lampiran") : err;
+  }
+  if (!row.leaveId) throw notFound("Lampiran");
+  return { row, project: null };
+}
+
+const announce = (project: ProjectRow | null) =>
+  publish(project ? { type: "project", projectId: project.id } : { type: "attendance" });
+
+const usedBytes = async (db: Db): Promise<number> => {
+  const [row] = await db.select({ n: sql<number>`coalesce(sum(${attachments.size}), 0)::float8` }).from(attachments);
+  return row!.n;
+};
+
+export async function uploadToTask(ctx: Ctx, storages: Storages, taskId: string, input: unknown): Promise<UploadTicket> {
+  const { project } = await findTask(ctx, taskId);
+  requirePermission(ctx, "comments.write");
+  if (project.archived) throw new AppError(409, "Proyek ini sudah diarsipkan");
+  return createUpload(ctx, storages, { taskId }, input);
+}
+
+export async function uploadToLeave(ctx: Ctx, storages: Storages, leaveId: string, input: unknown): Promise<UploadTicket> {
+  const leave = await findLeave(ctx, leaveId);
+  if (leave.status === "rejected" && !can(ctx.user, "leaves.decide")) throw new AppError(409, "Pengajuan ini sudah ditolak");
+  return createUpload(ctx, storages, { leaveId }, input);
+}
+
+async function createUpload(
+  ctx: Ctx,
+  storages: Storages,
+  target: { taskId: string } | { leaveId: string },
+  input: unknown,
+): Promise<UploadTicket> {
+  const { thumbSize, width, height, ...data } = parse(uploadInput, input);
+  if (data.size > storages.maxFileBytes) throw new AppError(413, `Berkas maksimal ${readableSize(storages.maxFileBytes)}`);
+  const storage = storages.primary;
+  const mime = cleanMime(data.mime);
+  const row = await ctx.db.transaction(async (tx) => {
+    // Antre di baris pengaturan, supaya beberapa unggahan bersamaan tidak lolos melewati batas total.
+    await tx.select({ id: settings.id }).from(settings).where(eq(settings.id, 1)).for("update");
+    if ((await usedBytes(tx)) + data.size > storages.limitBytes)
+      throw new AppError(409, "Penyimpanan tim sudah penuh. Hapus lampiran lama atau minta admin menambah batasnya.");
+    const [created] = await tx
+      .insert(attachments)
+      .values({
+        ...target,
+        userId: ctx.user.id,
+        name: cleanName(data.name),
+        mime,
+        size: data.size,
+        storage: storage.kind,
+        key: `${ctx.now.toISOString().slice(0, 7)}/${newId()}`,
+        hasThumb: thumbSize !== undefined,
+        width: width ?? null,
+        height: height ?? null,
+        // Berkas dari klien pasti terlihat klien; berkas tim internal kecuali sengaja dibuka.
+        visibleToClient: "taskId" in target && (!isStaff(ctx.user) || data.visibleToClient),
+        createdAt: ctx.now,
+      })
+      .returning();
+    return created!;
+  });
+  return {
+    id: row.id,
+    // Yang tidak aman dibuka juga disimpan tanpa jenis aslinya, jadi tidak pernah tampil sebagai halaman.
+    file: await storage.uploadUrl(row.key, { size: row.size, mime: INLINE.has(mime) ? mime : DOWNLOAD_ONLY }),
+    thumb: thumbSize ? await storage.uploadUrl(thumbKey(row.key), { size: thumbSize, mime: THUMB_MIME }) : null,
+  };
+}
+
+/** Dipanggil browser setelah isinya terkirim. Aman dipanggil ulang. */
+export async function finishUpload(ctx: Ctx, storages: Storages, id: string): Promise<Attachment> {
+  const { row, project } = await findAttachment(ctx, id);
+  if (row.userId !== ctx.user.id) throw notFound("Lampiran");
+  if (row.readyAt) return toAttachment(row);
+  const storage = storageOf(storages, row);
+  const [file, thumb] = await Promise.all([storage.head(row.key), row.hasThumb ? storage.head(thumbKey(row.key)) : null]);
+  if (file?.size !== row.size) throw new AppError(409, "Berkasnya belum sampai dengan utuh. Coba unggah lagi.");
+  const ready = await ctx.db.transaction(async (tx) => {
+    const [changed] = await tx
+      .update(attachments)
+      .set({ readyAt: ctx.now, hasThumb: thumb !== null && thumb.size <= MAX_THUMB_BYTES })
+      .where(and(eq(attachments.id, id), isNull(attachments.readyAt)))
+      .returning();
+    if (changed && project)
+      await logActivity(tx, ctx, { projectId: project.id, taskId: changed.taskId, text: `melampirkan ${row.name}` });
+    return changed;
+  });
+  // Kalah cepat dari panggilan lain yang sama: cukup kembalikan hasilnya.
+  if (!ready) return toAttachment((await findAttachment(ctx, id)).row);
+  announce(project);
+  return toAttachment(ready);
+}
+
+export async function updateAttachment(ctx: Ctx, id: string, input: unknown): Promise<void> {
+  const { row, project } = await findAttachment(ctx, id);
+  if (!project) throw new AppError(400, "Bukti izin tidak bisa dibuka untuk klien");
+  await requireEditableProject(ctx, project.id);
+  const { visibleToClient } = parse(updateAttachmentInput, input);
+  if (!visibleToClient && (await loadUser(ctx.db, row.userId))?.access.external)
+    throw new AppError(409, "Berkas dari klien selalu terlihat klien");
+  await ctx.db.update(attachments).set({ visibleToClient }).where(eq(attachments.id, id));
+  announce(project);
+}
+
+export async function deleteAttachment(ctx: Ctx, storages: Storages, id: string): Promise<void> {
+  const { row, project } = await findAttachment(ctx, id);
+  if (row.userId !== ctx.user.id && !can(ctx.user, project ? "comments.moderate" : "leaves.decide"))
+    throw forbidden("Hanya pengunggahnya yang bisa menghapus");
+  // Isinya dulu: kalau gagal, barisnya masih ada dan bisa dicoba lagi.
+  await storageOf(storages, row).remove([row.key, thumbKey(row.key)]);
+  await ctx.db.delete(attachments).where(eq(attachments.id, id));
+  if (row.readyAt) announce(project);
+}
+
+/** Alamat sementara untuk membaca isinya. */
+export async function fileUrl(ctx: Ctx, storages: Storages, id: string, download: boolean): Promise<string> {
+  const { row } = await findAttachment(ctx, id);
+  if (!row.readyAt) throw notFound("Lampiran");
+  const safe = INLINE.has(row.mime);
+  return storageOf(storages, row).downloadUrl(row.key, {
+    name: row.name,
+    mime: !safe ? DOWNLOAD_ONLY : row.mime === "text/plain" ? "text/plain; charset=utf-8" : row.mime,
+    inline: safe && !download,
+  });
+}
+
+export async function thumbUrl(ctx: Ctx, storages: Storages, id: string): Promise<string> {
+  const { row } = await findAttachment(ctx, id);
+  if (!row.readyAt || !row.hasThumb) throw notFound("Gambar");
+  return storageOf(storages, row).downloadUrl(thumbKey(row.key), { name: `${row.name}.webp`, mime: THUMB_MIME, inline: true });
+}
+
+export async function storageInfo(ctx: Ctx, storages: Storages): Promise<StorageInfo> {
+  requirePermission(ctx, "workspace.manage");
+  return {
+    driver: storages.primary.kind,
+    usedBytes: await usedBytes(ctx.db),
+    limitBytes: storages.limitBytes,
+    maxFileBytes: storages.maxFileBytes,
+  };
 }

@@ -3,6 +3,7 @@ import { Field, Section } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { accessSummary } from "@/lib/permissions";
 import { useMe, useSend } from "@/lib/queries";
 
 export function Profile() {
@@ -28,6 +29,9 @@ export function Profile() {
         >
           <Field label="Nama">{(id) => <Input id={id} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}</Field>
           <Field label="Email">{(id) => <Input id={id} value={me.email} disabled />}</Field>
+          <Field label="Peran" hint={me.external ? null : accessSummary(me)}>
+            {(id) => <Input id={id} value={me.roleName} disabled />}
+          </Field>
           <Button type="submit" className="justify-self-start" disabled={!name.trim() || name === me.name || saveName.isPending}>
             Simpan
           </Button>

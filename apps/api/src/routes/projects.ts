@@ -33,14 +33,12 @@ export function projectRoutes(app: App): void {
   });
 
   app.get("/api/tasks/:id", async (c) => c.json(await tasks.getTask(c.var.ctx, c.req.param("id"))));
-  app.patch("/api/tasks/:id", async (c) => {
-    await tasks.updateTask(c.var.ctx, c.req.param("id"), await body(c));
-    return c.json(OK);
-  });
-  app.post("/api/tasks/:id/move", async (c) => {
-    await tasks.moveTask(c.var.ctx, c.req.param("id"), await body(c));
-    return c.json(OK);
-  });
+  app.patch("/api/tasks/:id", async (c) =>
+    c.json(await tasks.updateTask(c.var.ctx, c.req.param("id"), await body(c))),
+  );
+  app.post("/api/tasks/:id/move", async (c) =>
+    c.json(await tasks.moveTask(c.var.ctx, c.req.param("id"), await body(c))),
+  );
   app.delete("/api/tasks/:id", async (c) => {
     await tasks.deleteTask(c.var.ctx, c.req.param("id"));
     return c.json(OK);

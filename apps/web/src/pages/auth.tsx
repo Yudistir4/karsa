@@ -1,4 +1,3 @@
-import type { SetupInput } from "@karsa/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -6,7 +5,8 @@ import { EmptyState, Skeleton } from "@/components/common";
 import { Field } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { useAppState } from "@/lib/queries";
 
 function Frame({ title, description, children }: { title: string; description: ReactNode; children: ReactNode }) {
   return (
@@ -25,7 +25,8 @@ function Frame({ title, description, children }: { title: string; description: R
 function useSignIn(path: string, target?: string) {
   return useMutation({
     mutationFn: (input: object) => api.post(path, input),
-    onSuccess: () => (target ? location.assign(target) : location.reload()),
+    // Diganti, bukan ditambah: kode dan undangan yang sudah dipakai tidak perlu tertinggal di riwayat browser.
+    onSuccess: () => (target ? location.replace(target) : location.reload()),
   });
 }
 
@@ -48,11 +49,41 @@ const NewPassword = () => (
   </Field>
 );
 
+/** Dibaca sekali saat aplikasi dimuat, sebelum alamatnya dirapikan router: kode yang hanya angka bisa berubah bentuk. */
+const linkCode = new URLSearchParams(location.search).get("kode")?.trim() ?? "";
+
 export function SetupPage() {
-  const send = useSignIn("/auth/setup");
+  const needsCode = useAppState().data?.needsSetupCode ?? false;
+  const send = useSignIn("/auth/setup", "/");
+  // Kode di link yang salah harus bisa dibetulkan tanpa membuka ulang linknya.
+  const wrongCode = send.error instanceof ApiError && send.error.status === 403;
+  const [typing, setTyping] = useState(!linkCode);
   return (
     <Frame title="Siapkan tempat kerja timmu" description="Akun pertama ini jadi pemilik. Anggota lain diundang setelahnya.">
-      <form className="grid gap-4" onSubmit={(e) => send.mutate(values(e) as unknown as SetupInput)}>
+      <form
+        className="grid gap-4"
+        onSubmit={(e) => {
+          send.mutate(needsCode ? { code: linkCode, ...values(e) } : values(e));
+        }}
+      >
+        {needsCode && (typing || wrongCode) && (
+          <Field label="Kode penyiapan" hint="Ada di link yang diberikan saat aplikasi ini dipasang, setelah tulisan “kode=”.">
+            {(id) => (
+              <Input
+                id={id}
+                name="code"
+                required
+                maxLength={100}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                defaultValue={linkCode}
+                aria-invalid={wrongCode}
+                onChange={() => setTyping(true)}
+              />
+            )}
+          </Field>
+        )}
         <Field label="Nama tim atau perusahaan">{(id) => <Input id={id} name="workspaceName" required maxLength={60} autoFocus />}</Field>
         <Field label="Namamu">{(id) => <Input id={id} name="name" autoComplete="name" required maxLength={80} />}</Field>
         <Field label="Email">{(id) => <Input id={id} name="email" type="email" autoComplete="email" required />}</Field>

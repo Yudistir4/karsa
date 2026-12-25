@@ -11,11 +11,12 @@ import {
   type Project,
   type PublicTimeline,
 } from "@karsa/shared";
-import { and, asc, count, eq, isNotNull, isNull, max } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, max } from "drizzle-orm";
 import {
   can,
   canManageProject,
   getSettings,
+  isStaff,
   projectScope,
   requireManagedProject,
   requirePermission,
@@ -28,7 +29,7 @@ import type { Db } from "../db.ts";
 import { AppError, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
 import { newSecret } from "../lib/ids.ts";
-import { columns, labels, projectMembers, projects, tasks } from "../schema.ts";
+import { columns, labels, projectMembers, projects, taskLabels, tasks } from "../schema.ts";
 import { logActivity } from "./feed.ts";
 import { projectLinks } from "./relations.ts";
 import { loadCards } from "./tasks.ts";
@@ -105,7 +106,8 @@ export async function getBoard(ctx: Ctx, projectId: string): Promise<Board> {
     listColumns(ctx.db, projectId),
     loadCards(ctx, eq(tasks.projectId, projectId)),
     progress(ctx.db, projectId),
-    projectLinks(ctx.db, projectId),
+    // Kaitan antar tugas urusan dalam tim, sama seperti di panel tugasnya.
+    isStaff(ctx.user) ? projectLinks(ctx.db, projectId) : [],
   ]);
   return {
     project: toProject(project, totals.get(projectId), ctx.user),
@@ -207,11 +209,21 @@ export async function deleteColumn(ctx: Ctx, columnId: string): Promise<void> {
 }
 
 export async function listLabels(ctx: Ctx): Promise<Label[]> {
-  return ctx.db.select().from(labels).orderBy(asc(labels.name));
+  const rows = await ctx.db.select().from(labels).orderBy(asc(labels.name));
+  const scope = isStaff(ctx.user) ? null : await projectScope(ctx.db, ctx.user);
+  if (!scope) return rows;
+  // Orang luar hanya menerima label yang menempel di tugas yang bisa dia buka; nama label lain urusan tim.
+  const used = await ctx.db
+    .selectDistinct({ id: taskLabels.labelId })
+    .from(taskLabels)
+    .innerJoin(tasks, eq(tasks.id, taskLabels.taskId))
+    .where(inArray(tasks.projectId, [...scope]));
+  return rows.filter((label) => used.some((u) => u.id === label.id));
 }
 
+/** Dibuat sambil mengisi tugas, atau dari pengaturan tim. */
 export async function createLabel(ctx: Ctx, input: unknown): Promise<Label> {
-  requirePermission(ctx, "tasks.edit");
+  if (!can(ctx.user, "workspace.manage")) requirePermission(ctx, "tasks.edit");
   const [row] = await ctx.db.insert(labels).values(parse(labelInput, input)).onConflictDoNothing().returning();
   if (!row) throw new AppError(409, "Label dengan nama itu sudah ada");
   publish({ type: "workspace" });

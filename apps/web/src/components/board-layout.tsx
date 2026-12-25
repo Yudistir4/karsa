@@ -125,7 +125,7 @@ export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
       const below = beforeId ? byId.get(beforeId)?.position : undefined;
       const lowest = Math.max(0, ...old.tasks.filter((t) => t.columnId === columnId).map((t) => t.position));
       const position = below === undefined ? lowest + 1 : above === undefined ? below - 1 : (above + below) / 2;
-      return { ...old, tasks: old.tasks.map((t) => (t.id === id ? { ...t, columnId, done, position } : t)) };
+      return { ...old, tasks: old.tasks.map((t) => (t.id === id ? { ...t, columnId, done, position, blocked: t.blocked && !done } : t)) };
     });
     move.mutate({ id, columnId, beforeId });
   };

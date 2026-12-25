@@ -92,6 +92,13 @@ async function approvedLeave(db: Db, userId: string, date: string): Promise<Leav
   return row?.type ?? null;
 }
 
+/** Hari libur dan hari izin yang disetujui tidak punya jam masuk, jadi yang tetap datang tidak bisa terlambat. */
+async function canBeLate(db: Db, settings: SettingsRow, userId: string, date: string): Promise<boolean> {
+  if (!settings.workDays.includes(weekday(date))) return false;
+  const [holiday, leave] = await Promise.all([isHoliday(db, date), approvedLeave(db, userId, date)]);
+  return !holiday && !leave;
+}
+
 export async function today(ctx: Ctx): Promise<AttendanceToday> {
   requireStaff(ctx);
   const settings = await getSettings(ctx.db);
@@ -141,7 +148,7 @@ export async function checkIn(ctx: Ctx, input: unknown): Promise<Attendance> {
       throw new AppError(400, `Kamu ${distanceM} m dari kantor. Pilih WFH atau Luar kantor kalau memang tidak di kantor.`);
   }
 
-  const workday = settings.workDays.includes(weekday(date)) && !(await isHoliday(ctx.db, date));
+  const countLate = await canBeLate(ctx.db, settings, ctx.user.id, date);
   const [row] = await ctx.db
     .insert(attendance)
     .values({
@@ -149,7 +156,7 @@ export async function checkIn(ctx: Ctx, input: unknown): Promise<Attendance> {
       date,
       mode: data.mode,
       checkInAt: ctx.now,
-      lateMin: workday ? lateMinutes(ctx.now, settings) : 0,
+      lateMin: countLate ? lateMinutes(ctx.now, settings) : 0,
       inLat: data.lat ?? null,
       inLng: data.lng ?? null,
       distanceM,
@@ -294,7 +301,7 @@ export async function teamRecap(ctx: Ctx, monthValue: string): Promise<TeamRecap
   };
 }
 
-function csvCell(value: string | number): string {
+export function csvCell(value: string | number): string {
   let text = String(value);
   // Nama yang diawali = + - @ bisa dibaca Excel sebagai rumus.
   if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
@@ -338,12 +345,12 @@ export async function correct(ctx: Ctx, input: unknown): Promise<Attendance> {
   }
   if (checkInAt > ctx.now || (checkOutAt && checkOutAt > ctx.now)) throw new AppError(400, "Jamnya belum terjadi");
 
-  const workday = settings.workDays.includes(weekday(data.date)) && !(await isHoliday(ctx.db, data.date));
+  const countLate = await canBeLate(ctx.db, settings, data.userId, data.date);
   const values = {
     mode: data.mode,
     checkInAt,
     checkOutAt,
-    lateMin: workday ? lateMinutes(checkInAt, settings) : 0,
+    lateMin: countLate ? lateMinutes(checkInAt, settings) : 0,
     note: data.note,
     correctedBy: ctx.user.id,
   };

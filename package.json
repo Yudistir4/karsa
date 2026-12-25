@@ -4,13 +4,17 @@
   "version": "0.1.0",
   "type": "module",
   "packageManager": "pnpm@10.14.0",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "pnpm --parallel --filter ./apps/* dev",
     "build": "pnpm --filter @karsa/web build",
     "start": "pnpm --filter @karsa/api start",
     "seed": "pnpm --filter @karsa/api seed",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "kirim": "node deploy/kirim.mjs",
+    "cek-r2": "pnpm --filter @karsa/api cek-r2"
   }
 }

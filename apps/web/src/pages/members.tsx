@@ -1,11 +1,11 @@
 import type { InviteInput, Member, UpdateMemberInput } from "@karsa/shared";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { cn } from "cn";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { KeyRound, UserPlus, X } from "lucide-react";
 import { useState } from "react";
-import { LoadError, Skeleton, UserAvatar } from "@/components/common";
+import { EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
 import { CopyField, Field } from "@/components/form";
 import { PageHeader } from "@/components/shell";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { ago, shortDate } from "@/lib/format";
+import { accessSummary } from "@/lib/permissions";
 import { can, useInvites, useMe, useMembers, useProjects, useRoles, useSend } from "@/lib/queries";
 
 function access(m: Member, projectName: (id: string) => string) {
@@ -31,24 +32,84 @@ export function MembersPage() {
   const { data: members, error, refetch } = useMembers();
   const { data: invites = [] } = useInvites(admin);
   const { data: projects = [] } = useProjects();
+  const { data: roles = [] } = useRoles();
   const [editing, setEditing] = useState<Member | null>(null);
+  const [query, setQuery] = useState("");
   const cancel = useSend((id: string) => api.delete(`/invites/${id}`), ["invites"], "Undangan dibatalkan");
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? "–";
   const setInviting = (open: boolean) => void navigate({ to: "/anggota", search: open ? { undang: true } : {}, replace: true });
 
+  const words = query.trim().toLowerCase();
+  const found = members?.filter((m) => [m.name, m.email, m.roleName].some((text) => text.toLowerCase().includes(words))) ?? [];
+  const inactive = found.filter((m) => !m.active);
+  // Orang hanya bisa membagikan proyek yang bisa dia buka sendiri.
+  const sharesAll = members?.find((m) => m.id === me.id)?.allProjects ?? false;
+  const row = (m: Member) => (
+    <tr key={m.id} className="[&>td]:border-b [&>td]:px-4 [&>td]:py-2.5">
+      {/* max-w-0 membuat nama dan email yang panjang terpotong, bukan melebarkan halaman di HP. */}
+      <td className="w-full max-w-0 md:w-auto md:max-w-72">
+        <span className="flex items-center gap-2.5">
+          <UserAvatar id={m.id} name={m.name} className="size-8 text-xs" />
+          <span className="min-w-0">
+            <span className="block truncate font-medium">
+              {m.name}
+              {m.id === me.id && <span className="text-muted-foreground font-normal"> (kamu)</span>}
+            </span>
+            <span className="text-muted-foreground block truncate text-xs">{m.email}</span>
+          </span>
+        </span>
+      </td>
+      <td className={cn("max-w-28 md:max-w-48", !m.active && "text-muted-foreground")}>
+        <span className="block truncate">{m.roleName}</span>
+        {m.active && !m.external && !m.tracked && <span className="text-muted-foreground block text-xs">Tidak ikut absensi</span>}
+      </td>
+      <td className="text-muted-foreground hidden md:table-cell">{access(m, projectName)}</td>
+      <td className="text-muted-foreground hidden lg:table-cell">{shortDate(m.createdAt.slice(0, 10))}</td>
+      {admin && (
+        <td className="text-right">
+          {(m.manageable || !m.external) && (
+            <Button variant="ghost" size="sm" aria-label={`Atur ${m.name}`} onClick={() => setEditing(m)}>
+              Atur
+            </Button>
+          )}
+        </td>
+      )}
+    </tr>
+  );
+
   return (
     <>
       <PageHeader title="Anggota">
+        {can(me, "roles.manage") && (
+          <Button variant="ghost" size="sm" className="text-muted-foreground" asChild>
+            <Link to="/pengaturan" search={{ tab: "peran" }}>
+              Atur peran
+            </Link>
+          </Button>
+        )}
         {admin && (
           <Button size="sm" onClick={() => setInviting(true)}>
             <UserPlus /> Undang
           </Button>
         )}
       </PageHeader>
+      {members && members.length > 8 && (
+        <div className="shrink-0 border-b px-4 py-2">
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Cari nama, email, atau peran"
+            aria-label="Cari anggota"
+            className="h-8 sm:max-w-72"
+          />
+        </div>
+      )}
       <div className="thin-scroll flex-1 overflow-y-auto">
         {error && <LoadError error={error} retry={() => void refetch()} />}
         {!members && !error && <Skeleton className="m-4 h-60" />}
-        {members && (
+        {members && !found.length && <EmptyState title="Tidak ada yang cocok">Coba kata lain, atau kosongkan pencariannya.</EmptyState>}
+        {found.length > 0 && (
           <table className="w-full text-[13px]">
             <thead className="text-muted-foreground bg-muted sticky top-0 z-10 text-xs">
               <tr className="[&>th]:h-9 [&>th]:border-b [&>th]:px-4 [&>th]:text-left [&>th]:font-medium">
@@ -67,41 +128,17 @@ export function MembersPage() {
                 )}
               </tr>
             </thead>
-            <tbody>
-              {members.map((m) => (
-                <tr key={m.id} className="[&>td]:border-b [&>td]:px-4 [&>td]:py-2.5">
-                  <td>
-                    <span className="flex items-center gap-2.5">
-                      <UserAvatar id={m.id} name={m.name} className="size-8 text-xs" />
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">
-                          {m.name}
-                          {m.id === me.id && <span className="text-muted-foreground font-normal"> (kamu)</span>}
-                        </span>
-                        <span className="text-muted-foreground block truncate text-xs">{m.email}</span>
-                      </span>
-                    </span>
-                  </td>
-                  <td>
-                    {m.active ? m.roleName : <Badge variant="secondary">Nonaktif</Badge>}
-                    {m.active && !m.external && !m.tracked && (
-                      <span className="text-muted-foreground block text-xs">Tidak ikut absensi</span>
-                    )}
-                  </td>
-                  <td className="text-muted-foreground hidden md:table-cell">{access(m, projectName)}</td>
-                  <td className="text-muted-foreground hidden lg:table-cell">{shortDate(m.createdAt.slice(0, 10))}</td>
-                  {admin && (
-                    <td className="text-right">
-                      {(m.manageable || !m.external) && (
-                        <Button variant="ghost" size="sm" onClick={() => setEditing(m)}>
-                          Atur
-                        </Button>
-                      )}
-                    </td>
-                  )}
+            <tbody>{found.filter((m) => m.active).map(row)}</tbody>
+            {inactive.length > 0 && (
+              <tbody>
+                <tr>
+                  <th scope="rowgroup" colSpan={5} className="text-muted-foreground border-b px-4 pt-6 pb-2 text-left text-xs font-medium">
+                    Nonaktif ({inactive.length})
+                  </th>
                 </tr>
-              ))}
-            </tbody>
+                {inactive.map(row)}
+              </tbody>
+            )}
           </table>
         )}
         {invites.length > 0 && (
@@ -114,9 +151,17 @@ export function MembersPage() {
                     {i.email ?? "Siapa pun yang memegang link"} <span className="text-muted-foreground">· {i.roleName}</span>
                   </span>
                   <span className="text-muted-foreground text-xs">s.d. {shortDate(i.expiresAt.slice(0, 10))}</span>
-                  <Button variant="ghost" size="icon-xs" aria-label="Batalkan undangan" onClick={() => cancel.mutate(i.id)}>
-                    <X />
-                  </Button>
+                  {roles.find((r) => r.id === i.role)?.assignable && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={`Batalkan undangan ${i.email ?? i.roleName}`}
+                      disabled={cancel.isPending}
+                      onClick={() => cancel.mutate(i.id)}
+                    >
+                      <X />
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -124,19 +169,22 @@ export function MembersPage() {
         )}
       </div>
 
-      <Dialog open={admin && undang === true} onOpenChange={setInviting}>
-        <DialogContent className="sm:max-w-md">
-          <InviteForm close={() => setInviting(false)} />
+      <Dialog open={admin && undang === true && members !== undefined} onOpenChange={setInviting}>
+        <DialogContent className={DIALOG}>
+          <InviteForm sharesAll={sharesAll} close={() => setInviting(false)} />
         </DialogContent>
       </Dialog>
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
-        <DialogContent className="sm:max-w-md">
-          {editing && <MemberForm key={editing.id} member={editing} close={() => setEditing(null)} />}
+        <DialogContent className={DIALOG}>
+          {editing && <MemberForm key={editing.id} member={editing} sharesAll={sharesAll} close={() => setEditing(null)} />}
         </DialogContent>
       </Dialog>
     </>
   );
 }
+
+/** Isinya bisa lebih tinggi dari layar HP. */
+const DIALOG = "max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md";
 
 interface Access {
   role: string;
@@ -144,17 +192,22 @@ interface Access {
   projectIds: string[];
 }
 
-function AccessFields({ value, onChange }: { value: Access; onChange: (value: Access) => void }) {
+function AccessFields({ value, sharesAll, onChange }: { value: Access; sharesAll: boolean; onChange: (value: Access) => void }) {
   const { data: projects = [] } = useProjects();
   const { data: roles = [] } = useRoles();
   const chosen = roles.find((r) => r.id === value.role);
   const seesAll = chosen?.permissions.includes("projects.all") ?? false;
   const pickProjects = chosen !== undefined && !seesAll && (chosen.external || !value.allProjects);
+  const pickRole = (role: string) => {
+    // Yang boleh dilihat orang luar selalu dipilih dari awal, bukan terbawa dari proyek internalnya.
+    const leaves = roles.find((r) => r.id === role)?.external && !chosen?.external;
+    onChange({ ...value, role, projectIds: leaves ? [] : value.projectIds });
+  };
   return (
     <>
-      <Field label="Peran">
+      <Field label="Peran" hint={chosen && accessSummary(chosen)}>
         {(id) => (
-          <Select value={value.role} onValueChange={(role) => onChange({ ...value, role })}>
+          <Select value={value.role} onValueChange={pickRole}>
             <SelectTrigger id={id} className="w-full">
               <SelectValue />
             </SelectTrigger>
@@ -170,7 +223,7 @@ function AccessFields({ value, onChange }: { value: Access; onChange: (value: Ac
           </Select>
         )}
       </Field>
-      {chosen && !chosen.external && !seesAll && (
+      {chosen && !chosen.external && !seesAll && sharesAll && (
         <Label className="gap-3 text-[13px] font-normal">
           <Switch checked={value.allProjects} onCheckedChange={(allProjects) => onChange({ ...value, allProjects })} />
           Bisa membuka semua proyek
@@ -199,11 +252,15 @@ function AccessFields({ value, onChange }: { value: Access; onChange: (value: Ac
   );
 }
 
-function InviteForm({ close }: { close: () => void }) {
-  const { data: roles = [] } = useRoles();
+function InviteForm({ sharesAll, close }: { sharesAll: boolean; close: () => void }) {
+  const me = useMe();
+  const { data: roles } = useRoles();
   const [email, setEmail] = useState("");
-  const [value, setValue] = useState<Access>({ role: "member", allProjects: true, projectIds: [] });
+  const [value, setValue] = useState<Access>({ role: "", allProjects: sharesAll, projectIds: [] });
   const create = useSend((input: InviteInput) => api.post<{ url: string }>("/invites", input), ["invites"]);
+  const choices = roles?.filter((r) => r.assignable) ?? [];
+  const chosen =
+    choices.find((r) => r.id === value.role) ?? choices.find((r) => r.id === "member") ?? choices.find((r) => !r.external) ?? choices[0];
   if (create.data)
     return (
       <>
@@ -220,19 +277,46 @@ function InviteForm({ close }: { close: () => void }) {
         </DialogFooter>
       </>
     );
+  const header = (
+    <DialogHeader>
+      <DialogTitle>Undang orang</DialogTitle>
+      <DialogDescription>Kamu akan mendapat link untuk dikirim sendiri.</DialogDescription>
+    </DialogHeader>
+  );
+  if (!roles)
+    return (
+      <>
+        {header}
+        <Skeleton className="h-40" />
+      </>
+    );
+  if (!chosen)
+    return (
+      <>
+        {header}
+        <p className="text-[13px] text-pretty">
+          Belum ada peran yang bisa kamu berikan. Kamu hanya bisa mengundang orang ke peran yang aksesnya di bawah peranmu.{" "}
+          {can(me, "roles.manage") ? (
+            <Link to="/pengaturan" search={{ tab: "peran" }} className="font-medium underline underline-offset-4">
+              Buat peran
+            </Link>
+          ) : (
+            "Minta pemilik membuatkannya."
+          )}
+        </p>
+      </>
+    );
+  const access = { ...value, role: chosen.id };
   return (
     <form
       className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        create.mutate({ email, ...value });
+        create.mutate({ email, ...access });
       }}
     >
-      <DialogHeader>
-        <DialogTitle>Undang orang</DialogTitle>
-        <DialogDescription>Kamu akan mendapat link untuk dikirim sendiri.</DialogDescription>
-      </DialogHeader>
-      <AccessFields value={value} onChange={setValue} />
+      {header}
+      <AccessFields value={access} sharesAll={sharesAll} onChange={setValue} />
       <Field label="Email" hint="Boleh kosong. Kalau diisi, undangan hanya bisa dipakai dengan email ini.">
         {(id) => <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />}
       </Field>
@@ -240,7 +324,7 @@ function InviteForm({ close }: { close: () => void }) {
         <Button type="button" variant="outline" onClick={close}>
           Batal
         </Button>
-        <Button type="submit" disabled={create.isPending || (roles.find((r) => r.id === value.role)?.external && !value.projectIds.length)}>
+        <Button type="submit" disabled={create.isPending || (chosen.external && !value.projectIds.length)}>
           Buat link
         </Button>
       </DialogFooter>
@@ -248,14 +332,16 @@ function InviteForm({ close }: { close: () => void }) {
   );
 }
 
-function MemberForm({ member, close }: { member: Member; close: () => void }) {
+function MemberForm({ member, sharesAll, close }: { member: Member; sharesAll: boolean; close: () => void }) {
+  const { data: roles = [] } = useRoles();
   const canManage = member.manageable;
   const [value, setValue] = useState<Access>({
     role: member.role,
     allProjects: member.allProjects,
     projectIds: member.projectIds,
   });
-  const [tracked, setTracked] = useState(member.tracked);
+  // Klien yang dijadikan anggota tim ikut absensi, kecuali dimatikan.
+  const [tracked, setTracked] = useState(member.external || member.tracked);
   const [active, setActive] = useState(member.active);
   const save = useSend(
     (input: UpdateMemberInput) => api.patch(`/members/${member.id}`, input),
@@ -263,6 +349,7 @@ function MemberForm({ member, close }: { member: Member; close: () => void }) {
     "Perubahan disimpan",
   );
   const reset = useSend(() => api.post<{ password: string }>(`/members/${member.id}/reset-password`), []);
+  const external = roles.find((r) => r.id === value.role)?.external ?? member.external;
   return (
     <form
       className="grid gap-4"
@@ -277,8 +364,13 @@ function MemberForm({ member, close }: { member: Member; close: () => void }) {
           {member.roleName} · bergabung {ago(member.createdAt)}
         </DialogDescription>
       </DialogHeader>
-      {canManage && <AccessFields value={value} onChange={setValue} />}
-      {!member.external && (
+      {canManage && <AccessFields value={value} sharesAll={sharesAll} onChange={setValue} />}
+      {external && !member.external && (
+        <p className="text-warn text-xs text-pretty">
+          Dia jadi orang luar tim: tidak ikut absensi lagi, tugas yang dia pegang dilepas, dan kunci MCP-nya dihapus.
+        </p>
+      )}
+      {!external && (
         <Label className="gap-3 text-[13px] font-normal">
           <Switch checked={tracked} onCheckedChange={setTracked} />
           Ikut absensi
@@ -290,6 +382,9 @@ function MemberForm({ member, close }: { member: Member; close: () => void }) {
             <Switch checked={active} onCheckedChange={setActive} />
             {active ? "Akun aktif" : "Akun nonaktif, tidak bisa masuk"}
           </Label>
+          {member.active && !active && (
+            <p className="text-warn text-xs text-pretty">Dia langsung keluar dari semua perangkat, dan tugas yang dia pegang dilepas.</p>
+          )}
           <div className="border-t pt-4">
             {reset.data ? (
               <>
@@ -308,7 +403,7 @@ function MemberForm({ member, close }: { member: Member; close: () => void }) {
         <Button type="button" variant="outline" onClick={close}>
           Batal
         </Button>
-        <Button type="submit" disabled={save.isPending}>
+        <Button type="submit" disabled={save.isPending || (canManage && active && external && !value.projectIds.length)}>
           Simpan
         </Button>
       </DialogFooter>

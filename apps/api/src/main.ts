@@ -34,10 +34,11 @@ const dist = resolve(env.root, "apps/web/dist");
 if (existsSync(dist)) {
   app.use(
     "/assets/*",
-    serveStatic({ root: dist, onFound: (_, c) => c.header("Cache-Control", "public, max-age=31536000, immutable") }),
+    serveStatic({ root: dist, precompressed: true, onFound: (_, c) => c.header("Cache-Control", "public, max-age=31536000, immutable") }),
   );
-  app.use("*", serveStatic({ root: dist }));
-  app.get("*", async (c) => c.html(await readFile(resolve(dist, "index.html"), "utf8")));
+  app.use("*", serveStatic({ root: dist, precompressed: true }));
+  // Halaman awal selalu ditanyakan ulang, supaya versi baru langsung terpakai.
+  app.get("*", async (c) => c.html(await readFile(resolve(dist, "index.html"), "utf8"), 200, { "Cache-Control": "no-cache" }));
 }
 
 const server = serve({ fetch: app.fetch, port: env.port, hostname: env.host }, (info) =>

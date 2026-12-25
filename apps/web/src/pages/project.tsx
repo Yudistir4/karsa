@@ -38,6 +38,9 @@ import { activeFilters, DEFAULT_VIEW, LAYOUTS, NOBODY, visibleTasks, type Layout
 import { PRIORITY_LABEL, today } from "@/lib/format";
 import { can, isStaff, TASK_KEYS, useBoard, useLabels, useMe, usePeople, useSend } from "@/lib/queries";
 
+/** Ditambah saringan "hanya yang menunggu", yang hanya ada untuk tim. */
+type View = ViewOptions & { blocked?: boolean };
+
 export function ProjectPage() {
   const { projectId } = useParams({ from: "/app/proyek/$projectId" });
   // Kunci per proyek supaya saringan dan pencarian tidak terbawa ke proyek lain.
@@ -51,11 +54,14 @@ function ProjectView({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
   const newTask = useNewTask();
   const panel = useTaskPanel();
-  const [view, setView] = useStored<ViewOptions>(`karsa-tampilan-${projectId}`, DEFAULT_VIEW);
+  const [view, setView] = useStored<View>(`karsa-tampilan-${projectId}`, DEFAULT_VIEW);
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const now = today();
-  const tasks = useMemo(() => visibleTasks(board?.tasks ?? [], view, query, now), [board?.tasks, view, query, now]);
+  const tasks = useMemo(
+    () => visibleTasks(board?.tasks ?? [], view, query, now).filter((t) => !view.blocked || t.blocked),
+    [board?.tasks, view, query, now],
+  );
   const reschedule = useSend(
     ({ id, ...dates }: { id: string; startDate: string; dueDate: string }) => api.patch(`/tasks/${id}`, dates),
     TASK_KEYS,
@@ -199,7 +205,13 @@ function Content({
   if (view.layout === "kalender") return <CalendarLayout projectId={projectId} tasks={tasks} canEdit={canEdit} onOpen={onOpen} />;
   if (view.layout === "gantt")
     return (
-      <Gantt tasks={tasks} today={today()} onOpen={onOpen} {...(canEdit ? { onChange: (id, dates) => onReschedule({ id, ...dates }) } : {})} />
+      <Gantt
+        tasks={tasks}
+        links={board.links}
+        today={today()}
+        onOpen={onOpen}
+        {...(canEdit ? { onChange: (id, dates) => onReschedule({ id, ...dates }) } : {})}
+      />
     );
   return <BoardLayout board={board} tasks={tasks} canEdit={canEdit} manual={view.sort === "manual"} onOpen={onOpen} />;
 }
@@ -221,10 +233,11 @@ function Backlog({ tasks, onOpen }: { tasks: Board["tasks"]; onOpen: (id: string
 
 const toggled = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 
-function FilterMenu({ view, onChange }: { view: ViewOptions; onChange: (view: ViewOptions) => void }) {
+function FilterMenu({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+  const me = useMe();
   const { data: people = [] } = usePeople();
   const { data: labels = [] } = useLabels();
-  const count = activeFilters(view);
+  const count = activeFilters(view) + (view.blocked ? 1 : 0);
   const tick = (on: boolean) => on && <Check className="ml-auto" />;
   const dues = [
     ["late", "Lewat tenggat"],
@@ -249,6 +262,13 @@ function FilterMenu({ view, onChange }: { view: ViewOptions; onChange: (view: Vi
                 </CommandItem>
               ))}
             </CommandGroup>
+            {isStaff(me) && (
+              <CommandGroup heading="Kaitan">
+                <CommandItem onSelect={() => onChange({ ...view, blocked: !view.blocked })}>
+                  Menunggu tugas lain {tick(view.blocked === true)}
+                </CommandItem>
+              </CommandGroup>
+            )}
             <CommandGroup heading="Penanggung jawab">
               <CommandItem value={NOBODY} onSelect={() => onChange({ ...view, assignees: toggled(view.assignees, NOBODY) })}>
                 Belum ada {tick(view.assignees.includes(NOBODY))}
@@ -288,7 +308,7 @@ function FilterMenu({ view, onChange }: { view: ViewOptions; onChange: (view: Vi
               variant="ghost"
               size="sm"
               className="w-full"
-              onClick={() => onChange({ ...view, assignees: [], priorities: [], labels: [], due: "all" })}
+              onClick={() => onChange({ ...view, assignees: [], priorities: [], labels: [], due: "all", blocked: false })}
             >
               Hapus saringan
             </Button>
@@ -307,7 +327,7 @@ const LAYOUT: Record<Layout, [LucideIcon, string]> = {
 };
 const SORTS: Record<SortBy, string> = { manual: "Urutan manual", priority: "Prioritas", due: "Tenggat", title: "Judul" };
 
-function DisplayMenu({ view, onChange }: { view: ViewOptions; onChange: (view: ViewOptions) => void }) {
+function DisplayMenu({ view, onChange }: { view: View; onChange: (view: View) => void }) {
   const [Current, name] = LAYOUT[view.layout];
   return (
     <Popover>

@@ -25,6 +25,15 @@ export type Permission = (typeof PERMISSIONS)[number];
 /** Peran untuk orang luar (klien) hanya boleh memegang ini. */
 export const EXTERNAL_PERMISSIONS: readonly Permission[] = ["comments.write"];
 
+/** Hak yang percuma tanpa hak lain. Menyalakan yang kiri selalu ikut menyalakan yang kanan. */
+export const PERMISSION_NEEDS: Partial<Record<Permission, Permission>> = {
+  "tasks.delete": "tasks.edit",
+  "attendance.edit": "attendance.view",
+};
+/** Dipakai server dan halaman peran, supaya yang tersimpan sama dengan yang terlihat. */
+export const withNeededPermissions = (chosen: readonly Permission[]): Permission[] =>
+  PERMISSIONS.filter((p) => chosen.includes(p) || chosen.some((c) => PERMISSION_NEEDS[c] === p));
+
 export const PRIORITIES = ["none", "low", "medium", "high", "urgent"] as const;
 export type Priority = (typeof PRIORITIES)[number];
 

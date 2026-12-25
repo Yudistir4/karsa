@@ -41,8 +41,9 @@ import {
   users,
 } from "../schema.ts";
 import { listAttachments } from "./attachments.ts";
-import { loadActivities, logActivity, notify } from "./feed.ts";
-import { blockedTasks, listLinks } from "./relations.ts";
+import { loadActivities, logActivity, notify, notifySystem } from "./feed.ts";
+import { announceUnblocked, blockedTasks, listLinks, unblockedBy } from "./relations.ts";
+import { cleanRepeat, createNext, repeatText, type NextTask } from "./repeat.ts";
 
 type TaskRow = typeof tasks.$inferSelect;
 
@@ -95,7 +96,7 @@ export async function loadCards(ctx: Ctx, where: SQL | undefined): Promise<TaskC
         ),
       )
       .groupBy(attachments.taskId),
-    blockedTasks(db, ids),
+    staff ? blockedTasks(db, ids) : new Set<string>(),
     staff
       ? db
           .select({ taskId: timeEntries.taskId, n: sql<number>`coalesce(sum(${timeEntries.minutes}), 0)::int` })
@@ -210,7 +211,7 @@ async function checkAssignees(db: Db, projectId: string, ids: string[]): Promise
   return unique;
 }
 
-async function canBeAssigned(db: Db, user: User, projectId: string): Promise<boolean> {
+export async function canBeAssigned(db: Db, user: User, projectId: string): Promise<boolean> {
   if (!user.active || !isStaff(user)) return false;
   const scope = await projectScope(db, user);
   return !scope || scope.has(projectId);
@@ -231,15 +232,26 @@ function checkDates(start: string | null | undefined, due: string | null | undef
 const inColumn = (projectId: string, columnId: string | null) =>
   and(eq(tasks.projectId, projectId), columnId ? eq(tasks.columnId, columnId) : isNull(tasks.columnId));
 
-async function bottomPosition(db: Db, projectId: string, columnId: string | null): Promise<number> {
+export async function bottomPosition(db: Db, projectId: string, columnId: string | null): Promise<number> {
   const [last] = await db.select({ at: max(tasks.position) }).from(tasks).where(inColumn(projectId, columnId));
   return (last?.at ?? 0) + 1024;
+}
+
+/** Ambil `count` nomor berurutan. Lewat UPDATE supaya dua tugas yang dibuat bersamaan tidak bernomor sama. */
+export async function takeNumbers(db: Db, projectId: string, count = 1): Promise<number> {
+  const [row] = await db
+    .update(projects)
+    .set({ nextNumber: sql`${projects.nextNumber} + ${count}::int` })
+    .where(eq(projects.id, projectId))
+    .returning({ next: projects.nextNumber });
+  return row!.next - count;
 }
 
 export async function createTask(ctx: Ctx, projectId: string, input: unknown): Promise<{ id: string }> {
   await requireEditableProject(ctx, projectId);
   const data = parse(taskInput, input);
   checkDates(data.startDate, data.dueDate);
+  const repeat = data.repeat ? cleanRepeat(data.repeat, { parentId: data.parentId ?? null, dueDate: data.dueDate ?? null }) : null;
 
   const created = await ctx.db.transaction(async (tx) => {
     if (data.parentId) {
@@ -263,24 +275,21 @@ export async function createTask(ctx: Ctx, projectId: string, input: unknown): P
     }
     const assigneeIds = await checkAssignees(tx, projectId, data.assigneeIds ?? []);
     const labelIds = await checkLabels(tx, data.labelIds ?? []);
-    // Nomor diambil lewat UPDATE supaya dua tugas yang dibuat bersamaan tidak bernomor sama.
-    const [numbered] = await tx
-      .update(projects)
-      .set({ nextNumber: sql`${projects.nextNumber} + 1` })
-      .where(eq(projects.id, projectId))
-      .returning({ next: projects.nextNumber });
+    const number = await takeNumbers(tx, projectId);
     const [task] = await tx
       .insert(tasks)
       .values({
         projectId,
         columnId,
         parentId: data.parentId ?? null,
-        number: numbered!.next - 1,
+        number,
         title: data.title,
         description: data.description ?? "",
         priority: data.priority ?? "none",
         startDate: data.startDate ?? null,
         dueDate: data.dueDate ?? null,
+        estimateMin: data.estimateMin ?? null,
+        repeat,
         position: await bottomPosition(tx, projectId, columnId),
         createdBy: ctx.user.id,
         createdAt: ctx.now,
@@ -303,26 +312,46 @@ export async function createTask(ctx: Ctx, projectId: string, input: unknown): P
   return { id: created.task.id };
 }
 
-export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Promise<void> {
-  const { task, project } = await findEditableTask(ctx, taskId);
-  const { assigneeIds, labelIds, columnId, ...patch } = parse(updateTaskInput, input);
-  checkDates(
-    patch.startDate === undefined ? task.startDate : patch.startDate,
-    patch.dueDate === undefined ? task.dueDate : patch.dueDate,
-  );
+export interface TaskSaved {
+  ok: true;
+  /** Diisi kalau perubahannya menyelesaikan tugas berulang, sehingga penggantinya langsung dibuat. */
+  next?: NextTask;
+}
 
-  let added: string[] = [];
-  await ctx.db.transaction(async (tx) => {
+/** Baca ulang dan kunci barisnya, supaya dua orang yang mengubah tugas yang sama di saat bersamaan antre. */
+async function lockTask(tx: Db, taskId: string): Promise<TaskRow> {
+  const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for("no key update");
+  if (!task) throw notFound("Tugas");
+  return task;
+}
+
+export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Promise<TaskSaved> {
+  const { project } = await findEditableTask(ctx, taskId);
+  const { assigneeIds, labelIds, columnId, ...patch } = parse(updateTaskInput, input);
+
+  const saved = await ctx.db.transaction(async (tx) => {
+    const task = await lockTask(tx, taskId);
     const log = (text: string) => logActivity(tx, ctx, { projectId: project.id, taskId, text });
+    const dueDate = patch.dueDate === undefined ? task.dueDate : patch.dueDate;
+    checkDates(patch.startDate === undefined ? task.startDate : patch.startDate, dueDate);
+    // Tanpa tenggat tidak ada yang bisa diulang, jadi menghapus tenggat ikut mematikan pengulangannya.
+    const wanted = patch.repeat === undefined ? (dueDate ? task.repeat : null) : patch.repeat;
+    const repeat = wanted && cleanRepeat(wanted, { parentId: task.parentId, dueDate }, task);
+
     if (Object.keys(patch).length)
-      await tx.update(tasks).set({ ...patch, updatedAt: ctx.now }).where(eq(tasks.id, taskId));
+      await tx.update(tasks).set({ ...patch, repeat, updatedAt: ctx.now }).where(eq(tasks.id, taskId));
     if (patch.title && patch.title !== task.title) await log("mengganti judul");
     if (patch.priority && patch.priority !== task.priority) await log(`mengubah prioritas jadi ${PRIORITY_NAMES[patch.priority]}`);
     if (patch.startDate !== undefined && patch.startDate !== task.startDate)
       await log(patch.startDate ? `mengatur tanggal mulai ${readableDate(patch.startDate)}` : "menghapus tanggal mulai");
-    if (patch.dueDate !== undefined && patch.dueDate !== task.dueDate)
-      await log(patch.dueDate ? `mengatur tenggat ${readableDate(patch.dueDate)}` : "menghapus tenggat");
+    if (dueDate !== task.dueDate) {
+      const stopped = task.repeat && !repeat ? ", jadi tugas ini tidak berulang lagi" : "";
+      await log(dueDate ? `mengatur tenggat ${readableDate(dueDate)}` : `menghapus tenggat${stopped}`);
+    }
+    if (patch.repeat !== undefined && repeatText(repeat) !== repeatText(task.repeat) && (repeat || dueDate))
+      await log(repeat ? `membuat tugas ini berulang ${repeatText(repeat)}` : "mematikan pengulangan");
 
+    let added: string[] = [];
     if (assigneeIds) {
       const next = await checkAssignees(tx, project.id, assigneeIds);
       const before = (await tx.select().from(taskAssignees).where(eq(taskAssignees.taskId, taskId))).map((r) => r.userId);
@@ -338,15 +367,37 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
       await tx.delete(taskLabels).where(eq(taskLabels.taskId, taskId));
       if (next.length) await tx.insert(taskLabels).values(next.map((labelId) => ({ taskId, labelId })));
     }
-    if (columnId !== undefined && columnId !== task.columnId) await place(tx, ctx, task, columnId, null);
+    const finished = columnId !== undefined && columnId !== task.columnId && (await place(tx, ctx, task, columnId, null));
+    return { title: patch.title ?? task.title, added, outcome: finished ? await finish(tx, ctx, project, task) : null };
   });
 
-  await notify(ctx, added, { text: `menugaskan kamu ke "${patch.title ?? task.title}"`, taskId, projectId: project.id });
+  await notify(ctx, saved.added, { text: `menugaskan kamu ke "${saved.title}"`, taskId, projectId: project.id });
   publish({ type: "project", projectId: project.id });
+  return tellOutcome(ctx, project, saved.outcome);
 }
 
-/** Letakkan tugas di atas `beforeId`, atau paling bawah. */
-async function place(db: Db, ctx: Ctx, task: TaskRow, columnId: string | null, beforeId: string | null): Promise<void> {
+/** Akibat sebuah tugas selesai: yang menunggunya bisa jalan, dan kalau berulang, tugas berikutnya dibuat. */
+async function finish(tx: Db, ctx: Ctx, project: ProjectRow, task: TaskRow) {
+  return { task, unblocked: await unblockedBy(tx, task.id), repeated: await createNext(tx, ctx, project, task.id) };
+}
+
+/** Dipanggil setelah transaksinya selesai, supaya tidak ada kabar tentang perubahan yang batal. */
+async function tellOutcome(ctx: Ctx, project: ProjectRow, outcome: Awaited<ReturnType<typeof finish>> | null): Promise<TaskSaved> {
+  if (!outcome) return { ok: true };
+  await announceUnblocked(ctx, { task: outcome.task, project }, outcome.unblocked);
+  if (!outcome.repeated) return { ok: true };
+  const { next, title, assigneeIds } = outcome.repeated;
+  await notifySystem(
+    ctx.db,
+    ctx.now,
+    assigneeIds.filter((id) => id !== ctx.user.id),
+    { text: `Tugas berulang "${title}" dibuat lagi, tenggatnya ${readableDate(next.dueDate)}`, taskId: next.id, projectId: project.id },
+  );
+  return { ok: true, next };
+}
+
+/** Letakkan tugas di atas `beforeId`, atau paling bawah. true = tugasnya baru saja selesai karenanya. */
+async function place(db: Db, ctx: Ctx, task: TaskRow, columnId: string | null, beforeId: string | null): Promise<boolean> {
   const column = columnId ? await checkColumn(db, task.projectId, columnId) : null;
   let position: number;
   if (!beforeId || beforeId === task.id) position = await bottomPosition(db, task.projectId, columnId);
@@ -371,19 +422,25 @@ async function place(db: Db, ctx: Ctx, task: TaskRow, columnId: string | null, b
     }
   }
   await db.update(tasks).set({ columnId, position, updatedAt: ctx.now }).where(eq(tasks.id, task.id));
-  if (columnId !== task.columnId)
-    await logActivity(db, ctx, {
-      projectId: task.projectId,
-      taskId: task.id,
-      text: `memindahkan ke ${column?.name ?? "Backlog"}`,
-    });
+  if (columnId === task.columnId) return false;
+  await logActivity(db, ctx, {
+    projectId: task.projectId,
+    taskId: task.id,
+    text: `memindahkan ke ${column?.name ?? "Backlog"}`,
+  });
+  const wasDone = task.columnId !== null && (await checkColumn(db, task.projectId, task.columnId)).isDone;
+  return column?.isDone === true && !wasDone;
 }
 
-export async function moveTask(ctx: Ctx, taskId: string, input: unknown): Promise<void> {
-  const { task, project } = await findEditableTask(ctx, taskId);
+export async function moveTask(ctx: Ctx, taskId: string, input: unknown): Promise<TaskSaved> {
+  const { project } = await findEditableTask(ctx, taskId);
   const { columnId, beforeId } = parse(moveTaskInput, input);
-  await ctx.db.transaction((tx) => place(tx, ctx, task, columnId, beforeId));
+  const outcome = await ctx.db.transaction(async (tx) => {
+    const task = await lockTask(tx, taskId);
+    return (await place(tx, ctx, task, columnId, beforeId)) ? finish(tx, ctx, project, task) : null;
+  });
   publish({ type: "project", projectId: project.id });
+  return tellOutcome(ctx, project, outcome);
 }
 
 export async function deleteTask(ctx: Ctx, taskId: string): Promise<void> {

@@ -29,7 +29,7 @@ export function HomePage() {
   return (
     <>
       <PageHeader title="Beranda">
-        {staff && hasProject && (
+        {can(me, "tasks.edit") && hasProject && (
           <Button size="sm" onClick={() => newTask()} title="Tugas baru (C)">
             <Plus /> Tugas baru
           </Button>
@@ -128,7 +128,7 @@ function Projects() {
               )
             }
           >
-            {can(me, "projects.create") ? "Buat proyek pertama untuk mulai membagi tugas." : "Proyekmu akan muncul di sini setelah tim membagikannya."}
+            {can(me, "projects.create") ? "Buat proyek pertama untuk mulai membagi tugas." : "Proyekmu akan muncul di sini setelah dibagikan ke kamu."}
           </EmptyState>
         </div>
       )}

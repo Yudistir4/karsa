@@ -1,5 +1,6 @@
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { LoadError, Skeleton } from "@/components/common";
 import { CopyField, Section } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +9,7 @@ import { ago } from "@/lib/format";
 import { useSend, useTokens } from "@/lib/queries";
 
 export function Mcp() {
-  const { data: tokens = [] } = useTokens();
+  const { data: tokens, error, refetch } = useTokens();
   const [name, setName] = useState("");
   const create = useSend((input: { name: string }) => api.post<{ token: string; url: string }>("/tokens", input), ["tokens"]);
   const remove = useSend((id: string) => api.delete(`/tokens/${id}`), ["tokens"], "Kunci dihapus");
@@ -16,7 +17,7 @@ export function Mcp() {
   return (
     <Section
       title="Sambungkan asisten AI (MCP)"
-      description="Dengan kunci ini, asisten seperti Claude bisa membaca dan mengubah tugas memakai aksesmu. Absen masuk dan pulang sengaja tidak bisa dilakukan lewat asisten."
+      description="Dengan kunci ini, asisten seperti Claude bisa membaca dan mengubah tugas memakai aksesmu. Kalau peranmu berubah, akses kuncinya ikut berubah. Absen masuk dan pulang sengaja tidak bisa dilakukan lewat asisten."
     >
       <form
         className="flex gap-2"
@@ -40,13 +41,22 @@ export function Mcp() {
           />
         </div>
       )}
-      {tokens.length > 0 && (
+      {error && <LoadError error={error} retry={() => void refetch()} />}
+      {!tokens && !error && <Skeleton className="h-20" />}
+      {tokens?.length === 0 && !made && <p className="text-muted-foreground text-[13px]">Belum ada kunci.</p>}
+      {tokens && tokens.length > 0 && (
         <ul className="divide-y rounded-lg border">
           {tokens.map((t) => (
             <li key={t.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
               <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
               <span className="text-muted-foreground text-xs">{t.lastUsedAt ? `Dipakai ${ago(t.lastUsedAt)}` : "Belum pernah dipakai"}</span>
-              <Button variant="ghost" size="icon-xs" aria-label={`Hapus kunci ${t.name}`} onClick={() => remove.mutate(t.id)}>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={`Hapus kunci ${t.name}`}
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(t.id)}
+              >
                 <Trash2 />
               </Button>
             </li>

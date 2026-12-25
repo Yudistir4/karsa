@@ -8,9 +8,11 @@
     "start": "tsx src/main.ts",
     "seed": "tsx src/seed.ts",
     "reset-password": "tsx src/reset-password.ts",
+    "cek-r2": "tsx src/cek-r2.ts",
     "db:generate": "drizzle-kit generate",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bundle": "node build.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",
@@ -29,6 +31,7 @@
     "@types/node": "^24.0.0",
     "@types/nodemailer": "^8.0.2",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "0.28.2",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"
   }
