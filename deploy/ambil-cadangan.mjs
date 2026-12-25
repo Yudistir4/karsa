@@ -1,23 +1,23 @@
 /**
  * pnpm ambil-cadangan [folder]
- * Salin cadangan database dan lampiran dari VPS ke komputer ini. Yang sudah pernah disalin dilewati, dan tidak ada yang dihapus,
- * jadi salinannya tetap ada walau VPS-nya hilang atau isinya terhapus.
+ * Salin cadangan database dan lampiran dari server ke komputer ini. Yang sudah pernah disalin dilewati, dan tidak ada yang dihapus,
+ * jadi salinannya tetap ada walau servernya hilang atau isinya terhapus.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { VPS } from "./tujuan.mjs";
+import { SERVER } from "./tujuan.mjs";
 
 const SOURCE = "/opt/karsa";
-const target = resolve(process.argv[2] ?? join(import.meta.dirname, "../.data/cadangan-vps"));
-const ssh = (command) => ["-o", "ConnectTimeout=15", VPS, command];
+const target = resolve(process.argv[2] ?? join(import.meta.dirname, "../.data/cadangan-server"));
+const ssh = (command) => ["-o", "ConnectTimeout=15", SERVER, command];
 mkdirSync(target, { recursive: true });
 
 const listed = spawnSync("ssh", ssh(`cd ${SOURCE} && find cadangan berkas -type f ! -name '*.sementara' -printf '%T@ %s %p\\n'`), {
   encoding: "utf8",
   maxBuffer: 2 ** 28,
 });
-if (listed.status !== 0) throw new Error(`VPS tidak bisa dibaca. ${listed.stderr}`);
+if (listed.status !== 0) throw new Error(`Servernya tidak bisa dibaca. ${listed.stderr}`);
 const files = listed.stdout
   .split("\n")
   .filter(Boolean)
@@ -38,6 +38,6 @@ console.log(`${missing.length} berkas baru disalin ke ${target}`);
 
 const newest = Math.max(0, ...files.filter((f) => f.path.startsWith("cadangan/karsa-")).map((f) => f.at));
 if (Date.now() - newest > 26 * 3_600_000) {
-  console.error("Cadangan harian terakhir sudah lebih dari sehari. Lihat: ssh VPS docker logs karsa-cadangan");
+  console.error("Cadangan harian terakhir sudah lebih dari sehari. Jalankan di server: docker logs karsa-cadangan");
   process.exit(1);
 }

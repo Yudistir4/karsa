@@ -1,6 +1,6 @@
 /**
  * pnpm kirim
- * Bangun di komputer ini, kirim ke VPS, lalu ganti versi yang jalan. Yang dikirim hanya hasil jadi: tidak ada kode sumber dan .env.
+ * Bangun di komputer ini, kirim ke server, lalu ganti versi yang jalan. Yang dikirim hanya hasil jadi: tidak ada kode sumber dan .env.
  * Sebelum diganti, databasenya dicadangkan. Kalau versi barunya tidak sehat, versi lama dinyalakan lagi.
  *
  * Servernya diisi di deploy/tujuan.env. Alamat aplikasinya mengikuti yang sudah terpasang, kecuali DOMAIN diisi.
@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
-import { VPS } from "./tujuan.mjs";
+import { SERVER } from "./tujuan.mjs";
 
 const TARGET = "/opt/karsa";
 process.chdir(resolve(import.meta.dirname, ".."));
@@ -17,13 +17,13 @@ process.chdir(resolve(import.meta.dirname, ".."));
 const pnpm = (...args) => execFileSync("pnpm", args, { stdio: "inherit", shell: process.platform === "win32" });
 /** Skripnya dibaca bash dari stdin, jadi tanda kutipnya tidak diutak-atik terminal mana pun di jalan. Perintah di dalamnya diberi stdin kosong. */
 function remote(script, { quiet = false } = {}) {
-  const res = spawnSync("ssh", ["-o", "ConnectTimeout=15", VPS, "bash -s"], {
+  const res = spawnSync("ssh", ["-o", "ConnectTimeout=15", SERVER, "bash -s"], {
     input: `set -euo pipefail; umask 077\njalan() {\n${script}\n}\njalan < /dev/null\n`,
     stdio: ["pipe", quiet ? "pipe" : "inherit", "inherit"],
     encoding: "utf8",
   });
   if (res.status !== 0) {
-    console.error("Berhenti: perintah di VPS gagal.");
+    console.error("Berhenti: perintah di server gagal.");
     process.exit(1);
   }
   return res.stdout?.trim() ?? "";
@@ -54,13 +54,13 @@ for (const name of readdirSync(dist, { recursive: true })) {
 
 const tar = spawnSync("tar", ["-czf", "-", "--exclude=tujuan.env", "--exclude=pengaturan.env", "deploy", "apps/web/dist", "apps/api/dist", "apps/api/drizzle"], { maxBuffer: 2 ** 28 });
 if (tar.status !== 0) throw new Error(String(tar.stderr));
-console.log(`Kirim ${(tar.stdout.length / 2 ** 20).toFixed(1)} MB ke ${VPS}`);
+console.log(`Kirim ${(tar.stdout.length / 2 ** 20).toFixed(1)} MB ke ${SERVER}`);
 execFileSync(
   "ssh",
   [
     "-o",
     "ConnectTimeout=15",
-    VPS,
+    SERVER,
     `set -eu; umask 022; mkdir -p ${TARGET}; cd ${TARGET}; rm -rf app.baru; mkdir app.baru; tar -xzf - --no-same-owner -C app.baru; chmod -R a+rX app.baru`,
   ],
   { input: tar.stdout, stdio: ["pipe", "inherit", "inherit"] },

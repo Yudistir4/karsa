@@ -1,5 +1,5 @@
 #!/bin/sh
-# Kembalikan isi database dari sebuah cadangan. Dijalankan di VPS:
+# Kembalikan isi database dari sebuah cadangan. Dijalankan di server:
 #   cd /opt/karsa && sh app/deploy/pulihkan.sh cadangan/karsa-2026-12-25.dump
 # Database yang sekarang tidak dihapus, hanya diganti namanya. Lampiran (folder berkas/ atau R2) tidak ikut berubah.
 set -eu

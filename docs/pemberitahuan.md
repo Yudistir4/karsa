@@ -17,8 +17,8 @@ Pengingat harian juga ikut lewat sini: tugas yang jatuh tempo (jam 08.00) dan ya
 
 Tempat mengisinya:
 
-- Di komputer sendiri: file `.env`, lalu jalankan ulang server.
-- Di VPS: `/opt/karsa/pengaturan.env`, lalu `cd /opt/karsa && docker compose up -d`. Jangan `docker restart`, karena isian barunya tidak terbaca.
+- Di komputer sendiri: file `.env`, lalu jalankan ulang Karsa.
+- Di server: `/opt/karsa/pengaturan.env`, lalu `cd /opt/karsa && docker compose up -d`. Jangan `docker restart`, karena isian barunya tidak terbaca.
 
 Apit isinya dengan **kutip satu**. Di dalam kutip dua, tanda `$` dibaca sebagai hal lain dan kata sandinya terpotong. Semua contoh di bawah ini palsu, ganti dengan milikmu.
 
@@ -64,11 +64,11 @@ Ketiganya harus terisi. Kalau hanya sebagian, server menolak jalan dan menyebutk
 
 ## Mencoba
 
-1. Jalankan ulang server seperti di atas.
+1. Jalankan ulang Karsa seperti di atas.
 2. Buka **Pengaturan → Pemberitahuan**. Untuk WhatsApp, isi nomormu lalu tekan **Kirim kode**. Nomornya baru tersimpan setelah kode 6 angka yang masuk ke WhatsApp-mu diisikan.
 3. Tekan **Kirim percobaan**. Pesannya hanya dikirim ke kamu sendiri, paling banyak 3 kali per 10 menit.
 
-Kalau tombolnya tidak ada dan tertulis belum disiapkan di server, isiannya belum terbaca. Kalau percobaannya gagal, penyebabnya tertulis di catatan server (di VPS: `docker logs karsa`):
+Kalau tombolnya tidak ada dan tertulis belum disiapkan di server, isiannya belum terbaca. Kalau percobaannya gagal, penyebabnya tertulis di catatannya (di server: `docker logs karsa`):
 
 | Catatan | Biasanya karena |
 | --- | --- |

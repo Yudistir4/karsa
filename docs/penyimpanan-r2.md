@@ -43,7 +43,7 @@ Tulis alamatnya persis seperti di `APP_URL`: pakai `https://`, tanpa garis mirin
 
 ## 4. Isi pengaturan Karsa
 
-Di komputer sendiri isinya di `.env`. Di VPS isinya di `/opt/karsa/pengaturan.env`.
+Di komputer sendiri isinya di `.env`. Di server isinya di `/opt/karsa/pengaturan.env`.
 
 ```sh
 R2_ACCOUNT_ID=      # ada di halaman R2, bagian Account Details
@@ -60,7 +60,7 @@ Kalau saat membuat bucket kamu memilih yurisdiksi khusus (misalnya Uni Eropa), t
 R2_ENDPOINT=https://ACCOUNT_ID.eu.r2.cloudflarestorage.com
 ```
 
-Lalu jalankan ulang server. Di VPS: `cd /opt/karsa && docker compose up -d`.
+Lalu jalankan ulang Karsa. Kalau dipasang di server: `cd /opt/karsa && docker compose up -d`.
 
 ## 5. Periksa
 
@@ -70,7 +70,7 @@ Di komputer sendiri:
 pnpm cek-r2
 ```
 
-Di VPS:
+Di server:
 
 ```sh
 docker exec karsa node server/cek-r2.mjs
@@ -84,13 +84,13 @@ Setelah semuanya oke, buka **Pengaturan → Tim → Penyimpanan berkas**. Di san
 
 - Berkas yang sudah ada di server tidak dipindahkan, tetapi tetap bisa dibuka dan dihapus seperti biasa. Hanya berkas baru yang masuk ke R2. Jadi jangan hapus folder berkas di server.
 - Kalau R2 dikosongkan lagi dari pengaturan, berkas baru kembali ke server. Berkas yang ada di R2 tidak bisa dibuka sampai pengaturannya diisi lagi.
-- Foldernya `.data/berkas` di komputer sendiri dan `/opt/karsa/berkas` di VPS. Cadangan database tidak memuat isi berkas. `pnpm ambil-cadangan` menyalin keduanya dari VPS ke komputermu; yang sudah di R2 tidak ikut.
+- Foldernya `.data/berkas` di komputer sendiri dan `/opt/karsa/berkas` di server. Cadangan database tidak memuat isi berkas. `pnpm ambil-cadangan` menyalin keduanya dari server ke komputermu; yang sudah di R2 tidak ikut.
 
 ## Batas ukuran
 
 | Pengaturan | Artinya | Kalau kosong |
 | --- | --- | --- |
-| `MAX_FILE_MB` | Ukuran paling besar untuk satu berkas. Di VPS tanpa R2 biarkan 10, karena unggahan yang lebih dari semenit diputus | 100 MB |
+| `MAX_FILE_MB` | Ukuran paling besar untuk satu berkas. Di server tanpa R2 biarkan 10, karena unggahan yang lebih dari semenit diputus | 100 MB |
 | `STORAGE_LIMIT_GB` | Jumlah semua lampiran, di server dan di R2 | 5 GB |
 
 - Kalau jumlahnya sudah penuh, unggahan baru ditolak dengan pesan. Yang sudah ada tidak dihapus.

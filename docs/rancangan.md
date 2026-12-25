@@ -8,7 +8,7 @@
 | `apps/api` | Hono + Drizzle. Semua aturan ada di `src/services`. HTTP (`src/routes`) dan MCP (`mcp.ts`) hanya memanggilnya. |
 | `apps/api/src/jobs` | Pekerjaan berkala: kirim email/WhatsApp, pengingat, bersih-bersih berkas, penghitung waktu yang lupa dihentikan. |
 | `apps/web` | React + TanStack Router/Query + shadcn. |
-| `deploy` | Pemasangan di VPS: kirim, cadangan, pemulihan. |
+| `deploy` | Pemasangan di server: kirim, cadangan, pemulihan. |
 
 Satu proses server melayani API, MCP, kabar langsung, pekerjaan berkala, dan halaman web.
 

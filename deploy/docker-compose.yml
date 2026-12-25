@@ -1,4 +1,5 @@
-# Karsa di VPS, menumpang Traefik milik Coolify. Semua datanya di /opt/karsa:
+# Karsa di belakang Traefik. Nama jaringan, entrypoint, dan certresolver-nya mengikuti bawaan Coolify; ubah kalau punyamu lain.
+# Semua datanya di /opt/karsa:
 #   pgdata/          database
 #   berkas/          lampiran, selama Cloudflare R2 belum diisi
 #   cadangan/        salinan database: harian (14 terbaru) dan sebelum tiap pemasangan (5 terbaru)

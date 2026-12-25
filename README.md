@@ -32,48 +32,22 @@ Tanpa pengaturan apa pun, data disimpan di `.data/pglite` dan `.data/berkas`. Ca
 
 Absen dengan titik kantor hanya jalan lewat https, karena browser tidak memberikan lokasi ke alamat http biasa (kecuali localhost).
 
-## Memasang di VPS
+## Memasang di server
 
-Yang disiapkan di server: akses ssh sebagai root dengan kunci, Docker 25 ke atas beserta Compose, `bash`, `openssl`, dan Traefik yang mengurus https. Setelan bawaannya cocok dengan Traefik milik [Coolify](https://coolify.io): jaringan `coolify`, entrypoint `http` dan `https`, certresolver `letsencrypt`. Kalau punyamu berbeda, ubah di `deploy/docker-compose.yml`.
+Ada skrip pemasangan untuk server Linux dengan Docker dan Traefik, lengkap dengan cadangan harian dan cara memulihkannya. Langkahnya di [docs/pemasangan.md](docs/pemasangan.md).
 
-Salin `deploy/tujuan.contoh.env` jadi `deploy/tujuan.env`, isi alamat servermu, lalu:
-
-```sh
-pnpm kirim
-```
-
-Perintah ini membangun di komputermu, mengirim hasilnya, dan mengganti versi yang jalan. Database dicadangkan dulu, dan kalau versi barunya tidak sehat, versi lama dinyalakan lagi. Link untuk membuat akun pemilik ditulis di akhir selama belum dipakai.
-
-Semuanya ada di `/opt/karsa`. Yang diisi sendiri hanya `pengaturan.env`:
+Pilihan yang bisa ditambahkan setelahnya:
 
 - [Lampiran di Cloudflare R2](docs/penyimpanan-r2.md)
 - [Email dan WhatsApp](docs/pemberitahuan.md)
-
-Untuk pindah alamat, arahkan domain barunya ke server, ganti `DOMAIN` di `deploy/tujuan.env`, lalu `pnpm kirim` lagi.
-
-### Cadangan
-
-Database dicadangkan tiap hari ke `/opt/karsa/cadangan`, 14 salinan terbaru. Itu masih di VPS yang sama, jadi salin juga ke komputer lain sesekali:
-
-```sh
-pnpm ambil-cadangan
-```
-
-Salinannya ada di `.data/cadangan-vps`, dan tidak pernah dihapus oleh perintah itu.
-
-Memulihkan, di VPS:
-
-```sh
-cd /opt/karsa && sh app/deploy/pulihkan.sh cadangan/karsa-2026-12-25.dump
-```
 
 ## Lupa kata sandi
 
 Admin bisa membuatkan yang baru di halaman Anggota. Kalau pemiliknya yang lupa:
 
 ```sh
-pnpm --filter @karsa/api reset-password nama@contoh.com             # di komputer sendiri, matikan servernya dulu
-docker exec karsa node server/reset-password.mjs nama@contoh.com    # di VPS
+pnpm --filter @karsa/api reset-password nama@contoh.com             # di komputer sendiri, matikan aplikasinya dulu
+docker exec karsa node server/reset-password.mjs nama@contoh.com    # di server
 ```
 
 ## MCP
