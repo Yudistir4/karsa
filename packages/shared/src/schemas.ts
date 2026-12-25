@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LEAVE_TYPES, WORK_MODES } from "./attendance.ts";
-import { COLUMN_ICONS, LABEL_COLORS, PRIORITIES } from "./options.ts";
+import { COLUMN_ICONS, LABEL_COLORS, PERMISSIONS, PRIORITIES, REPEAT_UNITS, TASK_LINKS } from "./options.ts";
 import { isDate } from "./time.ts";
 
 const text = (max: number, name: string) =>
@@ -17,6 +17,7 @@ export const setupInput = z.object({
   name: text(80, "Nama"),
   email,
   password,
+  code: z.string().trim().max(100).optional(),
 });
 export const loginInput = z.object({ email, password: z.string().min(1, "Kata sandi wajib diisi").max(200) });
 export const acceptInviteInput = z.object({ name: text(80, "Nama"), email, password });
@@ -28,17 +29,40 @@ export const updateMeInput = z.object({
 
 export const inviteInput = z.object({
   email: email.optional().or(z.literal("").transform(() => undefined)),
-  role: z.enum(["admin", "member", "client"]),
+  role: id,
   allProjects: z.boolean().default(true),
   projectIds: z.array(id).max(200).default([]),
 });
 export const updateMemberInput = z.object({
-  role: z.enum(["admin", "member", "client"]).optional(),
+  role: id.optional(),
   allProjects: z.boolean().optional(),
   projectIds: z.array(id).max(200).optional(),
   active: z.boolean().optional(),
   tracked: z.boolean().optional(),
 });
+
+export const roleInput = z.object({
+  name: text(40, "Nama peran"),
+  external: z.boolean().default(false),
+  permissions: z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length).default([]),
+});
+export const updateRoleInput = z.object({
+  name: text(40, "Nama peran").optional(),
+  permissions: z.array(z.enum(PERMISSIONS)).max(PERMISSIONS.length).optional(),
+});
+
+/** "0812-3456-7890" atau "+62 812…" jadi "6281234567890". */
+const phone = z
+  .string()
+  .trim()
+  .transform((v) => v.replace(/[\s\-().]/g, "").replace(/^\+/, "").replace(/^0/, "62"))
+  .pipe(z.string().regex(/^[1-9]\d{8,14}$/, "Nomor WhatsApp tidak valid"));
+export const notifyPrefsInput = z.object({
+  phone: phone.nullable().optional(),
+  notifyEmail: z.boolean().optional(),
+  notifyWa: z.boolean().optional(),
+});
+export const notifyTestInput = z.object({ channel: z.enum(["email", "wa"]) });
 
 export const settingsInput = z.object({
   workspaceName: text(60, "Nama tim").optional(),
@@ -49,6 +73,8 @@ export const settingsInput = z.object({
   officeLat: z.number().min(-90).max(90).nullable().optional(),
   officeLng: z.number().min(-180).max(180).nullable().optional(),
   officeRadiusM: z.number().int().min(20).max(5000).optional(),
+  remindAttendance: z.boolean().optional(),
+  remindDue: z.boolean().optional(),
 });
 
 export const projectInput = z.object({
@@ -83,6 +109,13 @@ export const updateColumnInput = z.object({
   index: z.number().int().min(0).optional(),
 });
 
+export const repeatInput = z.object({
+  every: z.number().int().min(1, "Minimal 1").max(99, "Maksimal 99"),
+  unit: z.enum(REPEAT_UNITS),
+  weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  until: date.optional(),
+});
+
 const taskFields = {
   description: z.string().max(20_000),
   priority: z.enum(PRIORITIES),
@@ -90,6 +123,8 @@ const taskFields = {
   dueDate: date.nullable(),
   assigneeIds: z.array(id).max(20),
   labelIds: z.array(id).max(20),
+  estimateMin: z.number().int().min(1).max(60_000).nullable(),
+  repeat: repeatInput.nullable(),
 };
 export const taskInput = z.object({
   title: text(300, "Judul"),
@@ -102,6 +137,8 @@ export const taskInput = z.object({
   dueDate: taskFields.dueDate.optional(),
   assigneeIds: taskFields.assigneeIds.optional(),
   labelIds: taskFields.labelIds.optional(),
+  estimateMin: taskFields.estimateMin.optional(),
+  repeat: taskFields.repeat.optional(),
 });
 export const updateTaskInput = z.object({
   title: text(300, "Judul").optional(),
@@ -112,7 +149,35 @@ export const updateTaskInput = z.object({
   dueDate: taskFields.dueDate.optional(),
   assigneeIds: taskFields.assigneeIds.optional(),
   labelIds: taskFields.labelIds.optional(),
+  estimateMin: taskFields.estimateMin.optional(),
+  repeat: taskFields.repeat.optional(),
 });
+export const linkInput = z.object({ type: z.enum(TASK_LINKS), taskId: id });
+
+export const timerInput = z.object({ taskId: id });
+export const timeEntryInput = z.object({
+  taskId: id,
+  date,
+  minutes: z.number().int().min(1, "Waktunya masih kosong").max(1440, "Maksimal 24 jam per catatan"),
+  note: z.string().trim().max(300).default(""),
+});
+export const updateTimeEntryInput = timeEntryInput.omit({ taskId: true }).partial();
+export const timeReportQuery = z
+  .object({ from: date, to: date, userId: id.optional(), projectId: id.optional() })
+  .refine((v) => v.to >= v.from, "Tanggal akhir sebelum tanggal awal");
+
+export const uploadInput = z.object({
+  name: text(200, "Nama berkas"),
+  mime: z.string().trim().max(150).default("application/octet-stream"),
+  size: z.number().int().min(1, "Berkasnya kosong"),
+  /** Ukuran gambar kecil yang dibuat browser; tidak diisi untuk selain gambar. */
+  thumbSize: z.number().int().min(1).max(300_000).optional(),
+  width: z.number().int().min(1).max(100_000).optional(),
+  height: z.number().int().min(1).max(100_000).optional(),
+  visibleToClient: z.boolean().default(false),
+});
+export const updateAttachmentInput = z.object({ visibleToClient: z.boolean() });
+
 export const moveTaskInput = z.object({
   columnId: id.nullable(),
   /** Taruh tepat di atas tugas ini; null = paling bawah. */
@@ -147,10 +212,34 @@ export const correctionInput = z
   })
   .refine((v) => !v.checkOut || v.checkOut !== v.checkIn, { message: "Jam pulang sama dengan jam masuk", path: ["checkOut"] });
 export const leaveInput = z
-  .object({ type: z.enum(LEAVE_TYPES), startDate: date, endDate: date, reason: text(500, "Alasan") })
+  .object({ leaveTypeId: id, startDate: date, endDate: date, reason: text(500, "Alasan") })
   .refine((v) => v.endDate >= v.startDate, { message: "Tanggal selesai sebelum tanggal mulai", path: ["endDate"] });
-export const decideLeaveInput = z.object({ approve: z.boolean() });
-export const holidayInput = z.object({ date, name: text(80, "Nama hari libur") });
+export const decideLeaveInput = z.object({ approve: z.boolean(), note: z.string().trim().max(300).default("") });
+export const leaveTypeInput = z.object({
+  name: text(40, "Nama jenis"),
+  kind: z.enum(LEAVE_TYPES),
+  yearlyQuota: z.number().int().min(0).max(366).nullable().default(null),
+  needsProof: z.boolean().default(false),
+});
+export const updateLeaveTypeInput = z.object({
+  name: text(40, "Nama jenis").optional(),
+  yearlyQuota: z.number().int().min(0).max(366).nullable().optional(),
+  needsProof: z.boolean().optional(),
+  active: z.boolean().optional(),
+});
+/** days null = kembali ke jatah umum. */
+export const leaveQuotaInput = z.object({
+  userId: id,
+  leaveTypeId: id,
+  year: z.number().int().min(2020).max(2100),
+  days: z.number().int().min(0).max(366).nullable(),
+});
+export const holidayInput = z
+  .object({ date, endDate: date.optional(), name: text(80, "Nama hari libur") })
+  .refine((v) => !v.endDate || v.endDate >= v.date, { message: "Tanggal selesai sebelum tanggal mulai", path: ["endDate"] });
+export const nationalHolidaysInput = z.object({ year: z.number().int().min(2020).max(2100), joint: z.boolean().default(false) });
+export const yearQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100) });
+export const rangeQuery = z.object({ from: date, to: date }).refine((v) => v.to >= v.from, "Tanggal akhir sebelum tanggal awal");
 export const tokenInput = z.object({ name: text(60, "Nama kunci") });
 export const monthQuery = z.object({ month, userId: id.optional() });
 export const dateQuery = z.object({ date: date.optional() });
@@ -171,3 +260,16 @@ export type CheckInInput = z.input<typeof checkInInput>;
 export type CheckOutInput = z.input<typeof checkOutInput>;
 export type CorrectionInput = z.input<typeof correctionInput>;
 export type LeaveInput = z.input<typeof leaveInput>;
+export type RoleInput = z.input<typeof roleInput>;
+export type UpdateRoleInput = z.input<typeof updateRoleInput>;
+export type NotifyPrefsInput = z.input<typeof notifyPrefsInput>;
+export type RepeatInput = z.input<typeof repeatInput>;
+export type LinkInput = z.input<typeof linkInput>;
+export type TimeEntryInput = z.input<typeof timeEntryInput>;
+export type UpdateTimeEntryInput = z.input<typeof updateTimeEntryInput>;
+export type UploadInput = z.input<typeof uploadInput>;
+export type LeaveTypeInput = z.input<typeof leaveTypeInput>;
+export type UpdateLeaveTypeInput = z.input<typeof updateLeaveTypeInput>;
+export type LeaveQuotaInput = z.input<typeof leaveQuotaInput>;
+export type HolidayInput = z.input<typeof holidayInput>;
+export type NationalHolidaysInput = z.input<typeof nationalHolidaysInput>;

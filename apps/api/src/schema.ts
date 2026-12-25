@@ -1,6 +1,9 @@
-import type { ColumnIcon, LabelColor, LeaveType, Priority, Role, WorkMode } from "@karsa/shared";
+import type { ColumnIcon, LabelColor, LeaveType, Permission, Priority, RepeatRule, WorkMode } from "@karsa/shared";
+import { isNull, sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -30,17 +33,38 @@ export const settings = pgTable("settings", {
   officeLat: doublePrecision("office_lat"),
   officeLng: doublePrecision("office_lng"),
   officeRadiusM: integer("office_radius_m").notNull().default(150),
+  /** Ingatkan yang belum absen, dan yang tugasnya jatuh tempo. */
+  remindAttendance: boolean("remind_attendance").notNull().default(true),
+  remindDue: boolean("remind_due").notNull().default(true),
 });
+
+export const roles = pgTable("roles", {
+  /** Peran bawaan memakai id tetap: owner, admin, member, client. */
+  id: id(),
+  name: text("name").notNull().unique(),
+  /** Orang luar tim: hanya melihat proyek yang dipilih, tanpa absensi dan komentar internal. */
+  external: boolean("external").notNull().default(false),
+  permissions: jsonb("permissions").$type<Permission[]>().notNull().default([]),
+  createdAt: createdAt(),
+});
+const roleId = () =>
+  text("role")
+    .notNull()
+    .references(() => roles.id, { onDelete: "restrict" });
 
 export const users = pgTable("users", {
   id: id(),
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
-  role: text("role").$type<Role>().notNull(),
+  role: roleId(),
   active: boolean("active").notNull().default(true),
   allProjects: boolean("all_projects").notNull().default(true),
   tracked: boolean("tracked").notNull().default(true),
+  /** Nomor WhatsApp, hanya angka dan diawali kode negara: 62812… */
+  phone: text("phone"),
+  notifyEmail: boolean("notify_email").notNull().default(false),
+  notifyWa: boolean("notify_wa").notNull().default(false),
   createdAt: createdAt(),
 });
 const userId = (name = "user_id") =>
@@ -67,7 +91,7 @@ export const invites = pgTable("invites", {
   id: id(),
   tokenHash: text("token_hash").notNull().unique(),
   email: text("email"),
-  role: text("role").$type<Role>().notNull(),
+  role: roleId(),
   allProjects: boolean("all_projects").notNull(),
   projectIds: jsonb("project_ids").$type<string[]>().notNull().default([]),
   createdBy: userId("created_by"),
@@ -126,6 +150,9 @@ export const tasks = pgTable(
     startDate: date("start_date", { mode: "string" }),
     dueDate: date("due_date", { mode: "string" }),
     position: doublePrecision("position").notNull(),
+    estimateMin: integer("estimate_min"),
+    /** Kalau diisi, tugas berikutnya dibuat saat yang ini selesai. */
+    repeat: jsonb("repeat").$type<RepeatRule>(),
     createdBy: userId("created_by"),
     createdAt: createdAt(),
     updatedAt: at("updated_at").notNull().defaultNow(),
@@ -197,9 +224,54 @@ export const notifications = pgTable(
     link: text("link"),
     text: text("text").notNull(),
     readAt: at("read_at"),
+    /** Kapan diteruskan ke luar aplikasi; null = belum, atau tidak perlu. */
+    emailedAt: at("emailed_at"),
+    waSentAt: at("wa_sent_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt), index("notifications_created_idx").on(t.createdAt)],
+);
+
+/** Penanda pekerjaan terjadwal yang sudah jalan, misalnya "tenggat:2026-12-25", supaya tidak jalan dua kali. */
+export const jobRuns = pgTable("job_runs", { key: text("key").primaryKey(), ranAt: at("ran_at").notNull() });
+
+/** Satu baris per pasangan. "blocks" dibaca: from menghalangi to. */
+export const taskRelations = pgTable(
+  "task_relations",
+  {
+    id: id(),
+    fromId: text("from_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    toId: text("to_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    type: text("type").$type<"blocks" | "relates" | "duplicates">().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("task_relations_pair_idx").on(t.fromId, t.toId, t.type), index("task_relations_to_idx").on(t.toId)],
+);
+
+export const timeEntries = pgTable(
+  "time_entries",
+  {
+    id: id(),
+    taskId: taskId(),
+    userId: userId(),
+    date: date("date", { mode: "string" }).notNull(),
+    /** Hanya diisi kalau dicatat dengan penghitung waktu. */
+    startedAt: at("started_at"),
+    /** null = penghitungnya masih jalan. */
+    minutes: integer("minutes"),
+    note: text("note").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("time_entries_task_idx").on(t.taskId),
+    index("time_entries_date_idx").on(t.date),
+    // Satu orang hanya boleh punya satu penghitung yang jalan.
+    uniqueIndex("time_entries_running_idx").on(t.userId).where(isNull(t.minutes)),
+  ],
 );
 
 export const attendance = pgTable(
@@ -223,16 +295,42 @@ export const attendance = pgTable(
   (t) => [uniqueIndex("attendance_user_date_idx").on(t.userId, t.date), index("attendance_date_idx").on(t.date)],
 );
 
+/** Jenis izin yang bisa ditambah sendiri. `kind` menentukan masuk hitungan izin, sakit, atau cuti di rekap. */
+export const leaveTypes = pgTable("leave_types", {
+  id: id(),
+  name: text("name").notNull().unique(),
+  kind: text("kind").$type<LeaveType>().notNull(),
+  /** Jatah hari kerja per orang per tahun; null = tidak dibatasi. */
+  yearlyQuota: integer("yearly_quota"),
+  needsProof: boolean("needs_proof").notNull().default(false),
+  active: boolean("active").notNull().default(true),
+  position: integer("position").notNull().default(0),
+});
+const leaveTypeId = () =>
+  text("leave_type_id")
+    .notNull()
+    .references(() => leaveTypes.id, { onDelete: "restrict" });
+
+/** Jatah khusus satu orang di satu tahun, menggantikan jatah umum jenisnya. */
+export const leaveQuotas = pgTable(
+  "leave_quotas",
+  { userId: userId(), leaveTypeId: leaveTypeId(), year: integer("year").notNull(), days: integer("days").notNull() },
+  (t) => [primaryKey({ columns: [t.userId, t.leaveTypeId, t.year] })],
+);
+
 export const leaves = pgTable(
   "leaves",
   {
     id: id(),
     userId: userId(),
+    leaveTypeId: leaveTypeId(),
+    /** Salinan `kind` jenisnya saat diajukan, supaya mengubah jenis tidak mengubah riwayat. */
     type: text("type").$type<LeaveType>().notNull(),
     startDate: date("start_date", { mode: "string" }).notNull(),
     endDate: date("end_date", { mode: "string" }).notNull(),
     reason: text("reason").notNull(),
     status: text("status").$type<"pending" | "approved" | "rejected">().notNull().default("pending"),
+    decisionNote: text("decision_note").notNull().default(""),
     decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
@@ -243,3 +341,35 @@ export const holidays = pgTable("holidays", {
   date: date("date", { mode: "string" }).primaryKey(),
   name: text("name").notNull(),
 });
+
+/**
+ * Berkas menempel ke tugas atau ke pengajuan izin. Kalau keduanya null (induknya dihapus), penyapu terjadwal
+ * menghapus isinya dari penyimpanan lalu barisnya.
+ */
+export const attachments = pgTable(
+  "attachments",
+  {
+    id: id(),
+    taskId: text("task_id").references(() => tasks.id, { onDelete: "set null" }),
+    leaveId: text("leave_id").references(() => leaves.id, { onDelete: "set null" }),
+    userId: userId(),
+    name: text("name").notNull(),
+    mime: text("mime").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    storage: text("storage").$type<"disk" | "r2">().notNull(),
+    /** Alamat isinya di penyimpanan. Gambar kecilnya, kalau ada, di alamat yang sama ditambah ".kecil". */
+    key: text("key").notNull().unique(),
+    hasThumb: boolean("has_thumb").notNull().default(false),
+    width: integer("width"),
+    height: integer("height"),
+    visibleToClient: boolean("visible_to_client").notNull().default(false),
+    /** null = unggahannya belum selesai. */
+    readyAt: at("ready_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("attachments_task_idx").on(t.taskId),
+    index("attachments_leave_idx").on(t.leaveId),
+    check("attachments_one_parent", sql`${t.taskId} is null or ${t.leaveId} is null`),
+  ],
+);

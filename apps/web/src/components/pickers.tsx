@@ -104,7 +104,7 @@ export function AssigneePicker({
   align = "start",
 }: PickerProps & { value: string[]; onChange: (ids: string[]) => void }) {
   const { data: people = [] } = usePeople();
-  const choices = people.filter((p) => p.active && p.role !== "client");
+  const choices = people.filter((p) => p.active && !p.external);
   return (
     <Popover>
       <PopoverTrigger asChild>{children}</PopoverTrigger>

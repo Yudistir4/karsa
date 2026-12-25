@@ -14,15 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import { ago, ROLE_LABEL, shortDate } from "@/lib/format";
-import { isAdmin, useInvites, useMe, useMembers, useProjects, useSend } from "@/lib/queries";
-
-type InvitedRole = InviteInput["role"];
-const ROLE_HINT: Record<InvitedRole, string> = {
-  admin: "Mengatur anggota, absensi, dan semua proyek.",
-  member: "Mengerjakan tugas dan absen.",
-  client: "Hanya melihat proyek yang dipilih dan menulis komentar. Tidak melihat absensi, anggota lain, atau komentar internal.",
-};
+import { ago, shortDate } from "@/lib/format";
+import { can, useInvites, useMe, useMembers, useProjects, useRoles, useSend } from "@/lib/queries";
 
 function access(m: Member, projectName: (id: string) => string) {
   if (m.allProjects) return "Semua proyek";
@@ -32,7 +25,7 @@ function access(m: Member, projectName: (id: string) => string) {
 
 export function MembersPage() {
   const me = useMe();
-  const admin = isAdmin(me);
+  const admin = can(me, "members.manage");
   const { undang } = useSearch({ from: "/app/anggota" });
   const navigate = useNavigate();
   const { data: members, error, refetch } = useMembers();
@@ -41,7 +34,6 @@ export function MembersPage() {
   const [editing, setEditing] = useState<Member | null>(null);
   const cancel = useSend((id: string) => api.delete(`/invites/${id}`), ["invites"], "Undangan dibatalkan");
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? "–";
-  const canManage = (m: Member) => admin && m.role !== "owner" && m.id !== me.id && (me.role === "owner" || m.role !== "admin");
   const setInviting = (open: boolean) => void navigate({ to: "/anggota", search: open ? { undang: true } : {}, replace: true });
 
   return (
@@ -91,8 +83,8 @@ export function MembersPage() {
                     </span>
                   </td>
                   <td>
-                    {m.active ? ROLE_LABEL[m.role] : <Badge variant="secondary">Nonaktif</Badge>}
-                    {m.active && m.role !== "client" && !m.tracked && (
+                    {m.active ? m.roleName : <Badge variant="secondary">Nonaktif</Badge>}
+                    {m.active && !m.external && !m.tracked && (
                       <span className="text-muted-foreground block text-xs">Tidak ikut absensi</span>
                     )}
                   </td>
@@ -100,7 +92,7 @@ export function MembersPage() {
                   <td className="text-muted-foreground hidden lg:table-cell">{shortDate(m.createdAt.slice(0, 10))}</td>
                   {admin && (
                     <td className="text-right">
-                      {(canManage(m) || m.role !== "client") && (
+                      {(m.manageable || !m.external) && (
                         <Button variant="ghost" size="sm" onClick={() => setEditing(m)}>
                           Atur
                         </Button>
@@ -119,7 +111,7 @@ export function MembersPage() {
               {invites.map((i) => (
                 <li key={i.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
                   <span className="min-w-0 flex-1 truncate">
-                    {i.email ?? "Siapa pun yang memegang link"} <span className="text-muted-foreground">· {ROLE_LABEL[i.role]}</span>
+                    {i.email ?? "Siapa pun yang memegang link"} <span className="text-muted-foreground">· {i.roleName}</span>
                   </span>
                   <span className="text-muted-foreground text-xs">s.d. {shortDate(i.expiresAt.slice(0, 10))}</span>
                   <Button variant="ghost" size="icon-xs" aria-label="Batalkan undangan" onClick={() => cancel.mutate(i.id)}>
@@ -139,7 +131,7 @@ export function MembersPage() {
       </Dialog>
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="sm:max-w-md">
-          {editing && <MemberForm key={editing.id} member={editing} canManage={canManage(editing)} close={() => setEditing(null)} />}
+          {editing && <MemberForm key={editing.id} member={editing} close={() => setEditing(null)} />}
         </DialogContent>
       </Dialog>
     </>
@@ -147,35 +139,38 @@ export function MembersPage() {
 }
 
 interface Access {
-  role: InvitedRole;
+  role: string;
   allProjects: boolean;
   projectIds: string[];
 }
 
 function AccessFields({ value, onChange }: { value: Access; onChange: (value: Access) => void }) {
-  const me = useMe();
   const { data: projects = [] } = useProjects();
-  const roles: InvitedRole[] = me.role === "owner" ? ["member", "admin", "client"] : ["member", "client"];
-  const pickProjects = value.role === "client" || (value.role === "member" && !value.allProjects);
+  const { data: roles = [] } = useRoles();
+  const chosen = roles.find((r) => r.id === value.role);
+  const seesAll = chosen?.permissions.includes("projects.all") ?? false;
+  const pickProjects = chosen !== undefined && !seesAll && (chosen.external || !value.allProjects);
   return (
     <>
-      <Field label="Peran" hint={ROLE_HINT[value.role]}>
+      <Field label="Peran">
         {(id) => (
-          <Select value={value.role} onValueChange={(role) => onChange({ ...value, role: role as InvitedRole })}>
+          <Select value={value.role} onValueChange={(role) => onChange({ ...value, role })}>
             <SelectTrigger id={id} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {roles.map((r) => (
-                <SelectItem key={r} value={r}>
-                  {ROLE_LABEL[r]}
-                </SelectItem>
-              ))}
+              {roles
+                .filter((r) => r.assignable || r.id === value.role)
+                .map((r) => (
+                  <SelectItem key={r.id} value={r.id}>
+                    {r.name}
+                  </SelectItem>
+                ))}
             </SelectContent>
           </Select>
         )}
       </Field>
-      {value.role === "member" && (
+      {chosen && !chosen.external && !seesAll && (
         <Label className="gap-3 text-[13px] font-normal">
           <Switch checked={value.allProjects} onCheckedChange={(allProjects) => onChange({ ...value, allProjects })} />
           Bisa membuka semua proyek
@@ -205,6 +200,7 @@ function AccessFields({ value, onChange }: { value: Access; onChange: (value: Ac
 }
 
 function InviteForm({ close }: { close: () => void }) {
+  const { data: roles = [] } = useRoles();
   const [email, setEmail] = useState("");
   const [value, setValue] = useState<Access>({ role: "member", allProjects: true, projectIds: [] });
   const create = useSend((input: InviteInput) => api.post<{ url: string }>("/invites", input), ["invites"]);
@@ -244,7 +240,7 @@ function InviteForm({ close }: { close: () => void }) {
         <Button type="button" variant="outline" onClick={close}>
           Batal
         </Button>
-        <Button type="submit" disabled={create.isPending || (value.role === "client" && !value.projectIds.length)}>
+        <Button type="submit" disabled={create.isPending || (roles.find((r) => r.id === value.role)?.external && !value.projectIds.length)}>
           Buat link
         </Button>
       </DialogFooter>
@@ -252,9 +248,10 @@ function InviteForm({ close }: { close: () => void }) {
   );
 }
 
-function MemberForm({ member, canManage, close }: { member: Member; canManage: boolean; close: () => void }) {
+function MemberForm({ member, close }: { member: Member; close: () => void }) {
+  const canManage = member.manageable;
   const [value, setValue] = useState<Access>({
-    role: member.role === "owner" ? "admin" : member.role,
+    role: member.role,
     allProjects: member.allProjects,
     projectIds: member.projectIds,
   });
@@ -277,11 +274,11 @@ function MemberForm({ member, canManage, close }: { member: Member; canManage: b
       <DialogHeader>
         <DialogTitle>{member.name}</DialogTitle>
         <DialogDescription>
-          {ROLE_LABEL[member.role]} · bergabung {ago(member.createdAt)}
+          {member.roleName} · bergabung {ago(member.createdAt)}
         </DialogDescription>
       </DialogHeader>
       {canManage && <AccessFields value={value} onChange={setValue} />}
-      {value.role !== "client" && (
+      {!member.external && (
         <Label className="gap-3 text-[13px] font-normal">
           <Switch checked={tracked} onCheckedChange={setTracked} />
           Ikut absensi

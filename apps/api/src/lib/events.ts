@@ -4,7 +4,9 @@ export type LiveEvent =
   | { type: "projects" }
   | { type: "workspace" }
   | { type: "attendance" }
-  | { type: "inbox"; userId: string };
+  | { type: "inbox"; userId: string }
+  /** Penghitung waktu milik satu orang mulai atau berhenti. */
+  | { type: "timer"; userId: string };
 
 type Listener = (event: LiveEvent) => void;
 const listeners = new Set<Listener>();

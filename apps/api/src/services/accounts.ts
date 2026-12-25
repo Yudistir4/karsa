@@ -9,7 +9,6 @@ import {
   updateMemberInput,
   type ApiToken,
   type AppState,
-  type Holiday,
   type Invite,
   type Me,
   type Member,
@@ -17,7 +16,23 @@ import {
   type Settings,
 } from "@karsa/shared";
 import { and, asc, count, eq, gt, inArray, lt, notInArray } from "drizzle-orm";
-import { getSettings, isAdmin, isStaff, projectScope, requireAdmin, requireStaff, type Ctx, type User } from "../context.ts";
+import {
+  accessOf,
+  can,
+  getSettings,
+  isStaff,
+  loadUser,
+  loadUsers,
+  outranks,
+  OWNER,
+  projectScope,
+  requirePermission,
+  requireStaff,
+  withAccess,
+  type Ctx,
+  type RoleRow,
+  type User,
+} from "../context.ts";
 import type { Db } from "../db.ts";
 import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
@@ -25,10 +40,10 @@ import { hashSecret, newSecret } from "../lib/ids.ts";
 import { hashPassword, verifyPassword } from "../lib/password.ts";
 import {
   apiTokens,
-  holidays,
   invites,
   projectMembers,
   projects,
+  roles,
   sessions,
   settings,
   taskAssignees,
@@ -40,11 +55,33 @@ export const SESSION_DAYS = 30;
 const INVITE_DAYS = 7;
 const DAY_MS = 86_400_000;
 
-const toMe = (u: User): Me => ({ id: u.id, name: u.name, email: u.email, role: u.role, tracked: u.tracked });
+const toMe = (u: User): Me => ({
+  id: u.id,
+  name: u.name,
+  email: u.email,
+  role: u.role,
+  roleName: u.access.name,
+  external: u.access.external,
+  permissions: [...u.access.permissions],
+  tracked: u.tracked,
+});
+export const toPerson = (u: User): Person => ({
+  id: u.id,
+  name: u.name,
+  role: u.role,
+  roleName: u.access.name,
+  external: u.access.external,
+  active: u.active,
+});
 
-export async function appState(db: Db, user: User | null): Promise<AppState> {
+export async function appState(db: Db, user: User | null, needsSetupCode = false): Promise<AppState> {
   const [row] = await db.select().from(settings).where(eq(settings.id, 1));
-  return { ready: Boolean(row), workspaceName: row?.workspaceName ?? "Karsa", me: user ? toMe(user) : null };
+  return {
+    ready: Boolean(row),
+    needsSetupCode: !row && needsSetupCode,
+    workspaceName: row?.workspaceName ?? "Karsa",
+    me: user ? toMe(user) : null,
+  };
 }
 
 export async function createSession(db: Db, userId: string, now: Date): Promise<string> {
@@ -58,11 +95,12 @@ export async function createSession(db: Db, userId: string, now: Date): Promise<
 
 export async function userFromSession(db: Db, token: string, now: Date): Promise<User | null> {
   const [row] = await db
-    .select({ user: users })
+    .select({ users, roles })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
+    .innerJoin(roles, eq(roles.id, users.role))
     .where(and(eq(sessions.tokenHash, hashSecret(token)), gt(sessions.expiresAt, now), eq(users.active, true)));
-  return row?.user ?? null;
+  return row ? withAccess(row) : null;
 }
 
 export async function endSession(db: Db, token: string): Promise<void> {
@@ -71,18 +109,21 @@ export async function endSession(db: Db, token: string): Promise<void> {
 
 export async function userFromApiToken(db: Db, token: string, now: Date): Promise<User | null> {
   const [row] = await db
-    .select({ user: users, id: apiTokens.id })
+    .select({ users, roles, id: apiTokens.id })
     .from(apiTokens)
     .innerJoin(users, eq(users.id, apiTokens.userId))
+    .innerJoin(roles, eq(roles.id, users.role))
     .where(and(eq(apiTokens.tokenHash, hashSecret(token)), eq(users.active, true)));
   if (!row) return null;
   await db.update(apiTokens).set({ lastUsedAt: now }).where(eq(apiTokens.id, row.id));
-  return row.user;
+  return withAccess(row);
 }
 
 /** Akun pertama jadi pemilik. Setelah itu orang hanya bisa masuk lewat undangan. */
-export async function setup(db: Db, input: unknown, now: Date): Promise<string> {
+export async function setup(db: Db, input: unknown, now: Date, setupCode?: string | null): Promise<string> {
   const data = parse(setupInput, input);
+  if (setupCode && hashSecret(data.code ?? "") !== hashSecret(setupCode))
+    throw new AppError(403, "Kode penyiapan salah. Buka lewat link yang diberikan saat aplikasi dipasang.");
   const passwordHash = await hashPassword(data.password);
   const userId = await db.transaction(async (tx) => {
     // Baris id=1 hanya bisa dibuat sekali, jadi dua orang tidak bisa sama-sama jadi pemilik.
@@ -94,7 +135,7 @@ export async function setup(db: Db, input: unknown, now: Date): Promise<string> 
     if (!created.length) throw new AppError(409, "Aplikasi sudah disiapkan, silakan masuk");
     const [user] = await tx
       .insert(users)
-      .values({ name: data.name, email: data.email, passwordHash, role: "owner", createdAt: now })
+      .values({ name: data.name, email: data.email, passwordHash, role: OWNER, createdAt: now })
       .returning({ id: users.id });
     return user!.id;
   });
@@ -129,7 +170,7 @@ export async function login(db: Db, input: unknown, ip: string, now: Date): Prom
 
 export async function updateMe(ctx: Ctx, input: unknown): Promise<Me> {
   const data = parse(updateMeInput, input);
-  const patch: Partial<User> = {};
+  const patch: Partial<typeof users.$inferInsert> = {};
   if (data.name) patch.name = data.name;
   if (data.newPassword) {
     if (!(await verifyPassword(data.currentPassword ?? "", ctx.user.passwordHash)))
@@ -137,33 +178,50 @@ export async function updateMe(ctx: Ctx, input: unknown): Promise<Me> {
     patch.passwordHash = await hashPassword(data.newPassword);
   }
   if (!Object.keys(patch).length) return toMe(ctx.user);
-  const [user] = await ctx.db.update(users).set(patch).where(eq(users.id, ctx.user.id)).returning();
+  const [row] = await ctx.db.update(users).set(patch).where(eq(users.id, ctx.user.id)).returning();
   publish({ type: "workspace" });
-  return toMe(user!);
+  return toMe({ ...row!, access: ctx.user.access });
 }
 
 /** Nama yang boleh dilihat. Klien tidak melihat klien lain. */
 export async function listPeople(ctx: Ctx): Promise<Person[]> {
-  const rows = await ctx.db.select().from(users).orderBy(asc(users.name));
-  return rows
-    .filter((u) => isStaff(ctx.user) || isStaff(u) || u.id === ctx.user.id)
-    .map(({ id, name, role, active }) => ({ id, name, role, active }));
+  return (await loadUsers(ctx.db)).filter((u) => isStaff(ctx.user) || isStaff(u) || u.id === ctx.user.id).map(toPerson);
+}
+
+/** Yang boleh diatur hanya orang yang aksesnya di bawah kita, jadi tidak ada yang bisa mengatur atasannya atau dirinya sendiri. */
+const manageable = (ctx: Ctx, member: User) =>
+  can(ctx.user, "members.manage") && member.id !== ctx.user.id && outranks(ctx.user.access, member.access);
+
+async function requireManageable(ctx: Ctx, id: string): Promise<User> {
+  requirePermission(ctx, "members.manage");
+  const member = await loadUser(ctx.db, id);
+  if (!member) throw notFound("Anggota");
+  if (member.id === ctx.user.id) throw forbidden("Kamu tidak bisa mengatur akunmu sendiri di sini");
+  if (!manageable(ctx, member)) throw forbidden("Hanya yang aksesnya lebih tinggi yang bisa mengatur orang ini");
+  return member;
+}
+
+/** Peran yang mau diberikan ke orang lain. */
+async function assignableRole(ctx: Ctx, id: string): Promise<RoleRow> {
+  const [role] = await ctx.db.select().from(roles).where(eq(roles.id, id));
+  if (!role) throw new AppError(400, "Peran itu sudah tidak ada");
+  if (!outranks(ctx.user.access, accessOf(role))) throw forbidden("Kamu hanya bisa memberi peran yang aksesnya di bawah peranmu");
+  return role;
 }
 
 export async function listMembers(ctx: Ctx): Promise<Member[]> {
   requireStaff(ctx);
   const [people, access] = await Promise.all([
-    ctx.db.select().from(users).orderBy(asc(users.createdAt)),
+    loadUsers(ctx.db),
     ctx.db.select().from(projectMembers),
   ]);
+  people.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
   return people.map((u) => ({
-    id: u.id,
-    name: u.name,
+    ...toPerson(u),
     email: u.email,
-    role: u.role,
-    active: u.active,
     tracked: u.tracked,
-    allProjects: isAdmin(u) || (u.role === "member" && u.allProjects),
+    manageable: manageable(ctx, u),
+    allProjects: can(u, "projects.all") || (isStaff(u) && u.allProjects),
     projectIds: access.filter((a) => a.userId === u.id).map((a) => a.projectId),
     createdAt: u.createdAt.toISOString(),
   }));
@@ -176,21 +234,21 @@ async function existingProjectIds(db: Db, ids: string[]): Promise<string[]> {
 }
 
 export async function createInvite(ctx: Ctx, input: unknown): Promise<{ token: string }> {
-  requireAdmin(ctx);
+  requirePermission(ctx, "members.manage");
   const data = parse(inviteInput, input);
-  if (data.role === "admin" && ctx.user.role !== "owner") throw forbidden("Hanya pemilik yang bisa mengundang admin");
+  const role = await assignableRole(ctx, data.role);
   if (data.email) {
     const [taken] = await ctx.db.select({ id: users.id }).from(users).where(eq(users.email, data.email));
     if (taken) throw new AppError(409, "Email itu sudah jadi anggota");
   }
   const projectIds = await existingProjectIds(ctx.db, data.projectIds);
-  if (data.role === "client" && !projectIds.length) throw new AppError(400, "Pilih minimal satu proyek untuk klien");
+  if (role.external && !projectIds.length) throw new AppError(400, "Pilih minimal satu proyek untuk orang luar tim");
   const token = newSecret();
   await ctx.db.insert(invites).values({
     tokenHash: hashSecret(token),
     email: data.email ?? null,
-    role: data.role,
-    allProjects: data.role === "client" ? false : data.allProjects,
+    role: role.id,
+    allProjects: !role.external && data.allProjects,
     projectIds,
     createdBy: ctx.user.id,
     expiresAt: new Date(ctx.now.getTime() + INVITE_DAYS * DAY_MS),
@@ -200,29 +258,46 @@ export async function createInvite(ctx: Ctx, input: unknown): Promise<{ token: s
 }
 
 export async function listInvites(ctx: Ctx): Promise<Invite[]> {
-  requireAdmin(ctx);
-  const rows = await ctx.db.select().from(invites).where(gt(invites.expiresAt, ctx.now)).orderBy(asc(invites.createdAt));
-  return rows.map((i) => ({ id: i.id, email: i.email, role: i.role, expiresAt: i.expiresAt.toISOString() }));
+  requirePermission(ctx, "members.manage");
+  const rows = await ctx.db
+    .select({ invite: invites, roleName: roles.name })
+    .from(invites)
+    .innerJoin(roles, eq(roles.id, invites.role))
+    .where(gt(invites.expiresAt, ctx.now))
+    .orderBy(asc(invites.createdAt));
+  return rows.map(({ invite: i, roleName }) => ({
+    id: i.id,
+    email: i.email,
+    role: i.role,
+    roleName,
+    expiresAt: i.expiresAt.toISOString(),
+  }));
 }
 
 export async function cancelInvite(ctx: Ctx, id: string): Promise<void> {
-  requireAdmin(ctx);
+  requirePermission(ctx, "members.manage");
   await ctx.db.delete(invites).where(eq(invites.id, id));
   publish({ type: "workspace" });
 }
 
 async function findInvite(db: Db, token: string, now: Date) {
   const [row] = await db
-    .select()
+    .select({ invite: invites, role: roles })
     .from(invites)
+    .innerJoin(roles, eq(roles.id, invites.role))
     .where(and(eq(invites.tokenHash, hashSecret(token)), gt(invites.expiresAt, now)));
   if (!row) throw new AppError(404, "Undangan ini sudah dipakai atau kedaluwarsa. Minta undangan baru ke admin.");
-  return row;
+  return { ...row.invite, external: row.role.external, roleName: row.role.name };
 }
 
 export async function readInvite(db: Db, token: string, now: Date) {
   const invite = await findInvite(db, token, now);
-  return { email: invite.email, role: invite.role, workspaceName: (await getSettings(db)).workspaceName };
+  return {
+    email: invite.email,
+    roleName: invite.roleName,
+    external: invite.external,
+    workspaceName: (await getSettings(db)).workspaceName,
+  };
 }
 
 export async function acceptInvite(db: Db, token: string, input: unknown, now: Date): Promise<string> {
@@ -241,7 +316,7 @@ export async function acceptInvite(db: Db, token: string, input: unknown, now: D
         passwordHash,
         role: invite.role,
         allProjects: invite.allProjects,
-        tracked: invite.role !== "client",
+        tracked: !invite.external,
         createdAt: now,
       })
       .onConflictDoNothing()
@@ -258,12 +333,7 @@ export async function acceptInvite(db: Db, token: string, input: unknown, now: D
 
 /** Untuk yang lupa kata sandi. Kata sandi sementaranya hanya terlihat sekali, untuk disampaikan admin. */
 export async function resetPassword(ctx: Ctx, id: string): Promise<{ password: string }> {
-  requireAdmin(ctx);
-  const [member] = await ctx.db.select().from(users).where(eq(users.id, id));
-  if (!member) throw notFound("Anggota");
-  if (member.id === ctx.user.id) throw forbidden("Ganti kata sandimu sendiri lewat Pengaturan");
-  if (member.role === "owner" || (member.role === "admin" && ctx.user.role !== "owner"))
-    throw forbidden("Hanya pemilik yang bisa mengatur admin");
+  await requireManageable(ctx, id);
   return { password: await setTemporaryPassword(ctx.db, id) };
 }
 
@@ -278,30 +348,26 @@ export async function setTemporaryPassword(db: Db, userId: string): Promise<stri
 }
 
 export async function updateMember(ctx: Ctx, id: string, input: unknown): Promise<void> {
-  requireAdmin(ctx);
+  requirePermission(ctx, "members.manage");
   const data = parse(updateMemberInput, input);
-  const [member] = await ctx.db.select().from(users).where(eq(users.id, id));
+  const { tracked, ...access } = data;
+  const changesAccess = Object.values(access).some((v) => v !== undefined);
+  // Ikut absensi atau tidak bukan soal akses, jadi boleh diatur untuk siapa pun, termasuk pemilik.
+  const member = changesAccess ? await requireManageable(ctx, id) : await loadUser(ctx.db, id);
   if (!member) throw notFound("Anggota");
+  const newRole = data.role && data.role !== member.role ? await assignableRole(ctx, data.role) : null;
+  const external = newRole ? newRole.external : member.access.external;
+  // Pindah dari orang luar jadi anggota tim: mulai dari bawaan anggota.
+  const joinsTeam = member.access.external && !external;
 
-  const changesAccess =
-    data.role !== undefined || data.active !== undefined || data.allProjects !== undefined || data.projectIds !== undefined;
-  if (changesAccess) {
-    if (member.id === ctx.user.id) throw forbidden("Kamu tidak bisa mengubah aksesmu sendiri");
-    if (member.role === "owner") throw forbidden("Akses pemilik tidak bisa diubah");
-    if (ctx.user.role !== "owner" && (member.role === "admin" || data.role === "admin"))
-      throw forbidden("Hanya pemilik yang bisa mengatur admin");
-  }
-
-  const role = data.role ?? member.role;
-  const allProjects = role === "client" ? false : (data.allProjects ?? (member.role === "client" ? true : member.allProjects));
   await ctx.db.transaction(async (tx) => {
-    const [updated] = await tx
+    const [row] = await tx
       .update(users)
       .set({
-        role,
-        allProjects,
+        role: newRole?.id ?? member.role,
+        allProjects: !external && (data.allProjects ?? (joinsTeam || member.allProjects)),
         active: data.active ?? member.active,
-        tracked: role === "client" ? false : (data.tracked ?? (member.role === "client" ? true : member.tracked)),
+        tracked: !external && (tracked ?? (joinsTeam || member.tracked)),
       })
       .where(eq(users.id, id))
       .returning();
@@ -314,13 +380,13 @@ export async function updateMember(ctx: Ctx, id: string, input: unknown): Promis
       await tx.delete(sessions).where(eq(sessions.userId, id));
       await tx.delete(apiTokens).where(eq(apiTokens.userId, id));
     }
-    if (changesAccess) await dropUnreachableAssignments(tx, updated!);
+    if (changesAccess) await dropUnreachableAssignments(tx, { ...row!, access: newRole ? accessOf(newRole) : member.access });
   });
   publish({ type: "workspace" });
 }
 
 /** Tugas di proyek yang tidak bisa dibuka lagi dilepas, supaya tidak ada tugas yang "nyangkut". */
-async function dropUnreachableAssignments(db: Db, user: User): Promise<void> {
+export async function dropUnreachableAssignments(db: Db, user: User): Promise<void> {
   const mine = eq(taskAssignees.userId, user.id);
   if (!user.active || !isStaff(user)) {
     await db.delete(taskAssignees).where(mine);
@@ -345,6 +411,8 @@ const toSettings = (s: typeof settings.$inferSelect): Settings => ({
   officeLat: s.officeLat,
   officeLng: s.officeLng,
   officeRadiusM: s.officeRadiusM,
+  remindAttendance: s.remindAttendance,
+  remindDue: s.remindDue,
 });
 
 export async function readSettings(ctx: Ctx): Promise<Settings> {
@@ -353,8 +421,10 @@ export async function readSettings(ctx: Ctx): Promise<Settings> {
 }
 
 export async function updateSettings(ctx: Ctx, input: unknown): Promise<Settings> {
-  requireAdmin(ctx);
   const data = parse(settingsInput, input);
+  const { workspaceName, remindAttendance, remindDue, ...attendanceRules } = data;
+  if ([workspaceName, remindAttendance, remindDue].some((v) => v !== undefined)) requirePermission(ctx, "workspace.manage");
+  if (Object.keys(attendanceRules).length) requirePermission(ctx, "attendance.settings");
   if ((data.officeLat === undefined) !== (data.officeLng === undefined) || (data.officeLat === null) !== (data.officeLng === null))
     throw new AppError(400, "Titik kantor harus lengkap");
   if (data.workDays) data.workDays = [...new Set(data.workDays)].sort();
@@ -389,9 +459,4 @@ export async function createToken(ctx: Ctx, input: unknown): Promise<{ token: st
 
 export async function deleteToken(ctx: Ctx, id: string): Promise<void> {
   await ctx.db.delete(apiTokens).where(and(eq(apiTokens.id, id), eq(apiTokens.userId, ctx.user.id)));
-}
-
-export async function listHolidays(ctx: Ctx): Promise<Holiday[]> {
-  requireStaff(ctx);
-  return ctx.db.select().from(holidays).orderBy(asc(holidays.date));
 }

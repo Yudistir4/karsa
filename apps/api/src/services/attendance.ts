@@ -4,14 +4,10 @@ import {
   checkOutInput,
   correctionInput,
   dayStatus,
-  decideLeaveInput,
   distanceMeters,
-  holidayInput,
   lateMinutes,
-  leaveInput,
   localDate,
   readableDate,
-  readableRange,
   monthDays,
   monthStatuses,
   recap,
@@ -21,18 +17,17 @@ import {
   type Attendance,
   type AttendanceMonth,
   type AttendanceToday,
-  type Leave,
   type LeaveType,
   type TeamDay,
   type TeamRecap,
 } from "@karsa/shared";
-import { and, asc, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import {
-  activeAdmins,
   getSettings,
-  isAdmin,
   isStaff,
-  requireAdmin,
+  loadUser,
+  loadUsers,
+  requirePermission,
   requireStaff,
   type Ctx,
   type SettingsRow,
@@ -42,16 +37,14 @@ import type { Db } from "../db.ts";
 import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
 import { attendance, holidays, leaves, users } from "../schema.ts";
-import { readSettings } from "./accounts.ts";
+import { readSettings, toPerson } from "./accounts.ts";
 import { notify } from "./feed.ts";
+import { stopTimer } from "./time.ts";
 
 type Row = typeof attendance.$inferSelect;
-type LeaveRow = typeof leaves.$inferSelect;
 
 /** Kerja yang dimulai kemarin masih bisa ditutup selama belum lewat batas ini (untuk yang pulang lewat tengah malam). */
 const OPEN_SHIFT_MS = 16 * 3_600_000;
-
-const LEAVE_NAMES: Record<LeaveType, string> = { izin: "izin", sakit: "sakit", cuti: "cuti" };
 
 const toAttendance = (r: Row): Attendance => ({
   id: r.id,
@@ -68,19 +61,7 @@ const toAttendance = (r: Row): Attendance => ({
   corrected: r.correctedBy !== null,
 });
 
-const toLeave = (l: LeaveRow): Leave => ({
-  id: l.id,
-  userId: l.userId,
-  type: l.type,
-  startDate: l.startDate,
-  endDate: l.endDate,
-  reason: l.reason,
-  status: l.status,
-  decidedBy: l.decidedBy,
-  createdAt: l.createdAt.toISOString(),
-});
-
-function requireTracked(ctx: Ctx): void {
+export function requireTracked(ctx: Ctx): void {
   requireStaff(ctx);
   if (!ctx.user.tracked) throw forbidden("Akunmu tidak ikut absensi");
 }
@@ -199,6 +180,7 @@ export async function checkOut(ctx: Ctx, input: unknown): Promise<Attendance> {
     .where(and(eq(attendance.id, current.id), isNull(attendance.checkOutAt)))
     .returning();
   if (!row) throw new AppError(409, "Kamu sudah absen pulang");
+  await stopTimer(ctx);
   publish({ type: "attendance" });
   return toAttendance(row);
 }
@@ -254,8 +236,8 @@ async function monthData(ctx: Ctx, month: string, userIds: string[]) {
 export async function month(ctx: Ctx, monthValue: string, userId?: string): Promise<AttendanceMonth> {
   requireStaff(ctx);
   const target = userId ?? ctx.user.id;
-  if (target !== ctx.user.id) requireAdmin(ctx);
-  const [user] = await ctx.db.select().from(users).where(eq(users.id, target));
+  if (target !== ctx.user.id) requirePermission(ctx, "attendance.view");
+  const user = await loadUser(ctx.db, target);
   if (!user) throw notFound("Anggota");
   const data = await monthData(ctx, monthValue, [target]);
   const { rows, input } = data.forUser(user);
@@ -270,19 +252,12 @@ export async function month(ctx: Ctx, monthValue: string, userId?: string): Prom
   };
 }
 
-async function trackedPeople(db: Db): Promise<User[]> {
-  const rows = await db
-    .select()
-    .from(users)
-    .where(and(eq(users.active, true), eq(users.tracked, true)))
-    .orderBy(asc(users.name));
-  return rows.filter(isStaff);
+export async function trackedPeople(db: Db): Promise<User[]> {
+  return (await loadUsers(db, and(eq(users.active, true), eq(users.tracked, true)))).filter(isStaff);
 }
 
-const toPerson = ({ id, name, role, active }: User) => ({ id, name, role, active });
-
 export async function teamDay(ctx: Ctx, dateValue?: string): Promise<TeamDay> {
-  requireAdmin(ctx);
+  requirePermission(ctx, "attendance.view");
   const settings = await getSettings(ctx.db);
   const date = dateValue ?? localDate(ctx.now, settings.timezone);
   const people = await trackedPeople(ctx.db);
@@ -309,7 +284,7 @@ export async function teamDay(ctx: Ctx, dateValue?: string): Promise<TeamDay> {
 }
 
 export async function teamRecap(ctx: Ctx, monthValue: string): Promise<TeamRecap> {
-  requireAdmin(ctx);
+  requirePermission(ctx, "attendance.view");
   const people = await trackedPeople(ctx.db);
   if (!people.length) return { month: monthValue, rows: [] };
   const data = await monthData(ctx, monthValue, people.map((p) => p.id));
@@ -347,9 +322,9 @@ export async function recapCsv(ctx: Ctx, monthValue: string): Promise<string> {
 
 /** Perbaikan oleh admin: lupa absen, HP mati, dan sejenisnya. Alasannya wajib dan ikut tersimpan. */
 export async function correct(ctx: Ctx, input: unknown): Promise<Attendance> {
-  requireAdmin(ctx);
+  requirePermission(ctx, "attendance.edit");
   const data = parse(correctionInput, input);
-  const [user] = await ctx.db.select().from(users).where(eq(users.id, data.userId));
+  const user = await loadUser(ctx.db, data.userId);
   if (!user || !isStaff(user)) throw notFound("Anggota");
   const settings = await getSettings(ctx.db);
   if (data.date > localDate(ctx.now, settings.timezone)) throw new AppError(400, "Tanggalnya belum terjadi");
@@ -380,97 +355,4 @@ export async function correct(ctx: Ctx, input: unknown): Promise<Attendance> {
   await notify(ctx, [data.userId], { text: `memperbaiki absensimu tanggal ${readableDate(data.date)}: ${data.note}`, link: "/absensi" });
   publish({ type: "attendance" });
   return toAttendance(row!);
-}
-
-/** Admin melihat semua pengajuan, anggota hanya miliknya. */
-export async function listLeaves(ctx: Ctx): Promise<Leave[]> {
-  requireStaff(ctx);
-  const rows = await ctx.db
-    .select()
-    .from(leaves)
-    .where(isAdmin(ctx.user) ? undefined : eq(leaves.userId, ctx.user.id))
-    .orderBy(desc(leaves.createdAt))
-    .limit(300);
-  return rows.map(toLeave);
-}
-
-export async function requestLeave(ctx: Ctx, input: unknown): Promise<Leave> {
-  requireTracked(ctx);
-  const data = parse(leaveInput, input);
-  if (addDays(data.startDate, 92) < data.endDate) throw new AppError(400, "Maksimal 3 bulan sekali pengajuan");
-  const [clash] = await ctx.db
-    .select({ id: leaves.id })
-    .from(leaves)
-    .where(
-      and(
-        eq(leaves.userId, ctx.user.id),
-        inArray(leaves.status, ["pending", "approved"]),
-        lte(leaves.startDate, data.endDate),
-        gte(leaves.endDate, data.startDate),
-      ),
-    );
-  if (clash) throw new AppError(409, "Sudah ada pengajuan di tanggal itu");
-  // Pemilik tidak punya atasan yang bisa menyetujui.
-  const own = ctx.user.role === "owner";
-  const [row] = await ctx.db
-    .insert(leaves)
-    .values({
-      ...data,
-      userId: ctx.user.id,
-      status: own ? "approved" : "pending",
-      decidedBy: own ? ctx.user.id : null,
-      createdAt: ctx.now,
-    })
-    .returning();
-  if (!own)
-    await notify(
-      ctx,
-      (await activeAdmins(ctx.db)).map((u) => u.id),
-      { text: `mengajukan ${LEAVE_NAMES[data.type]} ${readableRange(data.startDate, data.endDate)}`, link: "/absensi?tab=pengajuan" },
-    );
-  publish({ type: "attendance" });
-  return toLeave(row!);
-}
-
-export async function decideLeave(ctx: Ctx, id: string, input: unknown): Promise<void> {
-  requireAdmin(ctx);
-  const { approve } = parse(decideLeaveInput, input);
-  const [leave] = await ctx.db.select().from(leaves).where(eq(leaves.id, id));
-  if (!leave) throw notFound("Pengajuan");
-  if (leave.userId === ctx.user.id && ctx.user.role !== "owner")
-    throw forbidden("Pengajuanmu sendiri harus diputuskan admin lain");
-  const changed = await ctx.db
-    .update(leaves)
-    .set({ status: approve ? "approved" : "rejected", decidedBy: ctx.user.id })
-    .where(and(eq(leaves.id, id), eq(leaves.status, "pending")))
-    .returning({ id: leaves.id });
-  if (!changed.length) throw new AppError(409, "Pengajuan ini sudah diputuskan");
-  await notify(ctx, [leave.userId], {
-    text: `${approve ? "menyetujui" : "menolak"} ${LEAVE_NAMES[leave.type]} kamu ${readableRange(leave.startDate, leave.endDate)}`,
-    link: "/absensi?tab=pengajuan",
-  });
-  publish({ type: "attendance" });
-}
-
-export async function cancelLeave(ctx: Ctx, id: string): Promise<void> {
-  requireStaff(ctx);
-  const [leave] = await ctx.db.select().from(leaves).where(eq(leaves.id, id));
-  if (!leave || (leave.userId !== ctx.user.id && !isAdmin(ctx.user))) throw notFound("Pengajuan");
-  if (leave.status !== "pending" && !isAdmin(ctx.user))
-    throw new AppError(409, "Sudah diputuskan. Minta admin untuk membatalkan.");
-  await ctx.db.delete(leaves).where(eq(leaves.id, id));
-  publish({ type: "attendance" });
-}
-
-export async function addHoliday(ctx: Ctx, input: unknown): Promise<void> {
-  requireAdmin(ctx);
-  const data = parse(holidayInput, input);
-  await ctx.db.insert(holidays).values(data).onConflictDoUpdate({ target: holidays.date, set: { name: data.name } });
-  publish({ type: "attendance" });
-}
-
-export async function deleteHoliday(ctx: Ctx, date: string): Promise<void> {
-  requireAdmin(ctx);
-  await ctx.db.delete(holidays).where(eq(holidays.date, date));
-  publish({ type: "attendance" });
 }

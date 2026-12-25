@@ -36,7 +36,7 @@ import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
 import { activeFilters, DEFAULT_VIEW, LAYOUTS, NOBODY, visibleTasks, type Layout, type SortBy, type ViewOptions } from "@/lib/board-view";
 import { PRIORITY_LABEL, today } from "@/lib/format";
-import { isStaff, TASK_KEYS, useBoard, useLabels, useMe, usePeople, useSend } from "@/lib/queries";
+import { can, isStaff, TASK_KEYS, useBoard, useLabels, useMe, usePeople, useSend } from "@/lib/queries";
 
 export function ProjectPage() {
   const { projectId } = useParams({ from: "/app/proyek/$projectId" });
@@ -69,7 +69,7 @@ function ProjectView({ projectId }: { projectId: string }) {
       </>
     );
   const project = board?.project;
-  const canEdit = isStaff(me) && project !== undefined && !project.archived;
+  const canEdit = can(me, "tasks.edit") && project !== undefined && !project.archived;
   const backlog = tab === "backlog";
   const onBoard = tasks.filter((t) => t.columnId !== null);
   const inBacklog = tasks.filter((t) => t.columnId === null);
@@ -94,7 +94,7 @@ function ProjectView({ projectId }: { projectId: string }) {
             <Globe className="size-3.5" /> Link klien aktif
           </span>
         )}
-        {isStaff(me) && (
+        {(project?.canManage || project?.canPublish) && (
           <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground">
             <Link to="/proyek/$projectId/pengaturan" params={{ projectId }} aria-label="Pengaturan proyek" title="Pengaturan proyek">
               <Settings2 />
@@ -254,7 +254,7 @@ function FilterMenu({ view, onChange }: { view: ViewOptions; onChange: (view: Vi
                 Belum ada {tick(view.assignees.includes(NOBODY))}
               </CommandItem>
               {people
-                .filter((p) => p.active && p.role !== "client")
+                .filter((p) => p.active && !p.external)
                 .map((p) => (
                   <CommandItem key={p.id} value={p.id} onSelect={() => onChange({ ...view, assignees: toggled(view.assignees, p.id) })}>
                     <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />

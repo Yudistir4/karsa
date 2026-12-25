@@ -4,23 +4,34 @@ import type {
   AppState,
   AttendanceMonth,
   AttendanceToday,
+  AwayDay,
   Board,
   Holiday,
   Invite,
   Label,
   Leave,
+  LeaveBalance,
+  LeaveKind,
   Me,
   Member,
   MyTask,
   Notification,
+  NotifyPrefs,
+  Permission,
   Person,
   Project,
   PublicTimeline,
+  Role,
   SearchResult,
   Settings,
+  SettingsInput,
+  StorageInfo,
   TaskDetail,
+  TeamBalances,
   TeamDay,
   TeamRecap,
+  TimeEntry,
+  TimeReport,
 } from "@karsa/shared";
 import { keepPreviousData, QueryCache, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -51,8 +62,9 @@ export function useMe(): Me {
   if (!me) throw new Error("useMe dipakai sebelum login");
   return me;
 }
-export const isAdmin = (me: Me) => me.role === "owner" || me.role === "admin";
-export const isStaff = (me: Me) => me.role !== "client";
+export const can = (me: Me, permission: Permission) => me.permissions.includes(permission);
+/** Anggota tim, bukan orang luar. */
+export const isStaff = (me: Me) => !me.external;
 
 export const usePeople = () => useQuery({ queryKey: ["people"], queryFn: () => api.get<Person[]>("/people") });
 export function usePersonName() {
@@ -63,6 +75,10 @@ export const useMembers = () => useQuery({ queryKey: ["members"], queryFn: () =>
 export const useInvites = (enabled: boolean) =>
   useQuery({ queryKey: ["invites"], queryFn: () => api.get<Invite[]>("/invites"), enabled });
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: () => api.get<Settings>("/settings") });
+export const useRoles = () => useQuery({ queryKey: ["roles"], queryFn: () => api.get<Role[]>("/roles") });
+export const useNotifyPrefs = () =>
+  useQuery({ queryKey: ["notify-prefs"], queryFn: () => api.get<NotifyPrefs>("/me/notify") });
+export const useStorageInfo = () => useQuery({ queryKey: ["storage"], queryFn: () => api.get<StorageInfo>("/storage") });
 export const useLabels = () => useQuery({ queryKey: ["labels"], queryFn: () => api.get<Label[]>("/labels") });
 export const useTokens = () => useQuery({ queryKey: ["tokens"], queryFn: () => api.get<ApiToken[]>("/tokens") });
 
@@ -120,7 +136,36 @@ export const useTeamRecap = (month: string) =>
   });
 export const useLeaves = (enabled = true) =>
   useQuery({ queryKey: ["leaves"], queryFn: () => api.get<Leave[]>("/leaves"), enabled });
+export const useLeaveTypes = () =>
+  useQuery({ queryKey: ["leave-types"], queryFn: () => api.get<LeaveKind[]>("/leave-types") });
+export const useLeaveBalances = (year: number) =>
+  useQuery({ queryKey: ["leave-balances", year], queryFn: () => api.get<LeaveBalance[]>(`/leave-balances?year=${year}`) });
+export const useTeamBalances = (year: number) =>
+  useQuery({
+    queryKey: ["leave-balances", "team", year],
+    queryFn: () => api.get<TeamBalances>(`/leave-balances/team?year=${year}`),
+    placeholderData: keepPreviousData,
+  });
+export const useAway = (from: string, to: string) =>
+  useQuery({
+    queryKey: ["away", from, to],
+    queryFn: () => api.get<AwayDay[]>(`/away?from=${from}&to=${to}`),
+    placeholderData: keepPreviousData,
+  });
 export const useHolidays = () => useQuery({ queryKey: ["holidays"], queryFn: () => api.get<Holiday[]>("/holidays") });
+
+/** Penghitung waktu yang sedang jalan milik sendiri, kalau ada. */
+export const useTimer = (enabled = true) =>
+  useQuery({ queryKey: ["timer"], queryFn: () => api.get<{ running: TimeEntry | null }>("/timer"), enabled });
+export const useTaskTime = (taskId: string) =>
+  useQuery({ queryKey: ["time", "task", taskId], queryFn: () => api.get<TimeEntry[]>(`/tasks/${taskId}/time`) });
+/** `query` sudah berbentuk "from=…&to=…". */
+export const useTimeReport = (query: string) =>
+  useQuery({
+    queryKey: ["time", "report", query],
+    queryFn: () => api.get<TimeReport>(`/time/report?${query}`),
+    placeholderData: keepPreviousData,
+  });
 
 /**
  * Kirim perubahan lalu segarkan data terkait. Pesan gagalnya langsung muncul sebagai notifikasi,
@@ -138,14 +183,19 @@ export function useSend<V, R = unknown>(send: (input: V) => Promise<R>, refresh:
   });
 }
 
-export const TASK_KEYS = ["project", "task", "my-tasks", "projects", "activities"];
+export const useSaveSettings = () =>
+  useSend((input: SettingsInput) => api.patch("/settings", input), ["settings", "state", "attendance"], "Pengaturan disimpan");
+
+/** Semua yang ikut berubah kalau sebuah tugas berubah. */
+export const TASK_KEYS = ["project", "task", "my-tasks", "projects", "activities", "time"];
 
 const REFRESH: Record<string, string[]> = {
   project: TASK_KEYS,
   projects: ["projects", "project"],
-  workspace: ["state", "people", "members", "invites", "settings", "labels", "projects"],
-  attendance: ["attendance", "leaves", "holidays"],
+  workspace: ["state", "people", "members", "invites", "roles", "settings", "labels", "projects", "project"],
+  attendance: ["attendance", "leaves", "leave-types", "leave-balances", "away", "holidays"],
   inbox: ["notifications"],
+  timer: ["timer", "time"],
 };
 
 /** Dengarkan perubahan dari anggota lain supaya layar ikut berubah tanpa dimuat ulang. */

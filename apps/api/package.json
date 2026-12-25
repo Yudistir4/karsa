@@ -17,14 +17,17 @@
     "@hono/node-server": "^2.2.0",
     "@karsa/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.5",
+    "nodemailer": "^11.1.0",
     "postgres": "^3.4.10",
     "tsx": "^4.23.16",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@types/nodemailer": "^8.0.2",
     "drizzle-kit": "^0.31.11",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"

@@ -1,8 +1,7 @@
 /** Mengisi data contoh untuk mencoba aplikasi. Hanya mau jalan di database yang masih kosong. */
 import { addDays, lateMinutes, localDate, weekday, zonedToDate, type Priority, type TaskInput, type WorkMode } from "@karsa/shared";
 import { asc, eq } from "drizzle-orm";
-import type { Ctx, User } from "./context.ts";
-import { getSettings } from "./context.ts";
+import { getSettings, loadUsers, type Ctx, type User } from "./context.ts";
 import { openDb } from "./db.ts";
 import { env } from "./env.ts";
 import { attendance, columns, holidays, leaves, users } from "./schema.ts";
@@ -23,7 +22,7 @@ const joined = new Date(now.getTime() - 75 * 86_400_000);
 const mail = (name: string) => `${name.split(" ")[0]!.toLowerCase()}@contoh.test`;
 
 await accounts.setup(db, { workspaceName: "Studio Contoh", name: "Andi Pratama", email: "andi@contoh.test", password: PASSWORD }, joined);
-const userByEmail = async (email: string) => (await db.select().from(users).where(eq(users.email, email)))[0]!;
+const userByEmail = async (email: string) => (await loadUsers(db, eq(users.email, email)))[0]!;
 const owner = await userByEmail("andi@contoh.test");
 const as = (user: User, at = now): Ctx => ({ db, user, now: at });
 
@@ -149,8 +148,8 @@ await db.insert(holidays).values({ date: holiday, name: "Libur bersama (contoh)"
 const nextWorkday = [1, 2, 3, 4].map((n) => addDays(today, n)).find((d) => settings.workDays.includes(weekday(d)))!;
 const sick = [7, 8, 9, 10].map((n) => addDays(today, -n)).find((d) => settings.workDays.includes(weekday(d)))!;
 await db.insert(leaves).values([
-  { userId: rizky.id, type: "sakit", startDate: sick, endDate: sick, reason: "Demam", status: "approved", decidedBy: sari.id, createdAt: now },
-  { userId: maya.id, type: "cuti", startDate: nextWorkday, endDate: addDays(nextWorkday, 1), reason: "Acara keluarga", status: "pending", createdAt: now },
+  { userId: rizky.id, leaveTypeId: "sakit", type: "sakit", startDate: sick, endDate: sick, reason: "Demam", status: "approved", decidedBy: sari.id, createdAt: now },
+  { userId: maya.id, leaveTypeId: "cuti", type: "cuti", startDate: nextWorkday, endDate: addDays(nextWorkday, 1), reason: "Acara keluarga", status: "pending", createdAt: now },
 ]);
 
 const MODES: WorkMode[] = ["kantor", "kantor", "kantor", "wfh", "kantor", "luar"];

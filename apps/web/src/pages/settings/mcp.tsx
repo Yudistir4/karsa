@@ -1,0 +1,58 @@
+import { Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { CopyField, Section } from "@/components/form";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { api } from "@/lib/api";
+import { ago } from "@/lib/format";
+import { useSend, useTokens } from "@/lib/queries";
+
+export function Mcp() {
+  const { data: tokens = [] } = useTokens();
+  const [name, setName] = useState("");
+  const create = useSend((input: { name: string }) => api.post<{ token: string; url: string }>("/tokens", input), ["tokens"]);
+  const remove = useSend((id: string) => api.delete(`/tokens/${id}`), ["tokens"], "Kunci dihapus");
+  const made = create.data;
+  return (
+    <Section
+      title="Sambungkan asisten AI (MCP)"
+      description="Dengan kunci ini, asisten seperti Claude bisa membaca dan mengubah tugas memakai aksesmu. Absen masuk dan pulang sengaja tidak bisa dilakukan lewat asisten."
+    >
+      <form
+        className="flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate({ name }, { onSuccess: () => setName("") });
+        }}
+      >
+        <Input value={name} required maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Nama kunci, misalnya: Claude di laptop" aria-label="Nama kunci" />
+        <Button type="submit" disabled={!name.trim() || create.isPending}>
+          <Plus /> Buat kunci
+        </Button>
+      </form>
+      {made && (
+        <div className="grid gap-4 rounded-lg border p-4">
+          <p className="text-[13px]">Salin sekarang. Kunci ini hanya terlihat sekali, dan siapa pun yang memegangnya bisa bertindak sebagai kamu.</p>
+          <CopyField label="Kunci" value={made.token} />
+          <CopyField
+            label="Perintah untuk Claude Code"
+            value={`claude mcp add --transport http karsa ${made.url} --header "Authorization: Bearer ${made.token}"`}
+          />
+        </div>
+      )}
+      {tokens.length > 0 && (
+        <ul className="divide-y rounded-lg border">
+          {tokens.map((t) => (
+            <li key={t.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+              <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
+              <span className="text-muted-foreground text-xs">{t.lastUsedAt ? `Dipakai ${ago(t.lastUsedAt)}` : "Belum pernah dipakai"}</span>
+              <Button variant="ghost" size="icon-xs" aria-label={`Hapus kunci ${t.name}`} onClick={() => remove.mutate(t.id)}>
+                <Trash2 />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}

@@ -14,6 +14,7 @@ import {
   Search,
   Settings,
   Sun,
+  Timer,
   UserPlus,
   Users,
   type LucideIcon,
@@ -25,14 +26,14 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
-import { ROLE_LABEL } from "@/lib/format";
-import { isAdmin, isStaff, useAppState, useLiveUpdates, useMe, useNotifications, useProjects } from "@/lib/queries";
+import { can, isStaff, useAppState, useLiveUpdates, useMe, useNotifications, useProjects } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 import { DOT, UserAvatar } from "./common";
 import { NewProjectDialog } from "./new-project";
 import { NewTaskProvider, useNewTask } from "./new-task";
 import { SearchDialog } from "./search-dialog";
 import { TaskPanel } from "./task-panel";
+import { TimerPill } from "./time";
 
 interface SidebarState {
   toggle: () => void;
@@ -106,7 +107,7 @@ function Shortcuts({ openSearch }: { openSearch: () => void }) {
       }
       const target = e.target as HTMLElement;
       const typing = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
-      if (key !== "c" || e.ctrlKey || e.metaKey || e.altKey || typing || !isStaff(me)) return;
+      if (key !== "c" || e.ctrlKey || e.metaKey || e.altKey || typing || !can(me, "tasks.edit")) return;
       if (document.querySelector("[role=dialog],[role=alertdialog],[role=menu]")) return;
       e.preventDefault();
       newTask(projectId ? { projectId } : {});
@@ -181,7 +182,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
             <DropdownMenuLabel className="font-normal">
               <span className="block truncate font-medium">{me.name}</span>
               <span className="text-muted-foreground block truncate text-xs">
-                {ROLE_LABEL[me.role]} · {me.email}
+                {me.roleName} · {me.email}
               </span>
             </DropdownMenuLabel>
             <DropdownMenuItem asChild>
@@ -215,6 +216,9 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
             <Link to="/absensi" className={item} activeProps={activeItem}>
               <CalendarCheck className="size-4" /> Absensi
             </Link>
+            <Link to="/waktu" className={item} activeProps={activeItem}>
+              <Timer className="size-4" /> Waktu
+            </Link>
             <Link to="/anggota" className={item} activeProps={activeItem}>
               <Users className="size-4" /> Anggota
             </Link>
@@ -224,7 +228,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
 
       <div className="mt-5 flex h-7 items-center px-2">
         <span className="text-muted-foreground text-xs font-medium">Proyek</span>
-        {staff && (
+        {can(me, "projects.create") && (
           <NewProjectDialog>
             <Button variant="ghost" size="icon-xs" className="text-muted-foreground -mr-1 ml-auto" aria-label="Proyek baru">
               <Plus className="size-4" />
@@ -247,7 +251,8 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
       </nav>
 
       <div className="space-y-0.5 pt-2">
-        {isAdmin(me) && (
+        {staff && <TimerPill />}
+        {can(me, "members.manage") && (
           <Link to="/anggota" search={{ undang: true }} className={item}>
             <UserPlus className="size-4" /> Undang orang
           </Link>

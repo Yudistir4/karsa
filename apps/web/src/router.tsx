@@ -14,6 +14,7 @@ const ProjectSettingsPage = lazyRouteComponent(() => import("@/pages/project-set
 const AttendancePage = lazyRouteComponent(() => import("@/pages/attendance"), "AttendancePage");
 const MembersPage = lazyRouteComponent(() => import("@/pages/members"), "MembersPage");
 const SettingsPage = lazyRouteComponent(() => import("@/pages/settings"), "SettingsPage");
+const TimePage = lazyRouteComponent(() => import("@/pages/time"), "TimePage");
 const PublicTimelinePage = lazyRouteComponent(() => import("@/pages/public-timeline"), "PublicTimelinePage");
 
 /** Menentukan layar mana yang muncul: siapkan tim, masuk, atau aplikasinya. */
@@ -55,6 +56,7 @@ const routeTree = root.addChildren([
       component: AttendancePage,
       validateSearch: (s: Record<string, unknown>): { tab?: AttendanceTab } => withTab(oneOf(ATTENDANCE_TABS, s.tab)),
     }),
+    createRoute({ getParentRoute: () => app, path: "/waktu", component: TimePage }),
     createRoute({
       getParentRoute: () => app,
       path: "/pengaturan",

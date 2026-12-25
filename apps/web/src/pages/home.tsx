@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { ago, longDate, today, weekdayName } from "@/lib/format";
-import { isStaff, useActivities, useMe, useMyTasks, usePersonName, useProjects } from "@/lib/queries";
+import { can, isStaff, useActivities, useMe, useMyTasks, usePersonName, useProjects } from "@/lib/queries";
 
 function greeting() {
   const hour = new Date().getHours();
@@ -119,7 +119,7 @@ function Projects() {
           <EmptyState
             title="Belum ada proyek"
             action={
-              isStaff(me) && (
+              can(me, "projects.create") && (
                 <NewProjectDialog>
                   <Button size="sm">
                     <Plus /> Buat proyek
@@ -128,7 +128,7 @@ function Projects() {
               )
             }
           >
-            {isStaff(me) ? "Buat proyek pertama untuk mulai membagi tugas." : "Proyekmu akan muncul di sini setelah tim membagikannya."}
+            {can(me, "projects.create") ? "Buat proyek pertama untuk mulai membagi tugas." : "Proyekmu akan muncul di sini setelah tim membagikannya."}
           </EmptyState>
         </div>
       )}

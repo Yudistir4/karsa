@@ -1,7 +1,7 @@
 import type { TaskCard, TaskDetail, TaskInput, UpdateTaskInput } from "@karsa/shared";
 import { cn } from "cn";
 import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -19,10 +19,15 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import { ago, PRIORITY_LABEL, shortDate } from "@/lib/format";
-import { isAdmin, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask } from "@/lib/queries";
+import { can, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask } from "@/lib/queries";
+import { Attachments } from "./attachments";
 import { AvatarStack, ColumnGlyph, LoadError, PriorityIcon, Skeleton, UserAvatar } from "./common";
 import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker } from "./pickers";
+import { PropertyButton } from "./property-button";
+import { RepeatField } from "./repeat-field";
 import { DueDate, TaskLabels } from "./task-card";
+import { TaskLinks } from "./task-links";
+import { EstimateField, TaskTime } from "./time";
 
 export function TaskPanel({ taskId, onClose, onOpen }: { taskId: string | undefined; onClose: () => void; onOpen: (id: string) => void }) {
   // Isi terakhir ditahan sebentar supaya panel tidak kosong saat menutup.
@@ -45,7 +50,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   const [confirming, setConfirming] = useState(false);
   const update = useSend((input: UpdateTaskInput) => api.patch(`/tasks/${id}`, input), TASK_KEYS);
   const remove = useSend(() => api.delete(`/tasks/${id}`), TASK_KEYS, "Tugas dihapus");
-  const canEdit = isStaff(me) && board !== undefined && !board.project.archived;
+  const canEdit = can(me, "tasks.edit") && board !== undefined && !board.project.archived;
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${location.origin}/proyek/${task?.projectId}?tugas=${id}`);
@@ -64,7 +69,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
           <Button variant="ghost" size="icon-sm" aria-label="Salin link tugas" onClick={copyLink}>
             <Link2 />
           </Button>
-          {canEdit && task && (isAdmin(me) || task.createdBy === me.id) && (
+          {canEdit && task && (can(me, "tasks.delete") || task.createdBy === me.id) && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon-sm" aria-label="Menu tugas">
@@ -127,6 +132,9 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             </div>
             <div className="order-3 space-y-7 px-4 pt-6 pb-8 md:mt-7 md:p-0">
               {!task.parentId && <Subtasks task={task} board={board.columns} canEdit={canEdit} onOpen={onOpen} />}
+              <Attachments target={{ taskId: task.id }} files={task.attachments} canAdd={can(me, "comments.write") && !board.project.archived} />
+              <TaskLinks task={task} canEdit={canEdit} onOpen={onOpen} />
+              {isStaff(me) && <TaskTime task={task} canEdit={canEdit} />}
               <Discussion task={task} archived={board.project.archived} />
             </div>
           </div>
@@ -185,6 +193,16 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 </PropertyButton>
               </LabelPicker>
             </Property>
+            {!task.parentId && (task.repeat || canEdit) && (
+              <Property name="Berulang">
+                <RepeatField task={task} disabled={!canEdit} onChange={(repeat) => update.mutate({ repeat })} />
+              </Property>
+            )}
+            {isStaff(me) && (
+              <Property name="Perkiraan">
+                <EstimateField task={task} disabled={!canEdit} onChange={(estimateMin) => update.mutate({ estimateMin })} />
+              </Property>
+            )}
           </dl>
         </div>
       )}
@@ -215,21 +233,6 @@ function Property({ name, children }: { name: string; children: ReactNode }) {
       <dt className="text-muted-foreground text-[13px]">{name}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>
-  );
-}
-
-function PropertyButton({ empty, className, ...props }: ComponentProps<typeof Button> & { empty?: boolean }) {
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className={cn(
-        "h-8 w-full justify-start gap-2 px-2 text-[13px] font-medium disabled:opacity-100 has-[>svg]:px-2",
-        empty && "text-muted-foreground font-normal",
-        className,
-      )}
-      {...props}
-    />
   );
 }
 
@@ -457,7 +460,7 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
                     <Eye className="size-3.5" aria-hidden /> Terlihat klien
                   </span>
                 )}
-                {(entry.item.userId === me.id || isAdmin(me)) && (
+                {(entry.item.userId === me.id || can(me, "comments.moderate")) && (
                   <Button
                     variant="ghost"
                     size="icon-xs"

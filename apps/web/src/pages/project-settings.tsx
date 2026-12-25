@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
-import { isAdmin, TASK_KEYS, useBoard, useMe, useSend } from "@/lib/queries";
+import { TASK_KEYS, useBoard, useSend } from "@/lib/queries";
 
 const ICON_LABEL: Record<ColumnIcon, string> = {
   todo: "Belum mulai",
@@ -85,7 +85,6 @@ function Details({ project }: { project: Project }) {
 }
 
 function ClientLink({ project }: { project: Project }) {
-  const admin = isAdmin(useMe());
   const update = useUpdate(project.id);
   const url = project.publicToken && `${location.origin}/t/${project.publicToken}`;
   return (
@@ -94,7 +93,7 @@ function ClientLink({ project }: { project: Project }) {
       description="Siapa pun yang memegang link bisa melihat judul tugas, tanggal, dan kemajuannya tanpa login. Nama orang, komentar, penjelasan tugas, dan backlog tidak ditampilkan."
     >
       <div className="flex items-center gap-3">
-        <Switch id="publik" checked={project.isPublic} disabled={!admin || update.isPending} onCheckedChange={(isPublic) => update.mutate({ isPublic })} />
+        <Switch id="publik" checked={project.isPublic} disabled={!project.canPublish || update.isPending} onCheckedChange={(isPublic) => update.mutate({ isPublic })} />
         <Label htmlFor="publik" className="font-normal">
           {project.isPublic ? "Link aktif" : "Link mati"}
         </Label>
@@ -108,7 +107,9 @@ function ClientLink({ project }: { project: Project }) {
           <p className="text-muted-foreground text-xs">Kalau dimatikan, link ini tidak berlaku lagi. Menyalakannya kembali membuat link baru.</p>
         </>
       )}
-      {!admin && <p className="text-muted-foreground text-xs">Hanya admin yang bisa menyalakan atau mematikan link.</p>}
+      {!project.canPublish && (
+        <p className="text-muted-foreground text-xs">Peranmu tidak punya akses untuk menyalakan atau mematikan link.</p>
+      )}
     </Section>
   );
 }

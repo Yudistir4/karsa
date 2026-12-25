@@ -1,4 +1,4 @@
-import { diffDays, localDate, type DayStatus, type Priority, type Role, type WorkMode } from "@karsa/shared";
+import { diffDays, localDate, type DayStatus, type Priority, type WorkMode } from "@karsa/shared";
 
 export const TIME_ZONE = "Asia/Jakarta";
 export const today = () => localDate(new Date(), TIME_ZONE);
@@ -57,7 +57,6 @@ export const PRIORITY_LABEL: Record<Priority, string> = {
   high: "Tinggi",
   urgent: "Mendesak",
 };
-export const ROLE_LABEL: Record<Role, string> = { owner: "Pemilik", admin: "Admin", member: "Anggota", client: "Klien" };
 export const MODE_LABEL: Record<WorkMode, string> = { kantor: "Kantor", wfh: "WFH", luar: "Luar kantor" };
 export const STATUS_LABEL: Record<DayStatus, string> = {
   hadir: "Hadir",

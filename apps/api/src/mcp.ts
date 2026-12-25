@@ -2,7 +2,7 @@ import { PRIORITIES, localDate } from "@karsa/shared";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { getSettings, isAdmin, type Ctx } from "./context.ts";
+import { can, getSettings, type Ctx } from "./context.ts";
 import { AppError } from "./lib/errors.ts";
 import * as accounts from "./services/accounts.ts";
 import * as attendance from "./services/attendance.ts";
@@ -39,8 +39,8 @@ function buildServer(ctx: Ctx): McpServer {
   server.registerTool("whoami", { description: "Akun pemilik kunci ini dan tanggal hari ini", ...readOnly }, () =>
     run(async () => {
       const settings = await getSettings(ctx.db);
-      const { id: userId, name, role } = ctx.user;
-      return { id: userId, name, role, workspace: settings.workspaceName, today: localDate(ctx.now, settings.timezone) };
+      const { id: userId, name, role, access } = ctx.user;
+      return { id: userId, name, role, roleName: access.name, permissions: access.permissions, workspace: settings.workspaceName, today: localDate(ctx.now, settings.timezone) };
     }),
   );
   server.registerTool("list_people", { description: "Anggota tim beserta id-nya", ...readOnly }, () =>
@@ -111,7 +111,7 @@ function buildServer(ctx: Ctx): McpServer {
     },
     ({ month, userId }) => run(() => attendance.month(ctx, month, userId)),
   );
-  if (isAdmin(ctx.user)) {
+  if (can(ctx.user, "attendance.view")) {
     server.registerTool(
       "attendance_team_day",
       { description: "Siapa yang sudah masuk, terlambat, atau izin di satu hari", inputSchema: { date: day.optional() }, ...readOnly },

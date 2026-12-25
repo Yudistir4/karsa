@@ -13,50 +13,14 @@ import type {
   TeamDay,
 } from "@karsa/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createApp } from "./app.ts";
-import { openDb, type DbHandle } from "./db.ts";
+import { PASSWORD, startTestApp, type Session, type TestApp } from "./testing.ts";
 
-const PASSWORD = "rahasia-123";
-let handle: DbHandle;
-let app: ReturnType<typeof createApp>;
-/** Senin, 09:05 WIB */
-let clock = new Date("2026-12-21T02:05:00Z");
-
-type Session = ReturnType<typeof session>;
-function session(cookie = "") {
-  let jar = cookie;
-  async function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
-    const res = await app.request(path, {
-      method,
-      headers: { cookie: jar, "content-type": "application/json", ...headers },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const set = res.headers.get("set-cookie");
-    if (set) jar = set.split(";")[0]!;
-    return res;
-  }
-  return {
-    send,
-    async ok<T>(method: string, path: string, body?: unknown): Promise<T> {
-      const res = await send(method, path, body);
-      const data = (await res.json()) as T & { error?: string };
-      if (!res.ok) throw new Error(`${method} ${path} → ${res.status} ${data.error}`);
-      return data;
-    },
-    async fails(method: string, path: string, body?: unknown): Promise<[number, string]> {
-      const res = await send(method, path, body);
-      return [res.status, ((await res.json()) as { error: string }).error];
-    },
-  };
-}
-
-const owner = session();
-async function invite(name: string, options: object): Promise<Session> {
-  const { url } = await owner.ok<{ url: string }>("POST", "/api/invites", options);
-  const person = session();
-  await person.ok("POST", `/api/invite/${url.split("/").at(-1)}`, { name, email: `${name}@contoh.test`.toLowerCase(), password: PASSWORD });
-  return person;
-}
+let test: TestApp;
+let app: TestApp["app"];
+let owner: Session;
+const session = () => test.session();
+const invite = (name: string, options: object) => test.invite(name, options);
+const newTask = (who: Session, projectId: string, body: object) => test.newTask(who, projectId, body);
 
 let projectA: string;
 let projectB: string;
@@ -66,21 +30,18 @@ let client: Session;
 let people: Record<string, Person>;
 
 beforeAll(async () => {
-  handle = await openDb({});
-  app = createApp({ db: handle.db, appUrl: "http://karsa.test", now: () => clock });
-  await owner.ok("POST", "/api/auth/setup", { workspaceName: "Tim Uji", name: "Andi", email: "andi@contoh.test", password: PASSWORD });
-  projectA = (await owner.ok<{ id: string }>("POST", "/api/projects", { name: "Website Klien" })).id;
-  projectB = (await owner.ok<{ id: string }>("POST", "/api/projects", { name: "Rahasia Internal" })).id;
+  test = await startTestApp();
+  ({ app, owner } = test);
+  projectA = await test.newProject("Website Klien");
+  projectB = await test.newProject("Rahasia Internal");
   budi = await invite("Budi", { role: "member" });
   sari = await invite("Sari", { role: "member", allProjects: false, projectIds: [projectA] });
   client = await invite("Klien", { role: "client", projectIds: [projectA] });
-  people = Object.fromEntries((await owner.ok<Person[]>("GET", "/api/people")).map((p) => [p.name, p]));
+  people = await test.people();
 }, 60_000);
 
-afterAll(() => handle.close());
+afterAll(() => test.close());
 
-const newTask = async (who: Session, projectId: string, body: object) =>
-  (await who.ok<{ id: string }>("POST", `/api/projects/${projectId}/tasks`, body)).id;
 const board = (who: Session, id: string) => who.ok<Board>("GET", `/api/projects/${id}`);
 
 describe("masuk", () => {
@@ -227,9 +188,9 @@ describe("absensi", () => {
   });
 
   it("menandai terlambat dan menghitung jam kerja", async () => {
-    clock = new Date("2026-12-21T02:30:00Z");
+    test.clock = new Date("2026-12-21T02:30:00Z");
     expect(await sari.ok<Attendance>("POST", "/api/attendance/in", { mode: "wfh" })).toMatchObject({ lateMinutes: 30, mode: "wfh" });
-    clock = new Date("2026-12-21T10:30:00Z");
+    test.clock = new Date("2026-12-21T10:30:00Z");
     expect(await sari.ok<Attendance>("POST", "/api/attendance/out", {})).toMatchObject({ workedMinutes: 480 });
     expect((await sari.fails("POST", "/api/attendance/out", {}))[0]).toBe(409);
     const team = await owner.ok<TeamDay>("GET", "/api/attendance/team");
@@ -237,11 +198,11 @@ describe("absensi", () => {
   });
 
   it("bisa pulang lewat tengah malam, tapi lupa absen kemarin tidak menghalangi hari ini", async () => {
-    clock = new Date("2026-12-21T17:30:00Z"); // 00:30 WIB besoknya
+    test.clock = new Date("2026-12-21T17:30:00Z"); // 00:30 WIB besoknya
     expect(await budi.ok<Attendance>("POST", "/api/attendance/out", {})).toMatchObject({ date: "2026-12-21" });
-    clock = new Date("2026-12-22T01:50:00Z");
+    test.clock = new Date("2026-12-22T01:50:00Z");
     await sari.ok("POST", "/api/attendance/in", {}); // lalu lupa absen pulang
-    clock = new Date("2026-12-23T01:50:00Z");
+    test.clock = new Date("2026-12-23T01:50:00Z");
     expect(await sari.ok<Attendance>("POST", "/api/attendance/in", {})).toMatchObject({ date: "2026-12-23" });
     const month = await sari.ok<AttendanceMonth>("GET", "/api/attendance/month?month=2026-12");
     expect(month.recap).toMatchObject({ hadir: 3, terlambat: 1, noCheckout: 1, alpa: 0 });
@@ -258,14 +219,14 @@ describe("absensi", () => {
   });
 
   it("izin perlu disetujui admin lalu masuk hitungan", async () => {
-    const body = { type: "cuti", startDate: "2026-12-24", endDate: "2026-12-25", reason: "Pulang kampung" };
+    const body = { leaveTypeId: "cuti", startDate: "2026-12-24", endDate: "2026-12-25", reason: "Pulang kampung" };
     const leave = await budi.ok<Leave>("POST", "/api/leaves", body);
     expect(leave.status).toBe("pending");
-    expect((await budi.fails("POST", "/api/leaves", { ...body, type: "izin" }))[0]).toBe(409);
+    expect((await budi.fails("POST", "/api/leaves", { ...body, leaveTypeId: "izin" }))[0]).toBe(409);
     expect((await budi.fails("POST", `/api/leaves/${leave.id}/decide`, { approve: true }))[0]).toBe(403);
     await owner.ok("POST", `/api/leaves/${leave.id}/decide`, { approve: true });
     expect((await owner.fails("POST", `/api/leaves/${leave.id}/decide`, { approve: false }))[0]).toBe(409);
-    clock = new Date("2026-12-28T02:00:00Z");
+    test.clock = new Date("2026-12-28T02:00:00Z");
     expect((await budi.ok<AttendanceMonth>("GET", "/api/attendance/month?month=2026-12")).recap).toMatchObject({ cuti: 2, alpa: 1 });
   });
 

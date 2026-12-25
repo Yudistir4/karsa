@@ -13,22 +13,24 @@ import {
 } from "@karsa/shared";
 import { and, asc, count, eq, isNotNull, isNull, max } from "drizzle-orm";
 import {
+  can,
+  canManageProject,
   getSettings,
-  isAdmin,
   projectScope,
-  requireAdmin,
-  requireEditableProject,
+  requireManagedProject,
+  requirePermission,
   requireProject,
-  requireStaff,
   type Ctx,
   type ProjectRow,
+  type User,
 } from "../context.ts";
 import type { Db } from "../db.ts";
-import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
+import { AppError, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
 import { newSecret } from "../lib/ids.ts";
 import { columns, labels, projectMembers, projects, tasks } from "../schema.ts";
 import { logActivity } from "./feed.ts";
+import { projectLinks } from "./relations.ts";
 import { loadCards } from "./tasks.ts";
 
 type ColumnRow = typeof columns.$inferSelect;
@@ -48,7 +50,8 @@ const toColumn = (c: ColumnRow): Column => ({
   position: c.position,
 });
 
-function toProject(p: ProjectRow, totals: { total: number; done: number } | undefined, showToken: boolean): Project {
+function toProject(p: ProjectRow, totals: { total: number; done: number } | undefined, user: User): Project {
+  const canPublish = can(user, "projects.manage");
   return {
     id: p.id,
     name: p.name,
@@ -57,7 +60,9 @@ function toProject(p: ProjectRow, totals: { total: number; done: number } | unde
     color: p.color,
     archived: p.archived,
     isPublic: p.publicToken !== null,
-    publicToken: showToken ? p.publicToken : null,
+    publicToken: canPublish ? p.publicToken : null,
+    canManage: canManageProject(user, p),
+    canPublish,
     total: totals?.total ?? 0,
     done: totals?.done ?? 0,
   };
@@ -87,7 +92,7 @@ export async function listProjects(ctx: Ctx): Promise<Project[]> {
     projectScope(ctx.db, ctx.user),
     progress(ctx.db),
   ]);
-  return rows.filter((p) => !scope || scope.has(p.id)).map((p) => toProject(p, totals.get(p.id), isAdmin(ctx.user)));
+  return rows.filter((p) => !scope || scope.has(p.id)).map((p) => toProject(p, totals.get(p.id), ctx.user));
 }
 
 export async function listColumns(db: Db, projectId: string): Promise<ColumnRow[]> {
@@ -96,15 +101,17 @@ export async function listColumns(db: Db, projectId: string): Promise<ColumnRow[
 
 export async function getBoard(ctx: Ctx, projectId: string): Promise<Board> {
   const project = await requireProject(ctx, projectId);
-  const [cols, cards, totals] = await Promise.all([
+  const [cols, cards, totals, links] = await Promise.all([
     listColumns(ctx.db, projectId),
     loadCards(ctx, eq(tasks.projectId, projectId)),
     progress(ctx.db, projectId),
+    projectLinks(ctx.db, projectId),
   ]);
   return {
-    project: toProject(project, totals.get(projectId), isAdmin(ctx.user)),
+    project: toProject(project, totals.get(projectId), ctx.user),
     columns: cols.map(toColumn),
     tasks: cards,
+    links,
   };
 }
 
@@ -119,7 +126,7 @@ function suggestKey(name: string, taken: Set<string>): string {
 }
 
 export async function createProject(ctx: Ctx, input: unknown): Promise<{ id: string }> {
-  requireStaff(ctx);
+  requirePermission(ctx, "projects.create");
   const data = parse(projectInput, input);
   const taken = new Set((await ctx.db.select({ key: projects.key }).from(projects)).map((p) => p.key));
   if (data.key && taken.has(data.key)) throw new AppError(409, `Kode ${data.key} sudah dipakai proyek lain`);
@@ -141,19 +148,12 @@ export async function createProject(ctx: Ctx, input: unknown): Promise<{ id: str
 }
 
 export async function updateProject(ctx: Ctx, projectId: string, input: unknown): Promise<void> {
-  const project = await requireProject(ctx, projectId);
-  requireStaff(ctx);
-  const { isPublic, archived, ...data } = parse(updateProjectInput, input);
-  const patch: Partial<ProjectRow> = { ...data };
+  const project = await requireManagedProject(ctx, projectId);
+  const { isPublic, ...patch }: Partial<ProjectRow> & { isPublic?: boolean | undefined } = parse(updateProjectInput, input);
   if (isPublic !== undefined) {
-    if (!isAdmin(ctx.user)) throw forbidden("Hanya admin yang bisa mengatur link klien");
+    requirePermission(ctx, "projects.manage");
     // Mematikan link membuang kuncinya, jadi link lama tidak hidup lagi saat dinyalakan ulang.
     patch.publicToken = isPublic ? (project.publicToken ?? newSecret()) : null;
-  }
-  if (archived !== undefined) {
-    if (!isAdmin(ctx.user) && project.createdBy !== ctx.user.id)
-      throw forbidden("Hanya admin atau pembuat proyek yang bisa mengarsipkan");
-    patch.archived = archived;
   }
   if (Object.keys(patch).length) await ctx.db.update(projects).set(patch).where(eq(projects.id, projectId));
   publish({ type: "projects" });
@@ -161,7 +161,7 @@ export async function updateProject(ctx: Ctx, projectId: string, input: unknown)
 }
 
 export async function createColumn(ctx: Ctx, projectId: string, input: unknown): Promise<Column> {
-  await requireEditableProject(ctx, projectId);
+  requireActive(await requireManagedProject(ctx, projectId));
   const data = parse(columnInput, input);
   const [last] = await ctx.db.select({ at: max(columns.position) }).from(columns).where(eq(columns.projectId, projectId));
   const [row] = await ctx.db
@@ -172,10 +172,14 @@ export async function createColumn(ctx: Ctx, projectId: string, input: unknown):
   return toColumn(row!);
 }
 
+function requireActive(project: ProjectRow): void {
+  if (project.archived) throw new AppError(409, "Proyek ini sudah diarsipkan");
+}
+
 async function requireColumn(ctx: Ctx, columnId: string): Promise<ColumnRow> {
   const [column] = await ctx.db.select().from(columns).where(eq(columns.id, columnId));
   if (!column) throw notFound("Kolom");
-  await requireEditableProject(ctx, column.projectId);
+  requireActive(await requireManagedProject(ctx, column.projectId));
   return column;
 }
 
@@ -207,7 +211,7 @@ export async function listLabels(ctx: Ctx): Promise<Label[]> {
 }
 
 export async function createLabel(ctx: Ctx, input: unknown): Promise<Label> {
-  requireStaff(ctx);
+  requirePermission(ctx, "tasks.edit");
   const [row] = await ctx.db.insert(labels).values(parse(labelInput, input)).onConflictDoNothing().returning();
   if (!row) throw new AppError(409, "Label dengan nama itu sudah ada");
   publish({ type: "workspace" });
@@ -215,7 +219,7 @@ export async function createLabel(ctx: Ctx, input: unknown): Promise<Label> {
 }
 
 export async function deleteLabel(ctx: Ctx, id: string): Promise<void> {
-  requireAdmin(ctx);
+  requirePermission(ctx, "workspace.manage");
   await ctx.db.delete(labels).where(eq(labels.id, id));
   publish({ type: "workspace" });
 }

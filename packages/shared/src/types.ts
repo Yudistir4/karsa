@@ -1,5 +1,6 @@
 import type { DayStatus, LeaveType, Recap, WorkMode } from "./attendance.ts";
-import type { ColumnIcon, LabelColor, Priority, Role } from "./options.ts";
+import type { ColumnIcon, LabelColor, Permission, Priority, TaskLinkType } from "./options.ts";
+import type { RepeatRule } from "./repeat.ts";
 
 /** Bentuk jawaban API. Semua waktu berupa teks ISO. */
 
@@ -7,7 +8,13 @@ export interface Me {
   id: string;
   name: string;
   email: string;
-  role: Role;
+  /** id peran; peran bawaan: owner, admin, member, client. */
+  role: string;
+  roleName: string;
+  /** Orang luar tim, misalnya klien. */
+  external: boolean;
+  /** Pemilik menerima semuanya. */
+  permissions: Permission[];
   /** Ikut dihitung di absensi. */
   tracked: boolean;
 }
@@ -15,6 +22,8 @@ export interface Me {
 export interface AppState {
   /** false = belum ada akun sama sekali, tampilkan halaman awal. */
   ready: boolean;
+  /** Penyiapan awal di server umum butuh kode, supaya orang lain tidak mendahului pemiliknya. */
+  needsSetupCode: boolean;
   workspaceName: string;
   me: Me | null;
 }
@@ -22,8 +31,22 @@ export interface AppState {
 export interface Person {
   id: string;
   name: string;
-  role: Role;
+  role: string;
+  roleName: string;
+  external: boolean;
   active: boolean;
+}
+
+export interface Role {
+  id: string;
+  name: string;
+  external: boolean;
+  permissions: Permission[];
+  /** Peran bawaan tidak bisa dihapus. */
+  system: boolean;
+  memberCount: number;
+  /** Boleh diubah atau diberikan oleh yang meminta: hanya peran yang aksesnya di bawah perannya sendiri. */
+  assignable: boolean;
 }
 
 export interface Member extends Person {
@@ -33,12 +56,15 @@ export interface Member extends Person {
   allProjects: boolean;
   projectIds: string[];
   createdAt: string;
+  /** Boleh diatur oleh yang meminta. */
+  manageable: boolean;
 }
 
 export interface Invite {
   id: string;
   email: string | null;
-  role: Role;
+  role: string;
+  roleName: string;
   expiresAt: string;
 }
 
@@ -52,6 +78,18 @@ export interface Settings {
   officeLat: number | null;
   officeLng: number | null;
   officeRadiusM: number;
+  remindAttendance: boolean;
+  remindDue: boolean;
+}
+
+/** Pilihan pemberitahuan milik satu orang. */
+export interface NotifyPrefs {
+  phone: string | null;
+  notifyEmail: boolean;
+  notifyWa: boolean;
+  /** Salurannya sudah dipasang di server atau belum. */
+  emailReady: boolean;
+  waReady: boolean;
 }
 
 export interface Project {
@@ -63,6 +101,10 @@ export interface Project {
   archived: boolean;
   isPublic: boolean;
   publicToken: string | null;
+  /** Yang meminta boleh mengubah nama, kolom, dan mengarsipkan. */
+  canManage: boolean;
+  /** Yang meminta boleh menyalakan link klien. */
+  canPublish: boolean;
   total: number;
   done: number;
 }
@@ -96,14 +138,83 @@ export interface TaskCard {
   assigneeIds: string[];
   labelIds: string[];
   commentCount: number;
+  attachmentCount: number;
   subtaskTotal: number;
   subtaskDone: number;
+  /** Masih menunggu tugas lain yang belum selesai. */
+  blocked: boolean;
+  repeats: boolean;
+  /** Perkiraan dan waktu tercatat, dalam menit. Klien selalu menerima null dan 0. */
+  estimateMin: number | null;
+  loggedMin: number;
 }
 
 export interface Board {
   project: Project;
   columns: Column[];
   tasks: TaskCard[];
+  /** Pasangan "from menghalangi to" yang keduanya ada di proyek ini, untuk garis di Gantt. */
+  links: { from: string; to: string }[];
+}
+
+export interface TaskLink {
+  id: string;
+  /** Dibaca dari tugas yang dibuka: "blocked_by" = tugas ini menunggu `task`. */
+  type: TaskLinkType;
+  task: { id: string; projectId: string; code: string; title: string; done: boolean };
+}
+
+/** Isinya dibuka lewat /api/attachments/:id/file dan gambar kecilnya lewat /api/attachments/:id/thumb. */
+export interface Attachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  userId: string;
+  visibleToClient: boolean;
+  hasThumb: boolean;
+  width: number | null;
+  height: number | null;
+  createdAt: string;
+}
+
+/** Izin mengunggah langsung ke penyimpanan, tanpa lewat server. */
+export interface UploadTicket {
+  id: string;
+  file: { url: string; headers: Record<string, string> };
+  thumb: { url: string; headers: Record<string, string> } | null;
+}
+
+export interface StorageInfo {
+  driver: "disk" | "r2";
+  usedBytes: number;
+  limitBytes: number;
+  maxFileBytes: number;
+}
+
+export interface TimeEntry {
+  id: string;
+  taskId: string;
+  taskCode: string;
+  taskTitle: string;
+  projectId: string;
+  projectName: string;
+  projectColor: LabelColor;
+  userId: string;
+  date: string;
+  /** null = penghitungnya masih jalan. */
+  minutes: number | null;
+  startedAt: string | null;
+  note: string;
+}
+
+export interface TimeReport {
+  from: string;
+  to: string;
+  totalMinutes: number;
+  byPerson: { userId: string; minutes: number }[];
+  byProject: { projectId: string; name: string; color: LabelColor; minutes: number }[];
+  entries: TimeEntry[];
 }
 
 export interface Comment {
@@ -130,6 +241,9 @@ export interface TaskDetail extends TaskCard {
   createdAt: string;
   createdBy: string;
   parent: { id: string; code: string; title: string } | null;
+  repeat: RepeatRule | null;
+  links: TaskLink[];
+  attachments: Attachment[];
   subtasks: TaskCard[];
   comments: Comment[];
   activities: Activity[];
@@ -200,21 +314,62 @@ export interface TeamRecap {
   rows: { person: Person; recap: Recap }[];
 }
 
+export interface LeaveKind {
+  id: string;
+  name: string;
+  /** Masuk hitungan apa di rekap. */
+  kind: LeaveType;
+  yearlyQuota: number | null;
+  needsProof: boolean;
+  active: boolean;
+}
+
+/** Jatah satu jenis izin untuk satu orang dalam setahun, dalam hari kerja. */
+export interface LeaveBalance {
+  leaveTypeId: string;
+  name: string;
+  year: number;
+  /** null = tidak dibatasi. */
+  quota: number | null;
+  used: number;
+  pending: number;
+}
+
+export interface TeamBalances {
+  year: number;
+  rows: { person: Person; balances: LeaveBalance[] }[];
+}
+
 export interface Leave {
   id: string;
   userId: string;
+  leaveTypeId: string;
+  typeName: string;
   type: LeaveType;
+  /** Hari kerja yang terpakai; hari libur dan akhir pekan tidak dihitung. */
+  days: number;
+  attachments: Attachment[];
   startDate: string;
   endDate: string;
   reason: string;
   status: "pending" | "approved" | "rejected";
   decidedBy: string | null;
+  decisionNote: string;
   createdAt: string;
 }
 
 export interface Holiday {
   date: string;
   name: string;
+}
+
+/** Siapa yang tidak masuk, untuk dilihat semua anggota. Alasan dan jenis rincinya tidak ikut. */
+export interface AwayDay {
+  userId: string;
+  startDate: string;
+  endDate: string;
+  type: LeaveType;
+  pending: boolean;
 }
 
 export interface ApiToken {

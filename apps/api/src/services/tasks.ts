@@ -10,12 +10,14 @@ import {
   type TaskCard,
   type TaskDetail,
 } from "@karsa/shared";
-import { and, asc, eq, ilike, inArray, isNull, max, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNotNull, isNull, max, ne, or, sql, type SQL } from "drizzle-orm";
 import {
-  isAdmin,
+  can,
   isStaff,
+  loadUsers,
   projectScope,
   requireEditableProject,
+  requirePermission,
   requireProject,
   requireStaff,
   type Ctx,
@@ -25,8 +27,22 @@ import {
 import type { Db } from "../db.ts";
 import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
-import { activities, columns, comments, labels, projects, taskAssignees, taskLabels, tasks, users } from "../schema.ts";
+import {
+  activities,
+  attachments,
+  columns,
+  comments,
+  labels,
+  projects,
+  taskAssignees,
+  taskLabels,
+  tasks,
+  timeEntries,
+  users,
+} from "../schema.ts";
+import { listAttachments } from "./attachments.ts";
 import { loadActivities, logActivity, notify } from "./feed.ts";
+import { blockedTasks, listLinks } from "./relations.ts";
 
 type TaskRow = typeof tasks.$inferSelect;
 
@@ -54,24 +70,46 @@ export async function loadCards(ctx: Ctx, where: SQL | undefined): Promise<TaskC
   if (!rows.length) return [];
 
   const ids = rows.map((r) => r.task.id);
-  const [people, tags, notes, children] = await Promise.all([
+  const staff = isStaff(ctx.user);
+  const [people, tags, notes, children, files, blocked, logged] = await Promise.all([
     db.select().from(taskAssignees).where(inArray(taskAssignees.taskId, ids)),
     db.select().from(taskLabels).where(inArray(taskLabels.taskId, ids)),
     db
       .select({ taskId: comments.taskId, n: sql<number>`count(*)::int` })
       .from(comments)
-      .where(and(inArray(comments.taskId, ids), isStaff(ctx.user) ? undefined : eq(comments.visibleToClient, true)))
+      .where(and(inArray(comments.taskId, ids), staff ? undefined : eq(comments.visibleToClient, true)))
       .groupBy(comments.taskId),
     db
       .select({ parentId: tasks.parentId, done: columns.isDone })
       .from(tasks)
       .leftJoin(columns, eq(columns.id, tasks.columnId))
       .where(inArray(tasks.parentId, ids)),
+    db
+      .select({ taskId: attachments.taskId, n: sql<number>`count(*)::int` })
+      .from(attachments)
+      .where(
+        and(
+          inArray(attachments.taskId, ids),
+          isNotNull(attachments.readyAt),
+          staff ? undefined : eq(attachments.visibleToClient, true),
+        ),
+      )
+      .groupBy(attachments.taskId),
+    blockedTasks(db, ids),
+    staff
+      ? db
+          .select({ taskId: timeEntries.taskId, n: sql<number>`coalesce(sum(${timeEntries.minutes}), 0)::int` })
+          .from(timeEntries)
+          .where(inArray(timeEntries.taskId, ids))
+          .groupBy(timeEntries.taskId)
+      : [],
   ]);
   const assignees = group(people, (r) => r.taskId, (r) => r.userId);
   const labelIds = group(tags, (r) => r.taskId, (r) => r.labelId);
   const commentCounts = new Map(notes.map((r) => [r.taskId, r.n]));
   const subtasks = group(children, (r) => r.parentId, (r) => r.done === true);
+  const fileCounts = new Map(files.map((r) => [r.taskId, r.n]));
+  const minutes = new Map(logged.map((r) => [r.taskId, r.n]));
 
   return rows.map(({ task: t, key, done }) => ({
     id: t.id,
@@ -90,10 +128,15 @@ export async function loadCards(ctx: Ctx, where: SQL | undefined): Promise<TaskC
     commentCount: commentCounts.get(t.id) ?? 0,
     subtaskTotal: subtasks.get(t.id)?.length ?? 0,
     subtaskDone: subtasks.get(t.id)?.filter(Boolean).length ?? 0,
+    attachmentCount: fileCounts.get(t.id) ?? 0,
+    blocked: done !== true && blocked.has(t.id),
+    repeats: t.repeat !== null,
+    estimateMin: staff ? t.estimateMin : null,
+    loggedMin: minutes.get(t.id) ?? 0,
   }));
 }
 
-async function findTask(ctx: Ctx, taskId: string): Promise<{ task: TaskRow; project: ProjectRow }> {
+export async function findTask(ctx: Ctx, taskId: string): Promise<{ task: TaskRow; project: ProjectRow }> {
   const [task] = await ctx.db.select().from(tasks).where(eq(tasks.id, taskId));
   if (!task) throw notFound("Tugas");
   try {
@@ -103,7 +146,7 @@ async function findTask(ctx: Ctx, taskId: string): Promise<{ task: TaskRow; proj
   }
 }
 
-async function findEditableTask(ctx: Ctx, taskId: string) {
+export async function findEditableTask(ctx: Ctx, taskId: string) {
   const found = await findTask(ctx, taskId);
   await requireEditableProject(ctx, found.project.id);
   return found;
@@ -112,7 +155,7 @@ async function findEditableTask(ctx: Ctx, taskId: string) {
 export async function getTask(ctx: Ctx, taskId: string): Promise<TaskDetail> {
   const { task, project } = await findTask(ctx, taskId);
   const staff = isStaff(ctx.user);
-  const [[card], subtasks, notes, log, [parent]] = await Promise.all([
+  const [[card], subtasks, notes, log, [parent], links, files] = await Promise.all([
     loadCards(ctx, eq(tasks.id, taskId)),
     loadCards(ctx, eq(tasks.parentId, taskId)),
     ctx.db
@@ -122,6 +165,8 @@ export async function getTask(ctx: Ctx, taskId: string): Promise<TaskDetail> {
       .orderBy(asc(comments.createdAt)),
     staff ? loadActivities(ctx, eq(activities.taskId, taskId), 100) : [],
     task.parentId ? ctx.db.select().from(tasks).where(eq(tasks.id, task.parentId)) : [],
+    listLinks(ctx, taskId),
+    listAttachments(ctx, { taskId }),
   ]);
   return {
     ...card!,
@@ -129,6 +174,9 @@ export async function getTask(ctx: Ctx, taskId: string): Promise<TaskDetail> {
     createdAt: task.createdAt.toISOString(),
     createdBy: task.createdBy,
     parent: parent ? { id: parent.id, code: `${project.key}-${parent.number}`, title: parent.title } : null,
+    repeat: task.repeat,
+    links,
+    attachments: files,
     subtasks,
     comments: notes.map(toComment),
     activities: log,
@@ -155,7 +203,7 @@ async function checkColumn(db: Db, projectId: string, columnId: string) {
 async function checkAssignees(db: Db, projectId: string, ids: string[]): Promise<string[]> {
   const unique = [...new Set(ids)];
   if (!unique.length) return [];
-  const rows = await db.select().from(users).where(inArray(users.id, unique));
+  const rows = await loadUsers(db, inArray(users.id, unique));
   const allowed = await Promise.all(rows.map((u) => canBeAssigned(db, u, projectId)));
   if (rows.length !== unique.length || allowed.includes(false))
     throw new AppError(400, "Ada orang yang tidak punya akses ke proyek ini");
@@ -340,8 +388,8 @@ export async function moveTask(ctx: Ctx, taskId: string, input: unknown): Promis
 
 export async function deleteTask(ctx: Ctx, taskId: string): Promise<void> {
   const { task, project } = await findEditableTask(ctx, taskId);
-  if (!isAdmin(ctx.user) && task.createdBy !== ctx.user.id)
-    throw forbidden("Hanya admin atau pembuat tugas yang bisa menghapus");
+  if (!can(ctx.user, "tasks.delete") && task.createdBy !== ctx.user.id)
+    throw forbidden("Peranmu hanya bisa menghapus tugas buatanmu sendiri");
   await ctx.db.transaction(async (tx) => {
     await tx.delete(tasks).where(eq(tasks.id, taskId));
     await logActivity(tx, ctx, { projectId: project.id, text: `menghapus tugas ${project.key}-${task.number} ${task.title}` });
@@ -351,6 +399,7 @@ export async function deleteTask(ctx: Ctx, taskId: string): Promise<void> {
 
 export async function addComment(ctx: Ctx, taskId: string, input: unknown): Promise<Comment> {
   const { task, project } = await findTask(ctx, taskId);
+  requirePermission(ctx, "comments.write");
   if (project.archived) throw new AppError(409, "Proyek ini sudah diarsipkan");
   const data = parse(commentInput, input);
   const [row] = await ctx.db
@@ -370,7 +419,7 @@ export async function addComment(ctx: Ctx, taskId: string, input: unknown): Prom
     ctx.db.selectDistinct({ id: comments.userId }).from(comments).where(eq(comments.taskId, taskId)),
   ]);
   const candidates = [...new Set([task.createdBy, ...assignees.map((r) => r.id), ...earlier.map((r) => r.id)])];
-  const people = await ctx.db.select().from(users).where(inArray(users.id, candidates));
+  const people = await loadUsers(ctx.db, inArray(users.id, candidates));
   const targets: string[] = [];
   for (const person of people) {
     if (!person.active || (!isStaff(person) && !row!.visibleToClient)) continue;
@@ -386,7 +435,8 @@ export async function deleteComment(ctx: Ctx, commentId: string): Promise<void> 
   const [comment] = await ctx.db.select().from(comments).where(eq(comments.id, commentId));
   if (!comment) throw notFound("Komentar");
   const { project } = await findTask(ctx, comment.taskId);
-  if (comment.userId !== ctx.user.id && !isAdmin(ctx.user)) throw forbidden("Hanya penulisnya yang bisa menghapus");
+  if (comment.userId !== ctx.user.id && !can(ctx.user, "comments.moderate"))
+    throw forbidden("Hanya penulisnya yang bisa menghapus");
   await ctx.db.delete(comments).where(eq(comments.id, commentId));
   publish({ type: "project", projectId: project.id });
 }

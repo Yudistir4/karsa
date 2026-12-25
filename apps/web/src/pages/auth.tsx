@@ -1,4 +1,4 @@
-import type { Role, SetupInput } from "@karsa/shared";
+import type { SetupInput } from "@karsa/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -7,7 +7,6 @@ import { Field } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { ROLE_LABEL } from "@/lib/format";
 
 function Frame({ title, description, children }: { title: string; description: ReactNode; children: ReactNode }) {
   return (
@@ -90,7 +89,7 @@ export function InvitePage() {
   const [email, setEmail] = useState<string | null>(null);
   const { data: invite, error } = useQuery({
     queryKey: ["invite", token],
-    queryFn: () => api.get<{ email: string | null; role: Role; workspaceName: string }>(`/invite/${token}`),
+    queryFn: () => api.get<{ email: string | null; roleName: string; external: boolean; workspaceName: string }>(`/invite/${token}`),
     retry: false,
   });
   const send = useSignIn(`/invite/${token}`, "/");
@@ -99,7 +98,7 @@ export function InvitePage() {
   return (
     <Frame
       title={`Gabung ke ${invite.workspaceName}`}
-      description={invite.role === "client" ? "Kamu diundang untuk memantau proyekmu." : `Kamu diundang sebagai ${ROLE_LABEL[invite.role].toLowerCase()}.`}
+      description={invite.external ? "Kamu diundang untuk memantau proyekmu." : `Peranmu: ${invite.roleName}.`}
     >
       <form className="grid gap-4" onSubmit={(e) => send.mutate(values(e))}>
         <Field label="Namamu">{(id) => <Input id={id} name="name" autoComplete="name" required maxLength={80} autoFocus />}</Field>
