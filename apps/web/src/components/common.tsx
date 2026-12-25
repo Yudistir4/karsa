@@ -14,7 +14,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { initials, STATUS_LABEL } from "@/lib/format";
 import { usePeople } from "@/lib/queries";
@@ -43,14 +43,8 @@ export const COLOR_NAME: Record<LabelColor, string> = {
   pink: "Merah muda",
 };
 
-const AVATAR = [
-  "bg-amber-200 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200",
-  "bg-sky-200 text-sky-900 dark:bg-sky-900/60 dark:text-sky-200",
-  "bg-emerald-200 text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-200",
-  "bg-rose-200 text-rose-900 dark:bg-rose-900/60 dark:text-rose-200",
-  "bg-violet-200 text-violet-900 dark:bg-violet-900/60 dark:text-violet-200",
-  "bg-teal-200 text-teal-900 dark:bg-teal-900/60 dark:text-teal-200",
-];
+/** Rona lingkaran inisial. Terang dan kepekatannya sama, lihat `avatar-tone` di index.css. */
+const HUES = [55, 95, 150, 195, 240, 20];
 
 export function UserAvatar({ id, name, className }: { id: string; name: string; className?: string }) {
   let hash = 0;
@@ -60,9 +54,10 @@ export function UserAvatar({ id, name, className }: { id: string; name: string; 
       aria-hidden
       className={cn(
         "inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold select-none",
-        AVATAR[hash % AVATAR.length],
+        "avatar-tone",
         className,
       )}
+      style={{ "--rona": HUES[hash % HUES.length] } as CSSProperties}
     >
       {initials(name)}
     </span>
@@ -119,7 +114,7 @@ export function ColumnGlyph({ icon, className }: { icon: ColumnIcon; className?:
 
 export function LabelChip({ label }: { label: TaskLabel }) {
   return (
-    <span className="text-muted-foreground inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs">
+    <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
       <span className={cn("size-1.5 rounded-full", DOT[label.color])} aria-hidden />
       {label.name}
     </span>
@@ -172,7 +167,7 @@ export function LoadError({ error, retry }: { error: Error; retry: () => void })
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("bg-muted animate-pulse rounded-md", className)} aria-hidden />;
+  return <div className={cn("bg-muted rounded-md", className)} aria-hidden />;
 }
 
 export function ProgressBar({ done, total, className }: { done: number; total: number; className?: string }) {
@@ -186,7 +181,7 @@ export function ProgressBar({ done, total, className }: { done: number; total: n
       aria-label="Kemajuan"
       className={cn("bg-secondary h-1.5 overflow-hidden rounded-full", className)}
     >
-      <div className="bg-ok h-full rounded-full transition-[width]" style={{ width: `${percent}%` }} />
+      <div className="bg-brand h-full rounded-full" style={{ width: `${percent}%` }} />
     </div>
   );
 }

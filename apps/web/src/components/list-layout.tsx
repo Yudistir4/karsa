@@ -14,25 +14,29 @@ export function TaskRow({ task, onOpen, note }: { task: TaskCard; onOpen: (id: s
       onClick={() => onOpen(task.id)}
       className="hover:bg-accent/60 focus-visible:bg-accent flex w-full items-center gap-3 border-b px-4 py-2.5 text-left outline-none"
     >
-      <PriorityIcon priority={task.priority} />
-      <span className="text-muted-foreground hidden w-16 shrink-0 truncate font-mono text-[11px] sm:block">{task.code}</span>
+      <PriorityIcon priority={task.priority} className={cn(task.priority === "none" && "invisible")} />
+      <span className="text-muted-foreground hidden w-16 shrink-0 truncate text-xs sm:block">{task.code}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           {task.parentId && <CornerDownRight className="text-muted-foreground size-3.5 shrink-0" aria-label="Subtugas" />}
-          <span className={cn("truncate text-[13px] font-medium", task.done && "text-muted-foreground line-through")}>
+          <span className={cn("text-sm font-medium text-pretty break-words max-sm:line-clamp-2 sm:truncate sm:text-[13px]", task.done && "text-muted-foreground line-through")}>
             {task.title}
           </span>
-          {task.blocked && <Waiting brief className="sm:hidden" />}
         </span>
-        {note && <span className="text-muted-foreground block truncate text-xs">{note}</span>}
+        {note && <span className="text-muted-foreground hidden truncate text-xs sm:block">{note}</span>}
+        <span className="mt-0.5 flex min-w-0 items-center gap-2 text-xs empty:hidden sm:hidden">
+          <DueDate task={task} className="shrink-0" />
+          {task.blocked && <Waiting />}
+          {note && <span className="text-muted-foreground truncate">{note}</span>}
+        </span>
       </span>
-      <span className="hidden shrink-0 items-center gap-1 lg:flex">
+      <span className="hidden shrink-0 items-center gap-3 lg:flex">
         <TaskLabels ids={task.labelIds} />
       </span>
       <span className="hidden shrink-0 items-center gap-3 sm:flex">
         <TaskMeta task={task} />
       </span>
-      <DueDate task={task} className="shrink-0" />
+      <DueDate task={task} className="hidden shrink-0 sm:inline-flex" />
       <span className="flex w-auto shrink-0 justify-end sm:w-16">
         <AvatarStack ids={task.assigneeIds} />
       </span>
@@ -62,12 +66,12 @@ export function ListLayout({
         const open = !closed.includes(column.id);
         return (
           <section key={column.id} aria-label={column.name}>
-            <div className="bg-muted sticky top-0 z-10 flex h-9 items-center gap-2 border-b px-3">
+            <div className="bg-muted sticky top-0 z-10 flex h-9 items-center pointer-coarse:h-11 gap-2 border-b px-3">
               <button
                 type="button"
                 aria-expanded={open}
                 onClick={() => setClosed((c) => (open ? [...c, column.id] : c.filter((x) => x !== column.id)))}
-                className="flex items-center gap-2"
+                className="flex h-full items-center gap-2"
               >
                 <ChevronDown className={cn("text-muted-foreground size-3.5 transition-transform", !open && "-rotate-90")} />
                 <ColumnGlyph icon={column.icon} />

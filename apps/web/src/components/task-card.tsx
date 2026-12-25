@@ -86,7 +86,7 @@ export function TaskCardBody({ task }: { task: Task }) {
   return (
     <>
       <div className="flex min-h-6 items-center gap-2">
-        <span className="text-muted-foreground inline-flex items-center gap-1 font-mono text-[11px]">
+        <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
           {task.parentId && <CornerDownRight className="size-3" aria-label="Subtugas" />}
           {task.code}
         </span>
@@ -98,7 +98,7 @@ export function TaskCardBody({ task }: { task: Task }) {
         {task.title}
       </p>
       {task.labelIds.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1">
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
           <TaskLabels ids={task.labelIds} />
         </div>
       )}

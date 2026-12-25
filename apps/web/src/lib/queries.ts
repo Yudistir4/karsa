@@ -195,7 +195,7 @@ export const useSaveSettings = () =>
   useSend((input: SettingsInput) => api.patch("/settings", input), ["settings", "state", "attendance"], "Pengaturan disimpan");
 
 /** Semua yang ikut berubah kalau sebuah tugas berubah. */
-export const TASK_KEYS = ["project", "task", "my-tasks", "projects", "activities", "time"];
+export const TASK_KEYS = ["project", "task", "my-tasks", "projects", "activities", "time", "timer"];
 
 const REFRESH: Record<string, string[]> = {
   project: TASK_KEYS,

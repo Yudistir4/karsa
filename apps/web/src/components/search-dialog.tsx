@@ -39,7 +39,7 @@ function SearchBody({ close }: { close: () => void }) {
               <CommandItem key={p.id} value={p.id} onSelect={() => go(p.id)}>
                 <FolderKanban />
                 {p.name}
-                <span className="text-muted-foreground ml-auto font-mono text-xs">{p.key}</span>
+                <span className="text-muted-foreground ml-auto text-xs">{p.key}</span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -48,7 +48,7 @@ function SearchBody({ close }: { close: () => void }) {
           <CommandGroup heading="Tugas">
             {tasks.map((t) => (
               <CommandItem key={t.id} value={t.id} onSelect={() => go(t.projectId, t.id)}>
-                <span className="text-muted-foreground w-16 shrink-0 font-mono text-xs">{t.code}</span>
+                <span className="text-muted-foreground w-16 shrink-0 text-xs">{t.code}</span>
                 <span className="truncate">{t.title}</span>
                 <span className="text-muted-foreground ml-auto shrink-0 text-xs">{t.projectName}</span>
               </CommandItem>

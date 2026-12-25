@@ -33,7 +33,7 @@ export function PublicTimelinePage() {
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-muted-foreground text-[13px]">{data.workspaceName}</p>
-            <h1 className="mt-1 flex items-center gap-2.5 text-2xl font-semibold tracking-tight text-balance">
+            <h1 className="mt-1 flex items-center gap-2.5 text-2xl font-semibold text-balance">
               <span className={cn("size-2.5 shrink-0 rounded-full", DOT[data.color])} aria-hidden />
               {data.projectName}
             </h1>

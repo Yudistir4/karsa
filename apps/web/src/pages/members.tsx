@@ -53,7 +53,7 @@ export function MembersPage() {
           <span className="min-w-0">
             <span className="block truncate font-medium">
               {m.name}
-              {m.id === me.id && <span className="text-muted-foreground font-normal"> (kamu)</span>}
+              {m.id === me.id && <span className="text-muted-foreground hidden font-normal sm:inline"> (kamu)</span>}
             </span>
             <span className="text-muted-foreground block truncate text-xs">{m.email}</span>
           </span>

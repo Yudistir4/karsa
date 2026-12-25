@@ -154,7 +154,7 @@ export function Attachments({ target, files, canAdd }: { target: AttachmentTarge
       {pictures.length > 0 && (
         <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
           {pictures.map((file) => (
-            <PictureTile key={file.id} file={file} menu={menu(file, cn(REVEAL, "bg-background/85 absolute top-1 right-1"))} />
+            <PictureTile key={file.id} file={file} menu={menu(file, cn(REVEAL, "bg-background/85 absolute top-1 right-1 pointer-coarse:size-8"))} />
           ))}
         </ul>
       )}
@@ -227,7 +227,7 @@ function FileRow({ file, menu }: { file: Attachment; menu: ReactNode }) {
           target="_blank"
           rel="noreferrer"
           title={file.name}
-          className="focus-visible:ring-ring/50 block truncate rounded text-[13px] outline-none hover:underline focus-visible:ring-[3px]"
+          className="focus-visible:ring-ring/50 block truncate rounded text-[13px] outline-none hover:underline pointer-coarse:pt-2.5 pointer-coarse:pb-1.5 focus-visible:ring-[3px]"
         >
           {file.name}
         </a>

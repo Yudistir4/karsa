@@ -5,6 +5,7 @@ export const today = () => localDate(new Date(), TIME_ZONE);
 
 const dayFormat = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", ...options });
 const LONG = dayFormat({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const DAY_MONTH = dayFormat({ weekday: "long", day: "numeric", month: "long" });
 const MEDIUM = dayFormat({ weekday: "short", day: "numeric", month: "short" });
 const SHORT = dayFormat({ day: "numeric", month: "short" });
 const SHORT_YEAR = dayFormat({ day: "numeric", month: "short", year: "numeric" });
@@ -14,6 +15,7 @@ const TIME = new Intl.DateTimeFormat("id-ID", { timeZone: TIME_ZONE, hour: "2-di
 
 const asDate = (date: string) => new Date(`${date}T00:00:00Z`);
 export const longDate = (date: string) => LONG.format(asDate(date));
+export const dayMonth = (date: string) => DAY_MONTH.format(asDate(date));
 export const mediumDate = (date: string) => MEDIUM.format(asDate(date));
 export const shortDate = (date: string) =>
   (date.slice(0, 4) === today().slice(0, 4) ? SHORT : SHORT_YEAR).format(asDate(date));

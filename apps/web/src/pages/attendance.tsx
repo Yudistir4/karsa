@@ -15,7 +15,7 @@ import { useState, type ReactNode } from "react";
 import { MonthNav } from "@/components/calendar-layout";
 import { CheckInCard } from "@/components/check-in";
 import { EmptyState, LoadError, Skeleton, StatusBadge, UserAvatar } from "@/components/common";
-import { Field, Segmented } from "@/components/form";
+import { Field, Segmented, TabStrip } from "@/components/form";
 import { DatePicker } from "@/components/pickers";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -56,24 +56,20 @@ export function AttendancePage() {
           </Button>
         )}
       </PageHeader>
-      <div className="thin-scroll flex shrink-0 overflow-x-auto border-b px-2 py-1.5 sm:px-3">
-        <Segmented
-          label="Bagian absensi"
-          value={tab}
-          onChange={(t) => void navigate({ to: "/absensi", search: t === "saya" ? {} : { tab: t } })}
-          options={tabs.map((t) => ({
-            value: t,
-            label: (
-              <>
-                {TAB_LABEL[t]}
-                {t === "pengajuan" && decides && pending > 0 && (
-                  <span className="bg-warn/20 text-warn rounded-full px-1.5 text-[11px] font-semibold">{pending}</span>
-                )}
-              </>
-            ),
-          }))}
-        />
-      </div>
+      <TabStrip
+        label="Bagian absensi"
+        value={tab}
+        onChange={(t) => void navigate({ to: "/absensi", search: t === "saya" ? {} : { tab: t } })}
+        options={tabs.map((t) => ({
+          value: t,
+          label: (
+            <>
+              {TAB_LABEL[t]}
+              {t === "pengajuan" && decides && pending > 0 && <span className="text-warn font-semibold">{pending}</span>}
+            </>
+          ),
+        }))}
+      />
       <div className="thin-scroll flex-1 overflow-y-auto">
         {tab === "saya" && <Mine />}
         {tab === "tim" && <TeamToday onCorrect={setCorrecting} />}
@@ -138,7 +134,7 @@ function MonthView({ person, onCorrect, initialMonth }: { person?: Person; onCor
         {days.map((d) => (
           <li key={d.date} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-4 py-2 text-[13px] last:border-b-0">
             <span className={cn("w-24 shrink-0", d.status === "libur" && "text-muted-foreground")}>{mediumDate(d.date)}</span>
-            <StatusBadge status={d.status} />
+            {d.status !== "hadir" && <StatusBadge status={d.status} />}
             <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
               {d.holiday ?? (d.record && [MODE_LABEL[d.record.mode], d.record.note].filter(Boolean).join(" · "))}
             </span>
@@ -201,6 +197,11 @@ function TeamToday({ onCorrect }: { onCorrect: (c: Correcting) => void }) {
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">{person.name}</span>
               <span className="text-muted-foreground block truncate text-xs">
+                {record && (
+                  <span className="text-foreground sm:hidden">
+                    {clock(record.checkInAt)}–{record.checkOutAt ? clock(record.checkOutAt) : "…"} ·{" "}
+                  </span>
+                )}
                 {record
                   ? [
                       MODE_LABEL[record.mode],

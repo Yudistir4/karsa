@@ -143,7 +143,7 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
           maxLength={300}
           placeholder="Judul tugas"
           aria-label="Judul tugas"
-          className="placeholder:text-muted-foreground w-full bg-transparent text-xl font-semibold tracking-tight outline-none"
+          className="placeholder:text-muted-foreground w-full bg-transparent text-xl font-semibold outline-none"
         />
         <textarea
           value={description}
@@ -194,7 +194,7 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
       <div className="bg-muted/50 flex items-center gap-2 rounded-b-lg border-t px-4 py-3 sm:px-5">
         <Checkbox id="buat-lagi" checked={more} onCheckedChange={(v) => setMore(v === true)} />
         <Label htmlFor="buat-lagi" className="text-muted-foreground mr-auto text-[13px] font-normal">
-          Buat lagi setelah ini
+          Buat lagi<span className="max-sm:sr-only"> setelah ini</span>
         </Label>
         <Button type="button" variant="outline" size="sm" onClick={close}>
           Batal

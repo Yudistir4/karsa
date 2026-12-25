@@ -63,7 +63,7 @@ function RunningTimer({ className }: { className?: string }) {
       <Link
         to="."
         search={(prev: object) => ({ ...prev, tugas: running.taskId })}
-        className="hover:bg-accent focus-visible:ring-ring/50 flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 outline-none focus-visible:ring-[3px]"
+        className="hover:bg-accent focus-visible:ring-ring/50 flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 outline-none pointer-coarse:h-10 focus-visible:ring-[3px]"
       >
         <Timer className="text-ok size-4 shrink-0" aria-hidden />
         <span className="min-w-0 flex-1 truncate" title={running.taskTitle}>

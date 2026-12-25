@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { Copy } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ComponentProps, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,13 +51,28 @@ export function Segmented<T extends string>({
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "focus-visible:ring-ring/50 inline-flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1 text-xs whitespace-nowrap outline-none focus-visible:ring-[3px]",
+            "focus-visible:ring-ring/50 inline-flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1 text-xs whitespace-nowrap outline-none pointer-coarse:h-9 pointer-coarse:px-3 pointer-coarse:text-[13px] focus-visible:ring-[3px]",
             value === o.value ? "bg-background font-medium shadow-xs" : "text-muted-foreground hover:text-foreground",
           )}
         >
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Deret tab di bawah judul halaman. Di HP bisa digeser, dan tab yang terpilih selalu ikut terlihat. */
+export function TabStrip<T extends string>(props: ComponentProps<typeof Segmented<T>>) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = box.current;
+    const chosen = strip?.querySelector<HTMLElement>("[aria-pressed=true]");
+    if (strip && chosen) strip.scrollLeft = chosen.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2;
+  }, [props.value]);
+  return (
+    <div ref={box} className="strip-scroll flex shrink-0 border-b px-3 py-1.5 sm:px-3">
+      <Segmented {...props} />
     </div>
   );
 }
@@ -72,7 +87,7 @@ export function CopyField({ label, value }: { label: string; value: string }) {
     <Field label={label}>
       {(id) => (
         <div className="flex gap-2">
-          <Input id={id} readOnly value={value} onFocus={(e) => e.target.select()} className="font-mono text-xs" />
+          <Input id={id} readOnly value={value} onFocus={(e) => e.target.select()} className="md:text-xs" />
           <Button type="button" variant="outline" onClick={copy}>
             <Copy /> Salin
           </Button>

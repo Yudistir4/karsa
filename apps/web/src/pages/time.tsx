@@ -79,7 +79,7 @@ export function TimePage() {
           </a>
         </Button>
       </PageHeader>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+      <div className="strip-scroll flex shrink-0 items-center gap-2 border-b px-4 py-2 *:shrink-0 sm:px-3">
         <Filter label="Rentang tanggal" value={name} onChange={(v) => pickRange(v as RangeName)}>
           {Object.entries(RANGES).map(([value, label]) => (
             <SelectItem key={value} value={value}>
@@ -123,7 +123,7 @@ export function TimePage() {
           <div className={cn("mx-auto max-w-4xl space-y-6 p-4 transition-opacity sm:p-6", isPlaceholderData && "opacity-60")} aria-busy={isPlaceholderData}>
             <div>
               <p className="text-muted-foreground text-xs">{dateRange(data.from, data.to)}</p>
-              <p className="text-2xl font-semibold tracking-tight">{formatDuration(data.totalMinutes)}</p>
+              <p className="text-2xl font-semibold">{formatDuration(data.totalMinutes)}</p>
             </div>
             {data.entries.length === 0 ? (
               <NoEntries filtered={filtered} />
@@ -279,7 +279,7 @@ function Days({ entries, total, showPerson }: { entries: TimeEntry[]; total: num
                   {showPerson && <UserAvatar id={e.userId} name={nameOf(e.userId)} />}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">
-                      <span className="text-muted-foreground mr-1.5 font-mono text-xs">{e.taskCode}</span>
+                      <span className="text-muted-foreground mr-1.5 text-xs">{e.taskCode}</span>
                       <span className="font-medium">{e.taskTitle}</span>
                     </span>
                     <span className="text-muted-foreground block text-xs break-words">

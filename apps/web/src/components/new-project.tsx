@@ -13,7 +13,7 @@ import { Field } from "./form";
 
 export function ColorPicker({ value, onChange }: { value: LabelColor; onChange: (color: LabelColor) => void }) {
   return (
-    <div role="radiogroup" aria-label="Warna" className="flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label="Warna" className="flex flex-wrap gap-1.5 pointer-coarse:-mx-1 pointer-coarse:gap-0">
       {LABEL_COLORS.map((c) => (
         <button
           key={c}
@@ -23,7 +23,7 @@ export function ColorPicker({ value, onChange }: { value: LabelColor; onChange: 
           aria-label={COLOR_NAME[c]}
           onClick={() => onChange(c)}
           className={cn(
-            "focus-visible:ring-ring/50 flex size-7 items-center justify-center rounded-full border-2 outline-none focus-visible:ring-[3px]",
+            "focus-visible:ring-ring/50 flex size-7 items-center justify-center rounded-full border-2 outline-none pointer-coarse:size-9 focus-visible:ring-[3px]",
             value === c ? "border-foreground" : "border-transparent",
           )}
         >
@@ -84,7 +84,7 @@ function NewProjectForm({ close }: { close: () => void }) {
               value={key}
               maxLength={6}
               placeholder="Otomatis"
-              className="font-mono uppercase placeholder:font-sans placeholder:normal-case"
+              className="uppercase placeholder:normal-case"
               onChange={(e) => setKey(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
             />
           )}

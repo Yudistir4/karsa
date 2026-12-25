@@ -25,8 +25,8 @@ export function RepeatField({ task, disabled, onChange }: Props) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <PropertyButton disabled={disabled} empty={!task.repeat} className="h-auto min-h-8 py-1.5 text-left whitespace-normal">
-          <Repeat className="self-start" />
+        <PropertyButton disabled={disabled} empty={!task.repeat} tall>
+          <Repeat className={cn(task.repeat?.until && "mt-0.5 self-start")} />
           <span className="min-w-0">
             {task.repeat ? describeRepeat(task.repeat) : "Tidak berulang"}
             {task.repeat?.until && (

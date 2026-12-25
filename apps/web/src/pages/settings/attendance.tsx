@@ -58,7 +58,7 @@ function Hours({ settings }: { settings: Settings }) {
         </div>
         <fieldset>
           <legend className="text-[13px] font-medium">Hari kerja</legend>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <div className="mt-1.5 grid max-w-96 grid-cols-7 gap-1 sm:gap-1.5">
             {DAYS.map(([day, text]) => {
               const on = workDays.includes(day);
               return (
@@ -66,6 +66,7 @@ function Hours({ settings }: { settings: Settings }) {
                   key={day}
                   type="button"
                   size="sm"
+                  className="px-0"
                   variant={on ? "default" : "outline"}
                   aria-pressed={on}
                   onClick={() => setDays(on ? workDays.filter((d) => d !== day) : [...workDays, day])}

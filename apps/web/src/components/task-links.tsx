@@ -78,7 +78,7 @@ function LinkRow({ link, onOpen, onRemove, removing }: RowProps) {
       <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-2.5 py-2 text-left">
         <Glyph className={cn("size-4 shrink-0", done ? "text-ok" : "text-muted-foreground")} aria-hidden />
         <span className="sr-only">{done ? "Selesai" : "Belum selesai"}</span>
-        <span className="text-muted-foreground shrink-0 font-mono text-[11px]">{code}</span>
+        <span className="text-muted-foreground shrink-0 text-xs">{code}</span>
         <span className={cn("truncate text-[13px]", done && "text-muted-foreground line-through")}>{title}</span>
       </button>
       {onRemove && (
@@ -159,7 +159,7 @@ function LinkForm({ task, close }: { task: TaskDetail; close: () => void }) {
                   disabled={add.isPending}
                   onSelect={() => add.mutate({ type, taskId: t.id }, { onSuccess: close })}
                 >
-                  <span className="text-muted-foreground shrink-0 font-mono text-[11px]">{t.code}</span>
+                  <span className="text-muted-foreground shrink-0 text-xs">{t.code}</span>
                   <span className="min-w-0 flex-1 truncate text-[13px]">{t.title}</span>
                   {t.note && <span className="text-muted-foreground max-w-24 shrink-0 truncate text-xs">{t.note}</span>}
                 </CommandItem>

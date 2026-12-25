@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { clock, longDate, MODE_LABEL, shortDate, STATUS_LABEL } from "@/lib/format";
+import { clock, MODE_LABEL, shortDate, STATUS_LABEL } from "@/lib/format";
 import { useMe, useSend, useToday } from "@/lib/queries";
 import { LoadError, Skeleton, StatusBadge } from "./common";
 import { Segmented } from "./form";
+import { WeekCard } from "./week-card";
 
 const MODE_ICON = { kantor: Building2, wfh: House, luar: MapPin };
 
@@ -73,81 +74,75 @@ export function CheckInCard() {
   const elapsed = record ? Math.max(0, Math.floor((now.getTime() - new Date(record.checkInAt).getTime()) / 60_000)) : 0;
 
   return (
-    <section aria-label="Absensi hari ini" className="rounded-xl border p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-muted-foreground text-xs">{longDate(date)}</p>
-          <p className="text-3xl font-semibold tracking-tight tabular-nums">{clock(now)}</p>
+    <section aria-label="Absensi hari ini" className="bg-card overflow-hidden rounded-xl border">
+      <div className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-4xl leading-none font-medium">{clock(now)}</p>
+            <p className="text-muted-foreground mt-2 text-xs">
+              Jam kerja {settings.workStart}–{settings.workEnd}, toleransi {settings.lateToleranceMin} menit
+            </p>
+          </div>
+          <StatusBadge status={status} />
         </div>
-        <StatusBadge status={status} />
-      </div>
 
-      {!record && (
-        <form
-          className="mt-4 grid gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            checkIn.mutate(undefined, { onSuccess: () => setNote("") });
-          }}
-        >
-          <Segmented
-            label="Tempat kerja"
-            value={mode}
-            onChange={setMode}
-            options={WORK_MODES.map((m) => {
-              const Icon = MODE_ICON[m];
-              return {
-                value: m,
-                label: (
-                  <>
-                    <Icon className="size-3.5" /> {MODE_LABEL[m]}
-                  </>
-                ),
-              };
-            })}
-          />
-          <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Catatan (boleh kosong)" aria-label="Catatan" />
-          <Button type="submit" size="lg" disabled={checkIn.isPending}>
-            <LogIn /> {checkIn.isPending && needsLocation ? "Membaca lokasi…" : "Absen masuk"}
-          </Button>
-          <p className="text-muted-foreground text-xs">
-            {status === "belum"
-              ? `Jam kerja ${settings.workStart}–${settings.workEnd}, toleransi ${settings.lateToleranceMin} menit.`
-              : `Hari ini tercatat ${STATUS_LABEL[status].toLowerCase()}. Kamu tetap bisa absen kalau masuk kerja.`}
-            {needsLocation && " Lokasimu dibaca sekali saat menekan tombol."}
-          </p>
-        </form>
-      )}
-
-      {record && (
-        <div className="mt-4">
-          <dl className="grid grid-cols-3 gap-2">
-            <Fact name="Masuk" value={clock(record.checkInAt)} />
-            <Fact name="Pulang" value={record.checkOutAt ? clock(record.checkOutAt) : "–"} />
-            <Fact name={running ? "Berjalan" : "Total"} value={formatDuration(running ? elapsed : record.workedMinutes)} />
-          </dl>
-          <p className="text-muted-foreground mt-3 text-xs">
-            {MODE_LABEL[record.mode]}
-            {record.date !== date && ` · mulai ${shortDate(record.date)}`}
-            {record.lateMinutes > 0 && ` · terlambat ${formatDuration(record.lateMinutes)}`}
-            {record.note && ` · ${record.note}`}
-          </p>
-          {running && (
-            <Button size="lg" className="mt-3 w-full" disabled={checkOut.isPending} onClick={() => checkOut.mutate(undefined)}>
-              <LogOut /> Absen pulang
+        {!record && (
+          <form
+            className="mt-4 grid gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              checkIn.mutate(undefined, { onSuccess: () => setNote("") });
+            }}
+          >
+            <Segmented
+              label="Tempat kerja"
+              value={mode}
+              onChange={setMode}
+              options={WORK_MODES.map((m) => {
+                const Icon = MODE_ICON[m];
+                return {
+                  value: m,
+                  label: (
+                    <>
+                      <Icon className="size-3.5" /> {MODE_LABEL[m]}
+                    </>
+                  ),
+                };
+              })}
+            />
+            <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Catatan (boleh kosong)" aria-label="Catatan" />
+            <Button type="submit" size="lg" disabled={checkIn.isPending}>
+              <LogIn /> {checkIn.isPending && needsLocation ? "Membaca lokasi…" : "Absen masuk"}
             </Button>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
+            <p className="text-muted-foreground text-xs empty:hidden">
+              {status !== "belum" && `Hari ini tercatat ${STATUS_LABEL[status].toLowerCase()}. Kamu tetap bisa absen kalau masuk kerja. `}
+              {needsLocation && "Lokasimu dibaca sekali saat menekan tombol."}
+            </p>
+          </form>
+        )}
 
-function Fact({ name, value }: { name: string; value: string }) {
-  return (
-    <div className="bg-muted rounded-md px-2.5 py-2">
-      <dt className="text-muted-foreground text-xs">{name}</dt>
-      <dd className="text-[13px] font-semibold tabular-nums">{value}</dd>
-    </div>
+        {record && (
+          <div className="mt-4">
+            <p className="text-sm font-medium">
+              {record.checkOutAt
+                ? `${clock(record.checkInAt)}–${clock(record.checkOutAt)}, ${formatDuration(record.workedMinutes)}`
+                : `Masuk ${clock(record.checkInAt)}, sudah ${formatDuration(elapsed)}`}
+            </p>
+            <p className="text-muted-foreground mt-0.5 text-xs">
+              {MODE_LABEL[record.mode]}
+              {record.date !== date && ` · mulai ${shortDate(record.date)}`}
+              {record.lateMinutes > 0 && ` · terlambat ${formatDuration(record.lateMinutes)}`}
+              {record.note && ` · ${record.note}`}
+            </p>
+            {running && (
+              <Button size="lg" className="mt-3 w-full" disabled={checkOut.isPending} onClick={() => checkOut.mutate(undefined)}>
+                <LogOut /> Absen pulang
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      <WeekCard date={date} workDays={settings.workDays} />
+    </section>
   );
 }

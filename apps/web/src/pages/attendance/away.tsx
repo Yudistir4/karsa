@@ -82,7 +82,7 @@ export function AwayCalendar() {
             </ul>
           </div>
           <p className="text-muted-foreground px-4 py-3 text-xs text-pretty">
-            Nama yang ditulis miring masih menunggu keputusan.
+            Nama bergaris titik-titik masih menunggu keputusan.
             <span className="hidden sm:inline"> Tekan tanggalnya untuk melihat semua orang.</span>
             {!seesTeam && " Untuk orang lain, sakit ditulis sebagai izin."}
           </p>
@@ -126,7 +126,7 @@ function DayCell({ day, dim, isToday }: { day: Day; dim: boolean; isToday: boole
         {away.slice(0, MAX_SHOWN).map((a) => (
           <span key={a.userId} className="flex items-center gap-1 px-0.5 text-xs">
             <UserAvatar id={a.userId} name={nameOf(a.userId)} className="size-5 text-[9px]" />
-            <span className={cn("truncate", a.pending && "text-muted-foreground italic")}>{nameOf(a.userId).split(" ")[0]}</span>
+            <span className={cn("truncate", a.pending && "text-muted-foreground underline decoration-dotted underline-offset-3")}>{nameOf(a.userId).split(" ")[0]}</span>
           </span>
         ))}
         {away.length > MAX_SHOWN && <span className="text-muted-foreground px-1 text-xs">+{away.length - MAX_SHOWN} lagi</span>}
@@ -149,7 +149,7 @@ function DayDetail({ day: { holiday, away } }: { day: Day }) {
           {away.map((a) => (
             <li key={a.userId} className="flex items-center gap-2 text-[13px]">
               <UserAvatar id={a.userId} name={nameOf(a.userId)} />
-              <span className={cn("min-w-0 flex-1 truncate", a.pending && "text-muted-foreground italic")}>{nameOf(a.userId)}</span>
+              <span className={cn("min-w-0 flex-1 truncate", a.pending && "text-muted-foreground underline decoration-dotted underline-offset-3")}>{nameOf(a.userId)}</span>
               <span className="text-muted-foreground shrink-0 text-xs">
                 {STATUS_LABEL[a.type]}
                 {a.pending && ", menunggu"}

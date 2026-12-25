@@ -36,7 +36,15 @@ export function TaskPanel({ taskId, onClose, onOpen }: { taskId: string | undefi
   const id = taskId ?? last.current;
   return (
     <Sheet open={Boolean(taskId)} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent showCloseButton={false} className="w-full gap-0 p-0 sm:w-[min(52rem,92vw)] sm:max-w-none">
+      <SheetContent
+        showCloseButton={false}
+        // Fokus ke panelnya, bukan ke tombol pertama yang kebetulan "Salin link".
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
+        className="w-full gap-0 p-0 outline-none sm:w-[min(52rem,92vw)] sm:max-w-none"
+      >
         {id && <PanelBody key={id} id={id} onClose={onClose} onOpen={onOpen} />}
       </SheetContent>
     </Sheet>
@@ -62,7 +70,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
         <SheetTitle className="min-w-0 truncate text-[13px] font-normal">
           <span className="text-muted-foreground">{board?.project.name}</span>
-          {task && <span className="ml-2 font-mono text-xs font-medium">{task.code}</span>}
+          {task && <span className="ml-2 text-xs font-medium">{task.code}</span>}
         </SheetTitle>
         <SheetDescription className="sr-only">Isi, komentar, dan pengaturan tugas</SheetDescription>
         <div className="ml-auto flex items-center gap-0.5">
@@ -117,7 +125,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 required
                 singleLine
                 maxLength={300}
-                className="text-xl font-semibold tracking-tight text-balance"
+                className="text-xl font-semibold text-balance"
                 onSave={(title) => update.mutate({ title })}
               />
               <AutosaveText
@@ -126,7 +134,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 readOnly={!canEdit}
                 maxLength={20_000}
                 placeholder={canEdit ? "Tambahkan penjelasan" : "Belum ada penjelasan"}
-                className="mt-3 min-h-16 leading-relaxed"
+                className="mt-3 min-h-16 text-base leading-relaxed md:text-sm"
                 onSave={(description) => update.mutate({ description })}
               />
             </div>
@@ -171,7 +179,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
               <DatePicker value={task.dueDate} min={task.startDate} align="end" onChange={(dueDate) => update.mutate({ dueDate })}>
                 <PropertyButton disabled={!canEdit} empty={!task.dueDate}>
                   {task.dueDate ? (
-                    <DueDate task={task} className="text-[13px]" />
+                    <DueDate task={task} className="gap-2 text-[13px] [&_svg]:size-4" />
                   ) : (
                     <>
                       <CalendarDays /> Belum diatur
@@ -182,7 +190,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             </Property>
             <Property name="Label">
               <LabelPicker value={task.labelIds} align="end" onChange={(labelIds) => update.mutate({ labelIds })}>
-                <PropertyButton disabled={!canEdit} empty={!task.labelIds.length} className="h-auto min-h-8 flex-wrap py-1">
+                <PropertyButton disabled={!canEdit} empty={!task.labelIds.length} tall className={cn(task.labelIds.length > 0 && "flex-wrap gap-x-3 gap-y-1")}>
                   {task.labelIds.length ? (
                     <TaskLabels ids={task.labelIds} />
                   ) : (
@@ -241,11 +249,12 @@ function Assignees({ task, disabled, onChange }: { task: TaskCard; disabled: boo
   const chosen = people.filter((p) => task.assigneeIds.includes(p.id));
   return (
     <AssigneePicker value={task.assigneeIds} onChange={onChange} align="end">
-      <PropertyButton disabled={disabled} empty={!chosen.length} className={cn(chosen.length > 0 && "h-auto min-h-8 flex-col items-start gap-1 py-1.5")}>
+      <PropertyButton disabled={disabled} empty={!chosen.length} tall={chosen.length > 0} className={cn(chosen.length > 1 && "flex-col items-start gap-1")}>
         {chosen.length ? (
           chosen.map((p) => (
             <span key={p.id} className="flex max-w-full items-center gap-2">
-              <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />
+              {/* Sedikit lebih besar dari ikon lain, tapi tulisannya tetap segaris. */}
+              <UserAvatar id={p.id} name={p.name} className="-mx-0.5 size-5 text-[9px]" />
               <span className="truncate">{p.name}</span>
             </span>
           ))

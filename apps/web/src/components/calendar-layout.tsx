@@ -5,8 +5,9 @@ import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { calendarDays } from "@/lib/board-view";
-import { longDate, monthName, shiftMonth, today, weekdayName } from "@/lib/format";
-import { PriorityIcon } from "./common";
+import { longDate, mediumDate, monthName, shiftMonth, today, weekdayName } from "@/lib/format";
+import { EmptyState, PriorityIcon } from "./common";
+import { TaskRow } from "./list-layout";
 import { useNewTask } from "./new-task";
 
 export function MonthNav({ month, onChange, max }: { month: string; onChange: (month: string) => void; max?: string }) {
@@ -30,6 +31,23 @@ export function MonthNav({ month, onChange, max }: { month: string; onChange: (m
 }
 
 const MAX_SHOWN = 3;
+
+/** Tujuh lajur tidak muat di HP, jadi di sana kalendernya berupa daftar hari yang ada tugasnya. */
+function Agenda({ days, byDay, onOpen }: { days: string[]; byDay: Map<string, TaskCard[]>; onOpen: (id: string) => void }) {
+  return (
+    <div className="thin-scroll min-h-0 flex-1 overflow-y-auto sm:hidden">
+      {!days.length && <EmptyState title="Bulan ini kosong">Tidak ada tugas yang bertanggal di bulan ini.</EmptyState>}
+      {days.map((day) => (
+        <section key={day} aria-label={longDate(day)}>
+          <h2 className="bg-muted text-muted-foreground sticky top-0 border-b px-4 py-2 text-xs font-medium">{mediumDate(day)}</h2>
+          {byDay.get(day)!.map((t) => (
+            <TaskRow key={t.id} task={t} onOpen={onOpen} />
+          ))}
+        </section>
+      ))}
+    </div>
+  );
+}
 
 export function CalendarLayout({
   projectId,
@@ -75,14 +93,15 @@ export function CalendarLayout({
           Hari ini
         </Button>
       </div>
-      <div className="grid grid-cols-7 border-b" aria-hidden>
+      <Agenda days={days.filter((d) => d.startsWith(month) && byDay.has(d))} byDay={byDay} onOpen={onOpen} />
+      <div className="hidden grid-cols-7 border-b sm:grid" aria-hidden>
         {days.slice(0, 7).map((d) => (
           <span key={d} className="text-muted-foreground px-2 py-1.5 text-xs">
             {weekdayName(d)}
           </span>
         ))}
       </div>
-      <div className="thin-scroll grid min-h-0 flex-1 auto-rows-[minmax(6.5rem,1fr)] grid-cols-7 overflow-y-auto">
+      <div className="thin-scroll hidden min-h-0 flex-1 auto-rows-[minmax(6.5rem,1fr)] grid-cols-7 overflow-y-auto sm:grid">
         {days.map((day) => {
           const items = byDay.get(day) ?? [];
           return (
@@ -104,7 +123,7 @@ export function CalendarLayout({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="text-muted-foreground ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    className="text-muted-foreground ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                     aria-label={`Tambah tugas dengan tenggat ${longDate(day)}`}
                     onClick={() => newTask({ projectId, dueDate: day })}
                   >

@@ -120,23 +120,20 @@ function Shortcuts({ openSearch }: { openSearch: () => void }) {
 }
 
 export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
-  const { toggle, openMenu } = useContext(SidebarContext);
+  const { toggle } = useContext(SidebarContext);
   return (
-    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-2 sm:px-3">
+    <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-4 md:h-12 md:px-3 pointer-coarse:h-14">
       <Button variant="ghost" size="icon-sm" className="text-muted-foreground hidden md:inline-flex" aria-label="Buka atau tutup menu samping" onClick={toggle}>
         <PanelLeft />
       </Button>
-      <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Buka menu" onClick={openMenu}>
-        <Menu />
-      </Button>
-      <h1 className="min-w-0 truncate text-[13px] font-semibold">{title}</h1>
+      <h1 className="min-w-0 truncate text-[15px] font-semibold md:text-[13px]">{title}</h1>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">{children}</div>
     </header>
   );
 }
 
 const item =
-  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] outline-none focus-visible:ring-[3px]";
+  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] pointer-coarse:h-11 pointer-coarse:text-sm outline-none focus-visible:ring-[3px]";
 const activeItem = { className: "bg-accent text-foreground font-medium" };
 
 function useUnread() {
@@ -273,7 +270,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
 
 function Count({ n, className }: { n: number; className?: string }) {
   return (
-    <span className={cn("bg-primary text-primary-foreground min-w-4.5 rounded-full px-1 text-center text-[10px] leading-4.5 font-semibold tabular-nums", className)}>
+    <span className={cn("bg-primary text-primary-foreground min-w-4.5 rounded-full px-1 text-center text-[11px] leading-4.5 font-semibold tabular-nums", className)}>
       {n > 99 ? "99+" : n}
       <span className="sr-only"> belum dibaca</span>
     </span>
@@ -284,8 +281,8 @@ function BottomNav() {
   const me = useMe();
   const unread = useUnread();
   const { openMenu } = useContext(SidebarContext);
-  const tab = "text-muted-foreground relative flex flex-1 flex-col items-center gap-1 py-2 text-[11px]";
-  const active = { className: "text-foreground font-medium" };
+  const tab = "text-muted-foreground relative flex flex-1 flex-col items-center gap-1 pt-2 pb-2.5 text-xs";
+  const active = { className: "text-brand font-medium" };
   const link = (to: "/" | "/tugas-saya" | "/absensi" | "/kotak-masuk", Icon: LucideIcon, text: string, badge = 0) => (
     <Link to={to} className={tab} activeProps={active} activeOptions={{ exact: to === "/" }}>
       <Icon className="size-5" />
@@ -301,7 +298,7 @@ function BottomNav() {
       {link("/kotak-masuk", Inbox, "Masuk", unread)}
       <button type="button" className={tab} onClick={openMenu}>
         <Menu className="size-5" />
-        Proyek
+        Menu
       </button>
     </nav>
   );

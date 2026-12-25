@@ -1,5 +1,5 @@
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Segmented } from "@/components/form";
+import { TabStrip } from "@/components/form";
 import { PageHeader } from "@/components/shell";
 import { can, isStaff, useMe } from "@/lib/queries";
 import { SETTINGS_TABS, type SettingsTab } from "@/lib/tabs";
@@ -36,14 +36,12 @@ export function SettingsPage() {
   return (
     <>
       <PageHeader title="Pengaturan" />
-      <div className="thin-scroll flex shrink-0 overflow-x-auto border-b px-2 py-1.5 sm:px-3">
-        <Segmented
-          label="Bagian pengaturan"
-          value={tab}
-          onChange={(t) => void navigate({ to: "/pengaturan", search: t === "profil" ? {} : { tab: t } })}
-          options={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))}
-        />
-      </div>
+      <TabStrip
+        label="Bagian pengaturan"
+        value={tab}
+        onChange={(t) => void navigate({ to: "/pengaturan", search: t === "profil" ? {} : { tab: t } })}
+        options={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))}
+      />
       <div className="thin-scroll flex-1 overflow-y-auto">
         <div className="mx-auto max-w-2xl p-4 sm:p-8">
           {tab === "profil" && <Profile />}

@@ -10,15 +10,8 @@ import { useNewTask } from "@/components/new-task";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { useTaskPanel } from "@/hooks/use-task-panel";
-import { ago, longDate, today, weekdayName } from "@/lib/format";
+import { ago, dayMonth, today } from "@/lib/format";
 import { can, isStaff, useActivities, useMe, useMyTasks, usePersonName, useProjects } from "@/lib/queries";
-
-function greeting() {
-  const hour = new Date().getHours();
-  if (hour >= 4 && hour < 11) return "Selamat pagi";
-  if (hour >= 11 && hour < 15) return "Selamat siang";
-  return hour >= 15 && hour < 19 ? "Selamat sore" : "Selamat malam";
-}
 
 export function HomePage() {
   const me = useMe();
@@ -28,7 +21,7 @@ export function HomePage() {
   const hasProject = projects?.some((p) => !p.archived);
   return (
     <>
-      <PageHeader title="Beranda">
+      <PageHeader title={dayMonth(today())}>
         {can(me, "tasks.edit") && hasProject && (
           <Button size="sm" onClick={() => newTask()} title="Tugas baru (C)">
             <Plus /> Tugas baru
@@ -37,17 +30,13 @@ export function HomePage() {
       </PageHeader>
       <div className="thin-scroll flex-1 overflow-y-auto">
         <div className="mx-auto max-w-6xl p-4 sm:p-6">
-          <p className="text-muted-foreground text-[13px]">{longDate(today())}</p>
-          <p className="text-xl font-semibold tracking-tight">
-            {greeting()}, {me.name.split(" ")[0]}
-          </p>
-          <div className={cn("mt-5 grid items-start gap-6", staff && "lg:grid-cols-[1fr_21rem]")}>
+          <div className={cn("grid items-start gap-6", staff && "lg:grid-cols-[1fr_21rem]")}>
             {staff && (
               <div className="lg:col-start-2 lg:row-start-1">
                 <CheckInCard />
               </div>
             )}
-            <div className="min-w-0 space-y-7 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+            <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-span-2 lg:row-start-1">
               {staff && <Upcoming />}
               <Projects />
             </div>
@@ -66,44 +55,41 @@ export function HomePage() {
 function Upcoming() {
   const { data } = useMyTasks();
   const panel = useTaskPanel();
-  const now = today();
   const open = data?.filter((t) => !t.done);
   const next = open
     ?.filter((t) => t.dueDate)
     .sort((a, b) => a.dueDate!.localeCompare(b.dueDate!))
     .slice(0, 6);
   return (
-    <section aria-label="Tugas terdekat">
-      <ol className="grid grid-cols-7 gap-1 sm:gap-1.5">
-        {Array.from({ length: 7 }, (_, i) => addDays(now, i)).map((day) => {
-          const count = open?.filter((t) => t.dueDate === day).length ?? 0;
-          return (
-            <li key={day} className={cn("rounded-lg border px-1 py-2 text-center", day === now && "bg-accent")}>
-              <span className="text-muted-foreground block text-[11px]">{day === now ? "Hari ini" : weekdayName(day)}</span>
-              <span className="block text-base font-semibold tabular-nums">{Number(day.slice(8))}</span>
-              <span className={cn("block text-[11px]", count ? "font-medium" : "text-muted-foreground")}>
-                {count || "–"}
-                {count > 0 && <span className="sr-only sm:not-sr-only"> tugas</span>}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-      <div className="mt-5 flex items-baseline justify-between">
-        <h2 className="text-[13px] font-semibold">Tenggat terdekat</h2>
-        <Link to="/tugas-saya" className="text-muted-foreground hover:text-foreground text-xs">
+    <section>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-[15px] font-semibold">Tenggat terdekat</h2>
+        <Link to="/tugas-saya" className="text-muted-foreground hover:text-foreground tap-area text-xs">
           Lihat semua
         </Link>
       </div>
-      <div className="mt-2 overflow-hidden rounded-xl border [&>button:last-child]:border-b-0">
-        {!next && <Skeleton className="m-3 h-20" />}
-        {next?.map((t) => <TaskRow key={t.id} task={t} note={t.projectName} onOpen={panel.open} />)}
-        {next?.length === 0 && (
-          <p className="text-muted-foreground px-4 py-8 text-center text-[13px]">Tidak ada tugasmu yang punya tenggat.</p>
-        )}
-      </div>
+      {open && <p className="text-muted-foreground mt-0.5 text-[13px]">{urgency(open)}</p>}
+      {!next && <Skeleton className="mt-3 h-20 rounded-xl" />}
+      {next && next.length > 0 && (
+        <div className="mt-3 overflow-hidden rounded-xl border [&>button:last-child]:border-b-0">
+          {next.map((t) => (
+            <TaskRow key={t.id} task={t} note={t.projectName} onOpen={panel.open} />
+          ))}
+        </div>
+      )}
     </section>
   );
+}
+
+/** Seberapa mendesak tugasku, dalam satu kalimat. */
+function urgency(open: { dueDate: string | null }[]): string {
+  const now = today();
+  const count = (from: string, to: string) => open.filter((t) => t.dueDate && t.dueDate >= from && t.dueDate <= to).length;
+  const late = count("", addDays(now, -1));
+  const due = count(now, now);
+  const soon = count(addDays(now, 1), addDays(now, 7));
+  const parts = [late && `${late} tugas lewat tenggat`, due && `${due} jatuh tempo hari ini`, soon && `${soon} dalam 7 hari ke depan`];
+  return parts.filter(Boolean).join(", ") || "Tidak ada yang jatuh tempo dalam 7 hari ke depan";
 }
 
 function Projects() {
@@ -112,10 +98,10 @@ function Projects() {
   const shown = data?.filter((p) => !p.archived);
   return (
     <section>
-      <h2 className="text-[13px] font-semibold">Proyek</h2>
-      {!shown && <Skeleton className="mt-2 h-24" />}
+      <h2 className="text-[15px] font-semibold">Proyek</h2>
+      {!shown && <Skeleton className="mt-3 h-24 rounded-xl" />}
       {shown?.length === 0 && (
-        <div className="mt-2 rounded-xl border">
+        <div className="mt-3 rounded-xl border">
           <EmptyState
             title="Belum ada proyek"
             action={
@@ -132,29 +118,27 @@ function Projects() {
           </EmptyState>
         </div>
       )}
-      <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-        {shown?.map((p) => (
-          <li key={p.id}>
-            <Link
-              to="/proyek/$projectId"
-              params={{ projectId: p.id }}
-              className="hover:border-ring/50 focus-visible:ring-ring/50 block rounded-xl border p-4 outline-none focus-visible:ring-[3px]"
-            >
-              <span className="flex items-center gap-2">
-                <span className={cn("size-2 rounded-full", DOT[p.color])} aria-hidden />
-                <span className="truncate font-medium">{p.name}</span>
-              </span>
-              <span className="text-muted-foreground mt-3 mb-1.5 flex justify-between text-xs tabular-nums">
-                <span>
-                  {p.done} dari {p.total} selesai
+      {shown && shown.length > 0 && (
+        <ul className="mt-3 divide-y overflow-hidden rounded-xl border">
+          {shown.map((p) => (
+            <li key={p.id}>
+              <Link
+                to="/proyek/$projectId"
+                params={{ projectId: p.id }}
+                className="hover:bg-accent/60 focus-visible:bg-accent flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 outline-none sm:py-2"
+              >
+                <span className={cn("size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium sm:text-[13px]">{p.name}</span>
+                <ProgressBar done={p.done} total={p.total} className="order-last basis-full max-sm:h-1 sm:order-none sm:basis-40" />
+                <span className="text-muted-foreground shrink-0 text-right text-xs sm:w-17">
+                  {p.done} dari {p.total}
+                  <span className="sm:sr-only"> selesai</span>
                 </span>
-                <span>{p.total ? Math.round((p.done / p.total) * 100) : 0}%</span>
-              </span>
-              <ProgressBar done={p.done} total={p.total} />
-            </Link>
-          </li>
-        ))}
-      </ul>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -172,7 +156,7 @@ function Recent() {
   );
   return (
     <section>
-      <h2 className="text-[13px] font-semibold">Aktivitas tim</h2>
+      <h2 className="text-[15px] font-semibold">Aktivitas tim</h2>
       {data?.length === 0 && <p className="text-muted-foreground mt-2 text-[13px]">Belum ada aktivitas.</p>}
       <ul className="mt-2 space-y-0.5">
         {data?.map((a) => (

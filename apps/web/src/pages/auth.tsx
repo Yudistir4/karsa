@@ -13,7 +13,7 @@ function Frame({ title, description, children }: { title: string; description: R
     <main className="flex min-h-full items-center justify-center p-4">
       <div className="bg-background w-full max-w-sm rounded-xl border p-6 sm:p-8">
         <img src="/icon.svg" alt="" className="size-9" />
-        <h1 className="mt-5 text-xl font-semibold tracking-tight text-balance">{title}</h1>
+        <h1 className="mt-5 text-xl font-semibold text-balance">{title}</h1>
         <p className="text-muted-foreground mt-1 text-[13px] text-pretty">{description}</p>
         <div className="mt-6">{children}</div>
       </div>

@@ -1,64 +1,67 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/geist";
+@import "@fontsource-variable/figtree";
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.2 0 0);
+  --background: oklch(0.998 0.001 150);
+  --foreground: oklch(0.215 0.012 165);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0 0);
+  --card-foreground: oklch(0.215 0.012 165);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0 0);
-  --primary: oklch(0.22 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.96 0 0);
-  --secondary-foreground: oklch(0.22 0 0);
-  --muted: oklch(0.965 0 0);
-  --muted-foreground: oklch(0.5 0 0);
-  --accent: oklch(0.955 0 0);
-  --accent-foreground: oklch(0.2 0 0);
-  --destructive: oklch(0.56 0.21 27);
-  --border: oklch(0.915 0 0);
-  --input: oklch(0.89 0 0);
-  --ring: oklch(0.65 0 0);
-  --sidebar: oklch(0.97 0 0);
-  --lane: oklch(0.975 0 0);
-  --ok: oklch(0.52 0.13 155);
-  --warn: oklch(0.56 0.13 65);
-  --info: oklch(0.52 0.15 255);
+  --popover-foreground: oklch(0.215 0.012 165);
+  --primary: oklch(0.405 0.075 163);
+  /* Hijau tinta kartu absen. Di mode terang sama dengan tombol utama; di mode gelap tombolnya putih tulang supaya tidak menyala. */
+  --brand: oklch(0.405 0.075 163);
+  --primary-foreground: oklch(0.985 0.006 150);
+  --secondary: oklch(0.955 0.005 150);
+  --secondary-foreground: oklch(0.24 0.012 165);
+  --muted: oklch(0.96 0.004 150);
+  --muted-foreground: oklch(0.49 0.012 165);
+  --accent: oklch(0.95 0.006 150);
+  --accent-foreground: oklch(0.215 0.012 165);
+  --destructive: oklch(0.54 0.19 27);
+  --border: oklch(0.91 0.005 150);
+  --input: oklch(0.875 0.006 150);
+  --ring: oklch(0.6 0.05 163);
+  --sidebar: oklch(0.966 0.005 145);
+  --lane: oklch(0.973 0.004 145);
+  --ok: oklch(0.5 0.105 160);
+  --warn: oklch(0.54 0.12 62);
+  --info: oklch(0.5 0.11 245);
 }
 
 .dark {
-  --background: oklch(0.185 0 0);
-  --foreground: oklch(0.96 0 0);
-  --card: oklch(0.225 0 0);
-  --card-foreground: oklch(0.96 0 0);
-  --popover: oklch(0.215 0 0);
-  --popover-foreground: oklch(0.96 0 0);
-  --primary: oklch(0.96 0 0);
-  --primary-foreground: oklch(0.2 0 0);
-  --secondary: oklch(0.27 0 0);
-  --secondary-foreground: oklch(0.96 0 0);
-  --muted: oklch(0.25 0 0);
-  --muted-foreground: oklch(0.66 0 0);
-  --accent: oklch(0.265 0 0);
-  --accent-foreground: oklch(0.96 0 0);
-  --destructive: oklch(0.68 0.19 25);
+  --background: oklch(0.19 0.005 165);
+  --foreground: oklch(0.955 0.004 150);
+  --card: oklch(0.228 0.006 165);
+  --card-foreground: oklch(0.955 0.004 150);
+  --popover: oklch(0.222 0.006 165);
+  --popover-foreground: oklch(0.955 0.004 150);
+  --primary: oklch(0.925 0.008 150);
+  --brand: oklch(0.76 0.075 163);
+  --primary-foreground: oklch(0.215 0.03 165);
+  --secondary: oklch(0.275 0.007 165);
+  --secondary-foreground: oklch(0.955 0.004 150);
+  --muted: oklch(0.252 0.006 165);
+  --muted-foreground: oklch(0.68 0.01 160);
+  --accent: oklch(0.268 0.008 165);
+  --accent-foreground: oklch(0.955 0.004 150);
+  --destructive: oklch(0.7 0.165 25);
   --border: oklch(1 0 0 / 8%);
   --input: oklch(1 0 0 / 13%);
-  --ring: oklch(0.6 0 0);
-  --sidebar: oklch(0.155 0 0);
-  --lane: oklch(0.17 0 0);
-  --ok: oklch(0.76 0.14 158);
-  --warn: oklch(0.8 0.13 80);
-  --info: oklch(0.74 0.12 250);
+  --ring: oklch(0.6 0.05 163);
+  --sidebar: oklch(0.16 0.004 165);
+  --lane: oklch(0.172 0.004 165);
+  --ok: oklch(0.78 0.11 162);
+  --warn: oklch(0.8 0.115 78);
+  --info: oklch(0.76 0.085 240);
 }
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -71,6 +74,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -101,6 +105,10 @@
     @apply bg-sidebar text-foreground text-sm antialiased;
     -webkit-tap-highlight-color: transparent;
   }
+  /* Kode tugas, jam, dan jumlah selalu berderet, jadi lebar angkanya disamakan. */
+  body {
+    font-variant-numeric: tabular-nums;
+  }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
@@ -123,4 +131,37 @@
   position: relative;
   scrollbar-width: thin;
   scrollbar-color: var(--input) transparent;
+}
+
+/* Deret tab yang bisa digeser ke samping di HP, tanpa baris gulir. */
+@utility strip-scroll {
+  position: relative;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+/*
+ * Sasaran jari untuk benda kecil: gambarnya tetap, daerah tekannya melebar.
+ * Pembungkusnya tidak ikut berubah ukuran.
+ */
+@utility tap-area {
+  position: relative;
+  @media (pointer: coarse) {
+    &::after {
+      content: "";
+      position: absolute;
+      inset: -0.75rem;
+    }
+  }
+}
+
+/* Warna lingkaran inisial: satu terang dan satu kepekatan, hanya ronanya yang berganti. */
+@utility avatar-tone {
+  background-color: oklch(0.905 0.045 var(--rona));
+  color: oklch(0.36 0.06 var(--rona));
+  .dark & {
+    background-color: oklch(0.335 0.04 var(--rona));
+    color: oklch(0.885 0.05 var(--rona));
+  }
 }

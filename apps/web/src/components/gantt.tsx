@@ -113,7 +113,11 @@ export function Gantt({ tasks, links = [], today, onOpen, onChange }: Props) {
     return () => observer.disconnect();
   }, []);
 
-  const showToday = () => scroller.current?.scrollTo({ left: Math.max(0, (todayAt - 5) * cell) });
+  // Kurung kurawalnya wajib: di Chrome baru scrollTo() mengembalikan Promise, dan React mengira nilai
+  // yang dikembalikan sebuah efek adalah fungsi pembersih. Tanpa ini, meninggalkan Gantt merusak halaman.
+  const showToday = () => {
+    scroller.current?.scrollTo({ left: Math.max(0, (todayAt - 5) * cell) });
+  };
   // Posisi awal: hari ini terlihat. Diulang hanya saat ganti skala.
   useLayoutEffect(showToday, [zoom]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -189,7 +193,7 @@ export function Gantt({ tasks, links = [], today, onOpen, onChange }: Props) {
             const content = (
               <>
                 {task.code && (
-                  <span className="text-muted-foreground hidden w-14 shrink-0 truncate font-mono text-[11px] sm:block">
+                  <span className="text-muted-foreground hidden w-14 shrink-0 truncate text-xs sm:block">
                     {task.code}
                   </span>
                 )}

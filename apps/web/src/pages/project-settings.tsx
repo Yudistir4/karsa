@@ -31,7 +31,7 @@ export function ProjectSettingsPage() {
     <>
       <PageHeader
         title={
-          <Link to="/proyek/$projectId" params={{ projectId }} className="flex items-center gap-1.5 hover:underline">
+          <Link to="/proyek/$projectId" params={{ projectId }} className="flex items-center gap-1.5 hover:underline pointer-coarse:h-11">
             <ArrowLeft className="text-muted-foreground size-3.5" />
             {board?.project.name ?? "Proyek"}
           </Link>
@@ -124,7 +124,7 @@ function ClientLink({ project }: { project: Project }) {
       {url && (
         <>
           <CopyField label="Link" value={url} />
-          <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 justify-self-start text-[13px] underline underline-offset-4">
+          <a href={url} target="_blank" rel="noreferrer" className="tap-area inline-flex items-center gap-1.5 justify-self-start text-[13px] underline underline-offset-4">
             Lihat seperti klien <ExternalLink className="size-3.5" />
           </a>
           <p className="text-muted-foreground text-xs">Kalau dimatikan, link ini tidak berlaku lagi. Menyalakannya kembali membuat link baru.</p>
