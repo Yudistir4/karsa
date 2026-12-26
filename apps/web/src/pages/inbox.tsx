@@ -3,6 +3,8 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Bell, CheckCheck } from "lucide-react";
 import { EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
+import { Fold } from "@/components/fold";
+import { FOLD_ROW } from "@/components/list-layout";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { useTaskPanel } from "@/hooks/use-task-panel";
@@ -39,31 +41,35 @@ export function InboxPage() {
         {data?.length === 0 && (
           <EmptyState title="Kotak masuk kosong">Kabar soal tugasmu, komentar, dan pengajuan izin akan muncul di sini.</EmptyState>
         )}
-        <ul>
-          {data?.map((n) => (
-            <li key={n.id}>
-              <button type="button" data-tugas={n.taskId ?? undefined} onClick={() => open(n)} className="hover:bg-accent/60 flex w-full items-start gap-3 border-b px-4 py-3 text-left">
-                <span className={cn("mt-2 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-info")}>
-                  {!n.read && <span className="sr-only">Belum dibaca</span>}
-                </span>
-                {n.actorId ? (
-                  <UserAvatar id={n.actorId} name={nameOf(n.actorId)} />
-                ) : (
-                  <span aria-hidden className="bg-muted text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-full">
-                    <Bell className="size-3.5" />
-                  </span>
-                )}
-                <span className="min-w-0 flex-1 text-[13px] break-words">
-                  {n.actorId && <span className="font-medium">{nameOf(n.actorId)} </span>}
-                  <span className={cn(n.read && "text-muted-foreground")}>{n.text}</span>
-                </span>
-                <time dateTime={n.createdAt} className="text-muted-foreground shrink-0 text-xs">
-                  {ago(n.createdAt)}
-                </time>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <Fold items={data ?? []} limit={25} noun="kabar lama" className={FOLD_ROW}>
+          {(shown) => (
+            <ul>
+              {shown.map((n) => (
+                <li key={n.id}>
+                  <button type="button" data-tugas={n.taskId ?? undefined} onClick={() => open(n)} className="hover:bg-accent/60 flex w-full items-start gap-3 border-b px-4 py-3 text-left">
+                    <span className={cn("mt-2 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-info")}>
+                      {!n.read && <span className="sr-only">Belum dibaca</span>}
+                    </span>
+                    {n.actorId ? (
+                      <UserAvatar id={n.actorId} name={nameOf(n.actorId)} />
+                    ) : (
+                      <span aria-hidden className="bg-muted text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-full">
+                        <Bell className="size-3.5" />
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 text-[13px] break-words">
+                      {n.actorId && <span className="font-medium">{nameOf(n.actorId)} </span>}
+                      <span className={cn(n.read && "text-muted-foreground")}>{n.text}</span>
+                    </span>
+                    <time dateTime={n.createdAt} className="text-muted-foreground shrink-0 text-xs">
+                      {ago(n.createdAt)}
+                    </time>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Fold>
       </div>
     </>
   );

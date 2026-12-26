@@ -132,7 +132,11 @@ function Day({
 }
 
 /** Lajur akhir pekan dan hari libur, dari atas sampai bawah. Di skala hari nama liburnya ikut ditulis. */
-export const DaysOff = memo(function DaysOff({ start, days, zoom, workdays }: Pick<Props, "start" | "days" | "zoom" | "workdays">) {
+interface DaysOffProps extends Pick<Props, "start" | "days" | "zoom" | "workdays"> {
+  /** Tinggi baris lipatan di paling atas, yang akan menutupi nama liburnya. */
+  covered: number;
+}
+export const DaysOff = memo(function DaysOff({ start, days, zoom, workdays, covered }: DaysOffProps) {
   const cell = ZOOMS[zoom];
   const monday = (8 - weekday(start)) % 7;
   return (
@@ -152,7 +156,7 @@ export const DaysOff = memo(function DaysOff({ start, days, zoom, workdays }: Pi
           <div
             key={day}
             className={cn("absolute inset-y-0", holiday ? "bg-destructive/9" : "bg-foreground/[0.045]")}
-            style={{ left: i * cell, width: cell }}
+            style={{ left: i * cell, width: cell, paddingTop: covered }}
           >
             {holiday && zoom === "hari" && (
               <div className="sticky top-17 flex justify-center">

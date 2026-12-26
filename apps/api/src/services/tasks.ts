@@ -1,5 +1,6 @@
 import {
   commentInput,
+  HISTORY_LIMIT,
   moveTaskInput,
   readableDate,
   taskInput,
@@ -168,7 +169,7 @@ export async function getTask(ctx: Ctx, taskId: string): Promise<TaskDetail> {
       .from(comments)
       .where(and(eq(comments.taskId, taskId), staff ? undefined : eq(comments.visibleToClient, true)))
       .orderBy(asc(comments.createdAt)),
-    staff ? loadActivities(ctx, eq(activities.taskId, taskId), 100) : [],
+    staff ? loadActivities(ctx, eq(activities.taskId, taskId), HISTORY_LIMIT) : [],
     task.parentId ? ctx.db.select().from(tasks).where(eq(tasks.id, task.parentId)) : [],
     listLinks(ctx, taskId),
     listAttachments(ctx, { taskId }),
@@ -403,7 +404,8 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
       await tx.delete(taskLabels).where(eq(taskLabels.taskId, taskId));
       if (next.length) await tx.insert(taskLabels).values(next.map((labelId) => ({ taskId, labelId })));
     }
-    const finished = columnId !== undefined && columnId !== task.columnId && (await place(tx, ctx, task, columnId, null));
+    const finished =
+      columnId !== undefined && columnId !== task.columnId && (await place(tx, ctx, task, columnId, await firstIfDone(tx, project.id, columnId)));
     return { title: patch.title ?? task.title, added, outcome: finished ? await finish(tx, ctx, project, task) : null };
   });
 
@@ -436,6 +438,18 @@ export async function tellOutcome(
     ),
   );
   return { ok: true, next };
+}
+
+/** Yang baru selesai ditaruh paling atas, supaya tidak perlu dicari di bawah semua yang sudah lama selesai. */
+async function firstIfDone(db: Db, projectId: string, columnId: string | null): Promise<string | null> {
+  if (!columnId || !(await checkColumn(db, projectId, columnId)).isDone) return null;
+  const [first] = await db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(inColumn(projectId, columnId))
+    .orderBy(asc(tasks.position), asc(tasks.number))
+    .limit(1);
+  return first?.id ?? null;
 }
 
 /** Letakkan tugas di atas `beforeId`, atau paling bawah. true = tugasnya baru saja selesai karenanya. */

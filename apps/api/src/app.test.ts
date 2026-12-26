@@ -132,6 +132,19 @@ describe("tugas", () => {
     expect(inDone.every((t) => t.done)).toBe(true);
   });
 
+  it("yang diselesaikan lewat menu masuk ke atas kolom selesai", async () => {
+    const { id } = await owner.ok<{ id: string }>("POST", "/api/projects", { name: "Selesai dulu" });
+    const { columns } = await board(owner, id);
+    const [open, done] = [columns.find((c) => !c.isDone)!, columns.find((c) => c.isDone)!];
+    const ids = [await newTask(owner, id, { title: "Lama" }), await newTask(owner, id, { title: "Baru" })];
+    for (const task of ids) await owner.ok("PATCH", `/api/tasks/${task}`, { columnId: done.id });
+    const titles = async () => (await board(owner, id)).tasks.map((t) => t.title);
+    expect(await titles()).toEqual(["Baru", "Lama"]);
+    await newTask(owner, id, { title: "Ada" });
+    await owner.ok("PATCH", `/api/tasks/${ids[1]}`, { columnId: open.id });
+    expect((await board(owner, id)).tasks.filter((t) => t.columnId === open.id).map((t) => t.title)).toEqual(["Ada", "Baru"]);
+  });
+
   it("urutan tetap benar walau digeser berkali-kali di tempat yang sama", async () => {
     const { id } = await owner.ok<{ id: string }>("POST", "/api/projects", { name: "Geser" });
     const [a, b, c] = [await newTask(owner, id, { title: "A" }), await newTask(owner, id, { title: "B" }), await newTask(owner, id, { title: "C" })];

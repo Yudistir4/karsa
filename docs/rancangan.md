@@ -43,7 +43,14 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Di tepi, garis waktu baru bergulir setelah kursor diam sebentar**, dan pelan. Kalau langsung cepat, jadwalnya terlanjur lewat sebelum dilepas.
 - **Bentrok dihitung dari semua tugas**, juga yang sedang disaring. Tugasnya menyebut apa yang didahului, dan panelnya menawarkan tanggal pengganti.
 - **Tugas tanpa tanggal tetap ada di Gantt**, di kelompok paling bawah. Mengeklik harinya memberi lama sesuai perkiraan kerjanya; akhir pekan dan hari libur dilewati.
+- **Tugas yang selesai dan jadwalnya sudah lewat dilipat jadi satu baris** (`pastTasks`). Kalau tidak, semuanya menumpuk di atas yang sedang dikerjakan.
 - Di layar sentuh, menggeser jadwal perlu ditahan dulu. Usapan biasa tetap menggulir.
+
+### Daftar yang memanjang
+
+- **Semua daftar yang bisa terus bertambah dibuka sebagian dulu** (`components/fold.tsx`), supaya yang di bawahnya tidak terdorong jauh. Yang belum diputuskan tidak pernah dilipat, dan yang baru ditambahkan selalu terlihat.
+- **Riwayat terpisah dari komentar**, dan perubahan sejenis yang beruntun jadi satu baris (`mergeActivities`). Di databasenya semua catatan tetap utuh.
+- **Tugas yang diselesaikan lewat menu atau centang masuk ke atas kolom selesai**, bukan ke bawah yang sudah lama selesai. Kalau digeser sendiri, tempatnya mengikuti jari.
 
 ### Absensi
 

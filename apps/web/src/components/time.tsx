@@ -21,6 +21,7 @@ import { api } from "@/lib/api";
 import { mediumDate, shortDate, today } from "@/lib/format";
 import { can, isStaff, TASK_KEYS, useBoard, useMe, usePersonName, useSend, useTaskTime, useTimer } from "@/lib/queries";
 import { LoadError, Skeleton, UserAvatar } from "./common";
+import { Fold } from "./fold";
 import { Field } from "./form";
 import { DatePicker } from "./pickers";
 import { PropertyButton } from "./property-button";
@@ -28,7 +29,7 @@ import { PropertyButton } from "./property-button";
 const TIMER_KEYS = [...TASK_KEYS, "timer"];
 const MAX_ENTRY = 1440;
 const MAX_ESTIMATE = 60_000;
-const COLLAPSED = 5;
+const COLLAPSED = 3;
 
 const useStopTimer = () =>
   useSend(async () => {
@@ -97,9 +98,7 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
   const remove = useSend((id: string) => api.delete(`/time/${id}`), TIMER_KEYS, "Catatan waktu dihapus");
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  const [showAll, setShowAll] = useState(false);
   const mine = running?.taskId === task.id ? running : null;
-  const shown = showAll ? entries : entries?.slice(0, COLLAPSED);
   const close = () => setEditing(null);
 
   return (
@@ -137,30 +136,29 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
       {error && !entries && <LoadError error={error} retry={() => void refetch()} />}
       {!entries && !error && <Skeleton className="mt-2 h-11" />}
       {entries?.length === 0 && <p className="text-muted-foreground mt-1 text-[13px] max-md:hidden">Belum ada waktu tercatat</p>}
-      {shown && shown.length > 0 && (
-        <ul className="mt-2 divide-y rounded-lg border">
-          {shown.map((entry) =>
-            editing === entry.id ? (
-              <li key={entry.id} className="p-3">
-                <EntryForm taskId={task.id} entry={entry} close={close} />
-              </li>
-            ) : (
-              <EntryRow
-                key={entry.id}
-                entry={entry}
-                name={nameOf(entry.userId)}
-                manageable={open && (entry.userId === me.id || can(me, "time.team"))}
-                onEdit={() => setEditing(entry.id)}
-                onRemove={() => setRemoving(entry.id)}
-              />
-            ),
+      {entries && entries.length > 0 && (
+        <Fold items={entries} limit={COLLAPSED} noun="catatan lama" className="mt-1 -ml-2">
+          {(shown) => (
+            <ul className="mt-2 divide-y rounded-lg border">
+              {shown.map((entry) =>
+                editing === entry.id ? (
+                  <li key={entry.id} className="p-3">
+                    <EntryForm taskId={task.id} entry={entry} close={close} />
+                  </li>
+                ) : (
+                  <EntryRow
+                    key={entry.id}
+                    entry={entry}
+                    name={nameOf(entry.userId)}
+                    manageable={open && (entry.userId === me.id || can(me, "time.team"))}
+                    onEdit={() => setEditing(entry.id)}
+                    onRemove={() => setRemoving(entry.id)}
+                  />
+                ),
+              )}
+            </ul>
           )}
-        </ul>
-      )}
-      {entries && entries.length > COLLAPSED && (
-        <Button variant="ghost" size="xs" className="text-muted-foreground mt-1 h-7" onClick={() => setShowAll(!showAll)}>
-          {showAll ? "Lihat yang terbaru saja" : `Lihat semua (${entries.length})`}
-        </Button>
+        </Fold>
       )}
 
       <AlertDialog open={removing !== null} onOpenChange={(o) => !o && setRemoving(null)}>

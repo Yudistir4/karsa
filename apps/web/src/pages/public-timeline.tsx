@@ -4,9 +4,11 @@ import { cn } from "cn";
 import { Moon, Sun } from "lucide-react";
 import { useEffect } from "react";
 import { ColumnGlyph, DOT, EmptyState, ProgressBar, Skeleton } from "@/components/common";
+import { Fold } from "@/components/fold";
 import { Gantt } from "@/components/gantt";
 import { Button } from "@/components/ui/button";
 import { dateRange, longDate } from "@/lib/format";
+import { PAST_LIMIT, pastTasks } from "@/lib/gantt";
 import { usePublicTimeline } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 
@@ -28,6 +30,9 @@ export function PublicTimelinePage() {
         <Skeleton className="h-96" />
       </div>
     );
+  const past = pastTasks(data.tasks, data.today).size;
+  // Tinggi Gantt mengikuti isinya. Tugas lama yang dilipat hanya satu baris.
+  const rows = data.tasks.length - (past > PAST_LIMIT ? past - 1 : 0);
   return (
     <main className="bg-background min-h-full">
       <div className="mx-auto max-w-6xl p-4 sm:p-8">
@@ -64,7 +69,7 @@ export function PublicTimelinePage() {
           <section
             aria-label="Garis waktu"
             className="flex max-h-[75dvh] flex-col overflow-hidden rounded-xl border max-sm:order-last"
-            style={{ height: `${data.tasks.length * 2.5 + 9}rem` }}
+            style={{ height: `${rows * 2.5 + 9}rem` }}
           >
             <Gantt tasks={data.tasks} columns={data.columns} calendar={data.calendar} today={data.today} />
           </section>
@@ -78,19 +83,23 @@ export function PublicTimelinePage() {
                     <ColumnGlyph icon={c.icon} /> {c.name}
                     <span className="text-muted-foreground font-normal tabular-nums">{items.length}</span>
                   </h2>
-                  <ul className="mt-2 space-y-2">
-                    {items.map((t) => (
-                      <li key={t.id} className="text-sm sm:text-[13px]">
-                        <p className="text-pretty wrap-anywhere">{t.title}</p>
-                        {(t.startDate ?? t.dueDate) && (
-                          <p className="text-muted-foreground text-[13px] sm:text-xs">
-                            {dateRange((t.startDate ?? t.dueDate)!, (t.dueDate ?? t.startDate)!)}
-                            {isLate(t, data.today) && <span className="text-destructive"> · lewat tenggat</span>}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
+                  <Fold items={items} limit={5} noun="tugas" className="mt-1 -ml-2">
+                    {(shown) => (
+                      <ul className="mt-2 space-y-2">
+                        {shown.map((t) => (
+                          <li key={t.id} className="text-sm sm:text-[13px]">
+                            <p className="text-pretty wrap-anywhere">{t.title}</p>
+                            {(t.startDate ?? t.dueDate) && (
+                              <p className="text-muted-foreground text-[13px] sm:text-xs">
+                                {dateRange((t.startDate ?? t.dueDate)!, (t.dueDate ?? t.startDate)!)}
+                                {isLate(t, data.today) && <span className="text-destructive"> · lewat tenggat</span>}
+                              </p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </Fold>
                 </section>
               );
             })}

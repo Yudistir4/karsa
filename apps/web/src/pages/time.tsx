@@ -4,6 +4,7 @@ import { cn } from "cn";
 import { CalendarDays, Download } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { DOT, EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
+import { Fold } from "@/components/fold";
 import { DatePicker } from "@/components/pickers";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -226,18 +227,22 @@ function Bars({ title, rows }: { title: string; rows: { id: string; name: string
   return (
     <section aria-label={title} className="min-w-0">
       <h2 className="text-[13px] font-semibold">{title}</h2>
-      <ul className="mt-2 space-y-3">
-        {rows.map((r) => (
-          <li key={r.id}>
-            <div className="flex items-center gap-2 text-[13px]">
-              {r.mark}
-              <span className="min-w-0 flex-1 truncate">{r.name}</span>
-              <span className="shrink-0 tabular-nums">{formatDuration(r.minutes)}</span>
-            </div>
-            <div aria-hidden className="bg-muted-foreground mt-1.5 h-1.5 min-w-0.5 rounded-r-full" style={{ width: `${(r.minutes / longest) * 100}%` }} />
-          </li>
-        ))}
-      </ul>
+      <Fold items={rows} limit={6} noun="lainnya" className="mt-1 -ml-2">
+        {(shown) => (
+          <ul className="mt-2 space-y-3">
+            {shown.map((r) => (
+              <li key={r.id}>
+                <div className="flex items-center gap-2 text-[13px]">
+                  {r.mark}
+                  <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                  <span className="shrink-0 tabular-nums">{formatDuration(r.minutes)}</span>
+                </div>
+                <div aria-hidden className="bg-muted-foreground mt-1.5 h-1.5 min-w-0.5 rounded-r-full" style={{ width: `${(r.minutes / longest) * 100}%` }} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Fold>
     </section>
   );
 }
@@ -262,37 +267,45 @@ function Days({ entries, total, showPerson }: { entries: TimeEntry[]; total: num
   const cut = sum(entries) < total;
   return (
     <div className="space-y-5">
-      {days.map(([date, items], i) => (
-        <section key={date} aria-label={longDate(date)}>
-          <div className="flex items-baseline justify-between gap-3 text-[13px]">
-            <h2 className="font-semibold">{mediumDate(date)}</h2>
-            {!(cut && i === days.length - 1) && <span className="text-muted-foreground tabular-nums">{formatDuration(sum(items))}</span>}
-          </div>
-          <ul className="mt-2 divide-y overflow-hidden rounded-lg border">
-            {items.map((e) => (
-              <li key={e.id}>
-                <button
-                  type="button"
-                  onClick={() => panel.open(e.taskId)}
-                  className="hover:bg-accent/50 focus-visible:ring-ring/50 flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
-                >
-                  {showPerson && <UserAvatar id={e.userId} name={nameOf(e.userId)} />}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">
-                      <span className="text-muted-foreground mr-1.5 text-xs">{e.taskCode}</span>
-                      <span className="font-medium">{e.taskTitle}</span>
-                    </span>
-                    <span className="text-muted-foreground block text-xs break-words">
-                      {[showPerson && nameOf(e.userId), e.projectName, e.note].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
-                  <span className="shrink-0 tabular-nums">{formatDuration(e.minutes ?? 0)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
+      <Fold items={days} limit={7} noun="hari sebelumnya" className="-ml-2">
+        {(shown) =>
+          shown.map(([date, items], i) => (
+            <section key={date} aria-label={longDate(date)}>
+              <div className="flex items-baseline justify-between gap-3 text-[13px]">
+                <h2 className="font-semibold">{mediumDate(date)}</h2>
+                {!(cut && i === days.length - 1) && <span className="text-muted-foreground tabular-nums">{formatDuration(sum(items))}</span>}
+              </div>
+              <Fold items={items} limit={10} noun="catatan" className="mt-1 -ml-2">
+                {(some) => (
+                  <ul className="mt-2 divide-y overflow-hidden rounded-lg border">
+                    {some.map((e) => (
+                      <li key={e.id}>
+                        <button
+                          type="button"
+                          onClick={() => panel.open(e.taskId)}
+                          className="hover:bg-accent/50 focus-visible:ring-ring/50 flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
+                        >
+                          {showPerson && <UserAvatar id={e.userId} name={nameOf(e.userId)} />}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate">
+                              <span className="text-muted-foreground mr-1.5 text-xs">{e.taskCode}</span>
+                              <span className="font-medium">{e.taskTitle}</span>
+                            </span>
+                            <span className="text-muted-foreground block text-xs break-words">
+                              {[showPerson && nameOf(e.userId), e.projectName, e.note].filter(Boolean).join(" · ")}
+                            </span>
+                          </span>
+                          <span className="shrink-0 tabular-nums">{formatDuration(e.minutes ?? 0)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Fold>
+            </section>
+          ))
+        }
+      </Fold>
       {cut && (
         <p className="text-muted-foreground text-xs">
           Hanya {entries.length.toLocaleString("id-ID")} catatan terbaru yang ditampilkan. Unduh CSV untuk melihat semuanya.

@@ -1,6 +1,6 @@
 import { addDays, diffDays, readCalendar, type AwayDay, type Column, type WorkCalendar, type Workdays } from "@karsa/shared";
 import { cn } from "cn";
-import { CalendarPlus, ChevronLeft, ChevronRight, CornerDownRight, Plus, TriangleAlert } from "lucide-react";
+import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, Plus, TriangleAlert } from "lucide-react";
 import {
   memo,
   useCallback,
@@ -27,6 +27,8 @@ import {
   ganttRange,
   guessDays,
   linkPath,
+  PAST_LIMIT,
+  pastTasks,
   rowOrder,
   span,
   toDates,
@@ -414,10 +416,16 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
     commit(bar, part, dragSpan(spanOf(bar)!, part, by));
   };
 
+  const past = useMemo(() => pastTasks(tasks, today), [tasks, today]);
+  const [showPast, setShowPast] = useState(false);
+  const pastRows = past.size > PAST_LIMIT ? rows.dated.filter((id) => past.has(id)) : [];
+  const plain = (id: string): { id: string; group?: "lama" | "belum" } => ({ id });
   const list = [
-    ...rows.dated.map((id) => ({ id, group: false })),
-    ...(rows.undated.length ? [{ id: "", group: true }] : []),
-    ...rows.undated.map((id) => ({ id, group: false })),
+    ...(pastRows.length ? [{ id: "lama", group: "lama" as const }] : []),
+    ...(showPast ? pastRows : []).map(plain),
+    ...(pastRows.length ? rows.dated.filter((id) => !past.has(id)) : rows.dated).map(plain),
+    ...(rows.undated.length ? [{ id: "belum", group: "belum" as const }] : []),
+    ...rows.undated.map(plain),
   ];
   const undated = rows.undated.filter((id) => byId.get(id) && !spanOf(byId.get(id)!)).length;
   const spans = new Map(tasks.map((t) => [t.id, spanOf(t)]));
@@ -506,7 +514,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
     const part = drag?.part ?? "new";
     return {
       row,
-      below: list[row - 1]?.group === true,
+      below: list[row - 1]?.group !== undefined,
       left: held?.left ?? x(marked.start),
       right: part === "end" ? held!.right : null,
       text: (id === null ? "Tugas baru · " : "") + spanText(marked, part, workdays),
@@ -589,7 +597,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
 
           <div className="relative flex flex-1 flex-col">
             <div aria-hidden className="absolute inset-y-0 right-0 left-(--nama)">
-              <DaysOff start={start} days={days} zoom={zoom} workdays={workdays} />
+              <DaysOff start={start} days={days} zoom={zoom} workdays={workdays} covered={pastRows.length ? ROW : 0} />
               <span className="bg-brand absolute inset-y-0 w-px" style={{ left: (todayAt + 0.5) * cell }} />
             </div>
             {label && <SpanLabel {...label} origin={todayAt * cell} scroller={scroller} name={name} />}
@@ -605,6 +613,21 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
             )}
 
             {list.map(({ id, group }) => {
+              if (group === "lama")
+                return (
+                  <div key="lama" className="relative flex border-b" style={{ height: ROW }}>
+                    <button
+                      type="button"
+                      aria-expanded={showPast}
+                      onClick={() => setShowPast(!showPast)}
+                      className="bg-muted hover:text-foreground focus-visible:ring-ring/50 text-muted-foreground sticky left-0 z-10 -mb-px flex items-center gap-2 border-b px-3 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
+                      style={{ width: width || "100%" }}
+                    >
+                      <ChevronDown className={cn("size-3.5 transition-transform", !showPast && "-rotate-90")} />
+                      {pastRows.length} tugas lama yang sudah selesai
+                    </button>
+                  </div>
+                );
               if (group)
                 return (
                   <div key="belum" ref={groupRow} className="relative flex border-b" style={{ height: ROW, scrollMarginTop: HEADER }}>

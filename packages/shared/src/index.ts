@@ -1,3 +1,4 @@
+export * from "./activity.ts";
 export * from "./attendance.ts";
 export * from "./calendar.ts";
 export * from "./duration.ts";

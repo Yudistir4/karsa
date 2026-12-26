@@ -236,7 +236,7 @@ export function CalendarLayout({
                       <PopoverTrigger className="text-muted-foreground hover:text-foreground px-1.5 text-xs">
                         +{items.length - MAX_SHOWN} lagi
                       </PopoverTrigger>
-                      <PopoverContent className="w-64 space-y-1 p-2">
+                      <PopoverContent className="thin-scroll max-h-[50vh] w-64 space-y-1 overflow-y-auto p-2">
                         <p className="px-1 pb-1 text-xs font-medium">{longDate(day)}</p>
                         {items.map(chip)}
                       </PopoverContent>

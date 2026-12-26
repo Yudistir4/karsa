@@ -40,7 +40,8 @@ export async function recentActivities(ctx: Ctx): Promise<Activity[]> {
   if (!isStaff(ctx.user)) return [];
   const scope = await projectScope(ctx.db, ctx.user);
   if (scope && !scope.size) return [];
-  return loadActivities(ctx, scope ? inArray(activities.projectId, [...scope]) : undefined, 15);
+  // Dilebihkan, karena yang beruntun di satu tugas nanti digabung jadi satu baris.
+  return loadActivities(ctx, scope ? inArray(activities.projectId, [...scope]) : undefined, 80);
 }
 
 export interface Notice {

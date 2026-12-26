@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { dateRange, shortDate } from "@/lib/format";
 import { span, toDates } from "@/lib/gantt";
 import { TASK_KEYS, useBoard, useSearchResults, useSend } from "@/lib/queries";
+import { Fold } from "./fold";
 
 /** Urutan tampil. Yang menahan pekerjaan lebih dulu. */
 const HEADINGS: [TaskLinkType, string][] = [
@@ -53,16 +54,20 @@ export function TaskLinks({ task, calendar, canEdit, onOpen }: Props) {
         return (
           <div key={type} className="mt-2">
             <h4 className="text-muted-foreground text-xs">{heading}</h4>
-            <ul aria-label={heading}>
-              {links.map((link) => (
-                <LinkRow
-                  key={link.id}
-                  link={link}
-                  onOpen={() => onOpen(link.task.id)}
-                  {...(canEdit ? { onRemove: () => remove.mutate(link.id), removing: remove.isPending } : {})}
-                />
-              ))}
-            </ul>
+            <Fold items={links} limit={5} noun="tugas" appends className="-ml-2">
+              {(shown) => (
+                <ul aria-label={heading}>
+                  {shown.map((link) => (
+                    <LinkRow
+                      key={link.id}
+                      link={link}
+                      onOpen={() => onOpen(link.task.id)}
+                      {...(canEdit ? { onRemove: () => remove.mutate(link.id), removing: remove.isPending } : {})}
+                    />
+                  ))}
+                </ul>
+              )}
+            </Fold>
           </div>
         );
       })}

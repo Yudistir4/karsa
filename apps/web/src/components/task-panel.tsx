@@ -1,6 +1,6 @@
-import { formatDuration, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
+import { activityKind, formatDuration, HISTORY_LIMIT, mergeActivities, type Activity, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
 import { cn } from "cn";
-import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
+import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, MessageSquare, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   AlertDialog,
@@ -22,7 +22,9 @@ import { can, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, use
 import { Attachments } from "./attachments";
 import { AvatarStack, ColumnGlyph, LoadError, PriorityIcon, Skeleton, UserAvatar } from "./common";
 import { useConfirm } from "./confirm";
-import { copyText } from "./form";
+import { calm } from "./flip";
+import { Fold, isLong, LongText } from "./fold";
+import { copyText, Segmented } from "./form";
 import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker, type ListChange } from "./pickers";
 import { PropertyButton } from "./property-button";
 import { RepeatField } from "./repeat-field";
@@ -58,6 +60,8 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   const { data: task, error, refetch } = useTask(id);
   const { data: board } = useBoard(task?.projectId);
   const [confirming, setConfirming] = useState(false);
+  const [tab, setTab] = useState<DiscussionTab>("komentar");
+  const discussion = useRef<HTMLDivElement>(null);
   const edit = useTaskEdit();
   /** `show`: yang langsung terlihat di semua layar sebelum server menjawab. */
   const update = (input: UpdateTaskInput, show: Partial<TaskCard> = {}) =>
@@ -83,6 +87,22 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
         </SheetTitle>
         <SheetDescription className="sr-only">Isi, komentar, dan pengaturan tugas</SheetDescription>
         <div className="ml-auto flex items-center gap-0.5">
+          {/* Komentar ada di bawah semua isi tugas, jadi ada jalan pintasnya. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 px-2 text-xs font-normal tabular-nums has-[>svg]:px-2 pointer-coarse:h-10"
+            aria-label={task?.comments.length ? `Ke komentar, ada ${task.comments.length}` : "Ke komentar"}
+            title="Ke komentar"
+            disabled={!task}
+            onClick={() => {
+              setTab("komentar");
+              // Menunggu isinya berganti, lalu mendarat di komentar terbaru dan kotak tulisnya.
+              requestAnimationFrame(() => discussion.current?.scrollIntoView({ block: "end", behavior: calm() ? "instant" : "smooth" }));
+            }}
+          >
+            <MessageSquare /> {task && task.comments.length > 0 && task.comments.length}
+          </Button>
           <Button
             variant="ghost"
             size="icon-sm"
@@ -163,7 +183,9 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 canDelete={(file) => !board.project.archived && (file.userId === me.id || can(me, "comments.moderate"))}
               />
               <TaskLinks task={task} calendar={board.calendar} canEdit={canEdit} onOpen={onOpen} />
-              <Discussion task={task} archived={board.project.archived} />
+              <div ref={discussion} className="scroll-mb-4">
+                <Discussion task={task} archived={board.project.archived} tab={tab} onTab={setTab} />
+              </div>
             </div>
           </div>
 
@@ -339,6 +361,8 @@ function AutosaveText({
   className?: string;
 }) {
   const [text, setText] = useState(value);
+  const [open, setOpen] = useState(false);
+  const long = !singleLine && isLong(text);
   /** Isi tersimpan saat mulai diketik. null = belum diubah. */
   const base = useRef<string | null>(null);
   const latest = useRef({ text, value, onSave });
@@ -359,9 +383,8 @@ function AutosaveText({
   // Panel bisa ditutup dengan Esc sebelum kotak ini sempat kehilangan fokus.
   useEffect(() => save, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (readOnly)
-    return <p className={cn("break-words whitespace-pre-wrap", !value && "text-muted-foreground", className)}>{value || placeholder}</p>;
-  return (
+  if (readOnly) return <LongText text={value || (placeholder ?? "")} className={cn(!value && "text-muted-foreground", className)} />;
+  const field = (
     <textarea
       aria-label={label}
       value={text}
@@ -369,6 +392,7 @@ function AutosaveText({
       maxLength={maxLength}
       placeholder={placeholder}
       onBlur={save}
+      onFocus={() => setOpen(true)}
       onChange={(e) => {
         base.current ??= value;
         setText(e.target.value);
@@ -381,11 +405,24 @@ function AutosaveText({
       }}
       className={cn(
         "placeholder:text-muted-foreground hover:bg-accent/40 focus:bg-accent/40 -mx-2 block w-[calc(100%+1rem)] resize-none rounded-md bg-transparent px-2 py-1 outline-none [field-sizing:content]",
+        long && !open && "teks-terpotong",
         className,
       )}
     />
   );
+  return (
+    <>
+      {field}
+      {long && (
+        <Button variant="ghost" size="xs" aria-expanded={open} className="text-muted-foreground -ml-2 h-8 pointer-coarse:h-10" onClick={() => setOpen(!open)}>
+          {open ? "Tampilkan lebih sedikit" : "Baca selengkapnya"}
+        </Button>
+      )}
+    </>
+  );
 }
+
+const SUBTASKS = 8;
 
 function Subtasks({
   task,
@@ -408,6 +445,8 @@ function Subtasks({
   const doneColumn = board.find((c) => c.isDone);
   const openColumn = board.find((c) => !c.isDone);
   if (!canEdit && !task.subtasks.length) return null;
+  // Kalau banyak, yang belum selesai didahulukan supaya tidak ikut terlipat.
+  const subtasks = task.subtasks.length > SUBTASKS + 1 ? task.subtasks.toSorted((a, b) => Number(a.done) - Number(b.done)) : task.subtasks;
   return (
     <section>
       <div className="flex items-center">
@@ -423,26 +462,30 @@ function Subtasks({
           </Button>
         )}
       </div>
-      <ul className="mt-1">
-        {task.subtasks.map((s) => {
-          const target = s.done ? openColumn : doneColumn;
-          return (
-            <li key={s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
-              <Checkbox
-                checked={s.done}
-                disabled={!canEdit || !target}
-                aria-label={`Selesai: ${s.title}`}
-                onCheckedChange={() => target && toggle.mutate({ id: s.id, columnId: target.id })}
-              />
-              <button type="button" onClick={() => onOpen(s.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
-                <span className={cn("truncate text-[13px]", s.done && "text-muted-foreground line-through")}>{s.title}</span>
-              </button>
-              <DueDate task={s} />
-              <AvatarStack ids={s.assigneeIds} />
-            </li>
-          );
-        })}
-      </ul>
+      <Fold items={subtasks} limit={SUBTASKS} noun="subtugas" appends className="-ml-2">
+        {(shown) => (
+          <ul className="mt-1">
+            {shown.map((s) => {
+              const target = s.done ? openColumn : doneColumn;
+              return (
+                <li key={s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
+                  <Checkbox
+                    checked={s.done}
+                    disabled={!canEdit || !target}
+                    aria-label={`Selesai: ${s.title}`}
+                    onCheckedChange={() => target && toggle.mutate({ id: s.id, columnId: target.id })}
+                  />
+                  <button type="button" onClick={() => onOpen(s.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
+                    <span className={cn("truncate text-[13px]", s.done && "text-muted-foreground line-through")}>{s.title}</span>
+                  </button>
+                  <DueDate task={s} />
+                  <AvatarStack ids={s.assigneeIds} />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Fold>
       {adding ? (
         <form
           className="mt-1 flex gap-2"
@@ -479,7 +522,100 @@ function Subtasks({
   );
 }
 
-function Discussion({ task, archived }: { task: TaskDetail; archived: boolean }) {
+type DiscussionTab = "komentar" | "riwayat";
+interface DiscussionProps {
+  task: TaskDetail;
+  archived: boolean;
+  tab: DiscussionTab;
+  onTab: (tab: DiscussionTab) => void;
+}
+function Discussion({ task, archived, tab, onTab }: DiscussionProps) {
+  const staff = isStaff(useMe());
+  return (
+    <section>
+      {staff ? (
+        <Segmented
+          label="Komentar atau riwayat"
+          value={tab}
+          onChange={onTab}
+          className="w-fit"
+          options={[
+            {
+              value: "komentar",
+              label: (
+                <>
+                  Komentar {task.comments.length > 0 && <span className="text-muted-foreground font-normal tabular-nums">{task.comments.length}</span>}
+                </>
+              ),
+            },
+            { value: "riwayat", label: "Riwayat" },
+          ]}
+        />
+      ) : (
+        <h3 className="text-sm font-semibold sm:text-[13px]">Komentar</h3>
+      )}
+      {staff && tab === "riwayat" ? <History activities={task.activities} /> : <Comments task={task} archived={archived} />}
+    </section>
+  );
+}
+
+/** Terbaru dulu, dan perubahan sejenis yang beruntun jadi satu baris. */
+function History({ activities }: { activities: Activity[] }) {
+  const groups = mergeActivities(activities, (a) => `${a.userId}|${activityKind(a.text)}`);
+  if (!groups.length) return <p className="text-muted-foreground mt-3 text-[13px]">Belum ada perubahan</p>;
+  return (
+    <div className="mt-3">
+      <Fold items={groups} limit={8} noun="perubahan lama" className="mt-1 -ml-2">
+        {(shown) => (
+          <ul className="space-y-2">
+            {shown.map((group) => (
+              <HistoryRow key={group.at(-1)!.id} group={group} />
+            ))}
+          </ul>
+        )}
+      </Fold>
+      {activities.length >= HISTORY_LIMIT && <p className="text-muted-foreground mt-2 text-xs">Hanya {HISTORY_LIMIT} perubahan terakhir yang ditampilkan.</p>}
+    </div>
+  );
+}
+
+function HistoryRow({ group: [latest, ...earlier] }: { group: Activity[] }) {
+  const nameOf = usePersonName();
+  const [open, setOpen] = useState(false);
+  if (!latest) return null;
+  return (
+    <li className="text-muted-foreground flex items-baseline gap-2 pl-1 text-xs">
+      <span className="bg-input size-1.5 shrink-0 -translate-y-px rounded-full" aria-hidden />
+      <div className="min-w-0 break-words">
+        <span className="text-foreground font-medium">{nameOf(latest.userId)}</span> {latest.text} · {ago(latest.createdAt)}
+        {earlier.length > 0 && (
+          <>
+            {" "}
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+              className="tap-area ml-1 whitespace-nowrap hover:text-foreground focus-visible:text-foreground underline underline-offset-2 outline-none"
+            >
+              {open ? "ringkas" : `${earlier.length} sejenis sebelumnya`}
+            </button>
+          </>
+        )}
+        {open && (
+          <ul className="mt-1 space-y-1 border-l pl-2.5">
+            {earlier.map((a) => (
+              <li key={a.id}>
+                {a.text} · {ago(a.createdAt)}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Comments({ task, archived }: { task: TaskDetail; archived: boolean }) {
   const me = useMe();
   const staff = isStaff(me);
   const nameOf = usePersonName();
@@ -499,11 +635,6 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
       remove.mutate(comment.id);
   };
 
-  const entries = [
-    ...task.activities.map((a) => ({ kind: "activity" as const, at: a.createdAt, item: a })),
-    ...task.comments.map((c) => ({ kind: "comment" as const, at: c.createdAt, item: c })),
-  ].sort((a, b) => a.at.localeCompare(b.at));
-
   const submit = () => {
     if (!body.trim()) return;
     setBody("");
@@ -512,47 +643,40 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
   };
 
   return (
-    <section>
-      <h3 className="text-sm font-semibold sm:text-[13px]">{staff ? "Komentar & riwayat" : "Komentar"}</h3>
-      <ul className="mt-3 space-y-3">
-        {entries.map((entry) =>
-          entry.kind === "activity" ? (
-            <li key={entry.item.id} className="text-muted-foreground flex items-baseline gap-2 pl-1 text-xs">
-              <span className="bg-input size-1.5 shrink-0 -translate-y-px rounded-full" aria-hidden />
-              <span>
-                <span className="text-foreground font-medium">{nameOf(entry.item.userId)}</span> {entry.item.text} ·{" "}
-                {ago(entry.item.createdAt)}
-              </span>
-            </li>
-          ) : (
-            <li key={entry.item.id} className="group rounded-lg border p-3">
-              <div className="flex items-center gap-2">
-                <UserAvatar id={entry.item.userId} name={nameOf(entry.item.userId)} className="size-5 text-[9px]" />
-                <span className="text-[13px] font-medium">{nameOf(entry.item.userId)}</span>
-                <span className="text-muted-foreground text-xs">{ago(entry.item.createdAt)}</span>
-                {staff && entry.item.visibleToClient && (
-                  <span className="text-info inline-flex items-center gap-1 text-xs">
-                    <Eye className="size-3.5" aria-hidden /> Terlihat klien
-                  </span>
-                )}
-                {!archived && (entry.item.userId === me.id || can(me, "comments.moderate")) && (
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label="Hapus komentar"
-                    className="text-muted-foreground ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                    onClick={() => void askRemove(entry.item)}
-                  >
-                    <Trash2 />
-                  </Button>
-                )}
-              </div>
-              <p className="mt-1.5 text-sm leading-relaxed break-words sm:text-[13px] whitespace-pre-wrap">{entry.item.body}</p>
-            </li>
-          ),
+    <div className="mt-3">
+      <Fold items={task.comments} limit={5} noun="komentar sebelumnya" fromEnd className="mb-2 -ml-2">
+        {(shown) => (
+          <ul className="space-y-3">
+            {shown.map((comment) => (
+              <li key={comment.id} className="group rounded-lg border p-3">
+                <div className="flex items-center gap-2">
+                  <UserAvatar id={comment.userId} name={nameOf(comment.userId)} className="size-5 text-[9px]" />
+                  <span className="text-[13px] font-medium">{nameOf(comment.userId)}</span>
+                  <span className="text-muted-foreground text-xs">{ago(comment.createdAt)}</span>
+                  {staff && comment.visibleToClient && (
+                    <span className="text-info inline-flex items-center gap-1 text-xs">
+                      <Eye className="size-3.5" aria-hidden /> Terlihat klien
+                    </span>
+                  )}
+                  {!archived && (comment.userId === me.id || can(me, "comments.moderate")) && (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label="Hapus komentar"
+                      className="text-muted-foreground ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
+                      onClick={() => void askRemove(comment)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  )}
+                </div>
+                <LongText text={comment.body} className="mt-1.5 text-sm leading-relaxed sm:text-[13px]" />
+              </li>
+            ))}
+          </ul>
         )}
-      </ul>
-      {!entries.length && <p className="text-muted-foreground text-[13px]">Belum ada komentar</p>}
+      </Fold>
+      {!task.comments.length && <p className="text-muted-foreground text-[13px]">Belum ada komentar</p>}
 
       {!archived && can(me, "comments.write") && (
         <form
@@ -593,6 +717,6 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
           </div>
         </form>
       )}
-    </section>
+    </div>
   );
 }

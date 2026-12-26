@@ -101,6 +101,24 @@ export interface RowOrder {
   undated: string[];
 }
 
+/**
+ * Tugas yang sudah selesai dan jadwalnya sudah lewat. Karena urutannya menurut tanggal, tanpa dilipat semuanya
+ * menumpuk di atas yang sedang dikerjakan. Induk dan subtugasnya selalu bersama: dilipat hanya kalau semuanya beres.
+ */
+export function pastTasks(tasks: GanttTask[], today: string): Set<string> {
+  const ids = new Set(tasks.map((t) => t.id));
+  const families = new Map<string, GanttTask[]>();
+  for (const task of tasks) {
+    const root = task.parentId && ids.has(task.parentId) ? task.parentId : task.id;
+    families.set(root, [...(families.get(root) ?? []), task]);
+  }
+  const past = (t: GanttTask) => t.done && (span(t)?.end ?? "") < today;
+  const found = [...families.values()].filter((family) => family.some((t) => span(t)) && family.every(past));
+  return new Set(found.flat().map((t) => t.id));
+}
+/** Dua atau tiga baris belum mengganggu, jadi dibiarkan. */
+export const PAST_LIMIT = 3;
+
 /** Baris lama tidak berpindah; yang baru disisipkan setelah tetangganya menurut urutan `natural`. */
 function keep(before: string[], natural: string[]): string[] {
   const present = new Set(natural);

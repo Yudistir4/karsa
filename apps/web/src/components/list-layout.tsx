@@ -4,8 +4,12 @@ import { ChevronDown, CornerDownRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AvatarStack, ColumnGlyph, PriorityIcon } from "./common";
+import { Fold } from "./fold";
 import { useNewTask } from "./new-task";
 import { DueDate, TaskLabels, TaskMeta, Waiting } from "./task-card";
+
+/** Tombol lipat di bawah deretan `TaskRow`: selebar barisnya. */
+export const FOLD_ROW = "h-10 w-full justify-start rounded-none border-b px-4 has-[>svg]:px-4";
 
 export function TaskRow({ task, onOpen, note }: { task: TaskCard; onOpen: (id: string) => void; note?: string }) {
   return (
@@ -91,7 +95,11 @@ export function ListLayout({
                 </Button>
               )}
             </div>
-            {open && items.map((t) => <TaskRow key={t.id} task={t} onOpen={onOpen} />)}
+            {open && (
+              <Fold items={items} limit={column.isDone ? 5 : 20} noun="tugas" appends={!column.isDone} className={FOLD_ROW}>
+                {(shown) => shown.map((t) => <TaskRow key={t.id} task={t} onOpen={onOpen} />)}
+              </Fold>
+            )}
             {open && !items.length && (
               <p className="text-muted-foreground border-b px-4 py-4 text-center text-xs">Tidak ada tugas</p>
             )}

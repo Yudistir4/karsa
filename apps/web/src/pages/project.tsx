@@ -24,7 +24,8 @@ import { DOT, EmptyState, LoadError, PriorityIcon, Skeleton, UserAvatar } from "
 import { Tabs } from "@/components/form";
 import { Gantt } from "@/components/gantt";
 import { HolidayHint } from "@/components/holiday-hint";
-import { ListLayout, TaskRow } from "@/components/list-layout";
+import { Fold } from "@/components/fold";
+import { FOLD_ROW, ListLayout, TaskRow } from "@/components/list-layout";
 import { useNewTask } from "@/components/new-task";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -300,9 +301,9 @@ function Backlog({ tasks, projectId, canEdit, onOpen }: { tasks: Board["tasks"];
   const newTask = useNewTask();
   return (
     <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
-      {tasks.map((t) => (
-        <TaskRow key={t.id} task={t} onOpen={onOpen} />
-      ))}
+      <Fold items={tasks} limit={30} noun="tugas" appends className={FOLD_ROW}>
+        {(shown) => shown.map((t) => <TaskRow key={t.id} task={t} onOpen={onOpen} />)}
+      </Fold>
       {!tasks.length && (
         <EmptyState
           title="Backlog kosong"

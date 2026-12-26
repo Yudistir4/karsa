@@ -133,6 +133,13 @@
   scrollbar-color: var(--input) transparent;
 }
 
+/* Tulisan panjang yang belum dibuka: memudar di bawah, supaya jelas masih ada lanjutannya. */
+@utility teks-terpotong {
+  max-height: 15rem;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 3.5rem), transparent);
+}
+
 /* Deret tab yang bisa digeser ke samping di HP, tanpa baris gulir. */
 @utility strip-scroll {
   position: relative;

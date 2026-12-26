@@ -1,9 +1,10 @@
-import { addDays, type Activity } from "@karsa/shared";
+import { addDays, mergeActivities, type Activity } from "@karsa/shared";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Plus } from "lucide-react";
 import { CheckInCard } from "@/components/check-in";
 import { DOT, EmptyState, ProgressBar, Skeleton, UserAvatar } from "@/components/common";
+import { Fold } from "@/components/fold";
 import { TaskRow } from "@/components/list-layout";
 import { NewProjectDialog } from "@/components/new-project";
 import { useNewTask } from "@/components/new-task";
@@ -135,38 +136,42 @@ function Projects() {
         </div>
       )}
       {shown && shown.length > 0 && (
-        <ul className="mt-3 divide-y overflow-hidden rounded-xl border">
-          {shown.map((p) => (
-            <li key={p.id}>
-              <div className="hover:bg-accent/60 has-[a:focus-visible]:bg-accent relative flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:py-2">
-                <span className={cn("size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
-                <Link
-                  to="/proyek/$projectId"
-                  params={{ projectId: p.id }}
-                  className="min-w-0 flex-1 truncate text-sm font-medium outline-none after:absolute after:inset-0 sm:text-[13px]"
-                >
-                  {p.name}
-                </Link>
-                <ProgressBar done={p.done} total={p.total} className="order-last basis-full max-sm:h-1 sm:order-none sm:basis-40" />
-                {p.late > 0 && (
-                  <Link
-                    to="/proyek/$projectId"
-                    params={{ projectId: p.id }}
-                    search={{ tenggat: "late" }}
-                    className="text-destructive tap-area relative z-1 shrink-0 text-xs underline-offset-4 hover:underline focus-visible:underline"
-                  >
-                    {p.late} <span className="sm:hidden">telat</span>
-                    <span className="max-sm:hidden">lewat tenggat</span>
-                  </Link>
-                )}
-                <span className="text-muted-foreground shrink-0 text-right text-xs sm:w-17">
-                  {p.done} dari {p.total}
-                  <span className="sm:sr-only"> selesai</span>
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
+        <Fold items={shown} limit={6} noun="proyek" appends className="mt-1 -ml-2">
+          {(some) => (
+            <ul className="mt-3 divide-y overflow-hidden rounded-xl border">
+              {some.map((p) => (
+                <li key={p.id}>
+                  <div className="hover:bg-accent/60 has-[a:focus-visible]:bg-accent relative flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:py-2">
+                    <span className={cn("size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
+                    <Link
+                      to="/proyek/$projectId"
+                      params={{ projectId: p.id }}
+                      className="min-w-0 flex-1 truncate text-sm font-medium outline-none after:absolute after:inset-0 sm:text-[13px]"
+                    >
+                      {p.name}
+                    </Link>
+                    <ProgressBar done={p.done} total={p.total} className="order-last basis-full max-sm:h-1 sm:order-none sm:basis-40" />
+                    {p.late > 0 && (
+                      <Link
+                        to="/proyek/$projectId"
+                        params={{ projectId: p.id }}
+                        search={{ tenggat: "late" }}
+                        className="text-destructive tap-area relative z-1 shrink-0 text-xs underline-offset-4 hover:underline focus-visible:underline"
+                      >
+                        {p.late} <span className="sm:hidden">telat</span>
+                        <span className="max-sm:hidden">lewat tenggat</span>
+                      </Link>
+                    )}
+                    <span className="text-muted-foreground shrink-0 text-right text-xs sm:w-17">
+                      {p.done} dari {p.total}
+                      <span className="sm:sr-only"> selesai</span>
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Fold>
       )}
     </section>
   );
@@ -177,6 +182,8 @@ function Recent() {
   const nameOf = usePersonName();
   const { data: projects = [] } = useProjects();
   const panel = useTaskPanel();
+  // Satu orang yang sibuk di satu tugas cukup satu baris, supaya kabar anggota lain tidak tenggelam.
+  const groups = mergeActivities(data ?? [], (a) => `${a.userId}|${a.taskId ?? a.id}`).slice(0, 20);
   const line = (a: Activity) => (
     <>
       <span className="font-medium">{nameOf(a.userId)}</span> <span className="text-muted-foreground">{a.text}</span>
@@ -187,25 +194,30 @@ function Recent() {
     <section>
       <h2 className="text-[15px] font-semibold">Aktivitas tim</h2>
       {data?.length === 0 && <p className="text-muted-foreground mt-2 text-[13px]">Belum ada aktivitas.</p>}
-      <ul className="mt-2 space-y-0.5">
-        {data?.map((a) => (
-          <li key={a.id} className="-mx-2 flex gap-2.5 rounded-md px-2 py-1.5 text-[13px]">
-            <UserAvatar id={a.userId} name={nameOf(a.userId)} className="mt-0.5" />
-            <div className="min-w-0 flex-1">
-              {a.taskId ? (
-                <button type="button" onClick={() => panel.open(a.taskId!)} className="block w-full text-left hover:underline">
-                  {line(a)}
-                </button>
-              ) : (
-                <p>{line(a)}</p>
-              )}
-              <time dateTime={a.createdAt} className="text-muted-foreground text-xs">
-                {ago(a.createdAt)}
-              </time>
-            </div>
-          </li>
-        ))}
-      </ul>
+      <Fold items={groups} limit={6} noun="aktivitas lama" className="mt-1 -ml-2">
+        {(shown) => (
+          <ul className="mt-2 space-y-0.5">
+            {shown.map(([a, ...earlier]) => a && (
+              <li key={a.id} className="-mx-2 flex gap-2.5 rounded-md px-2 py-1.5 text-[13px]">
+                <UserAvatar id={a.userId} name={nameOf(a.userId)} className="mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  {a.taskId ? (
+                    <button type="button" onClick={() => panel.open(a.taskId!)} className="block w-full text-left hover:underline">
+                      {line(a)}
+                    </button>
+                  ) : (
+                    <p>{line(a)}</p>
+                  )}
+                  <p className="text-muted-foreground text-xs">
+                    <time dateTime={a.createdAt}>{ago(a.createdAt)}</time>
+                    {earlier.length > 0 && ` · dan ${earlier.length} perubahan lain`}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Fold>
     </section>
   );
 }

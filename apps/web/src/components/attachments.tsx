@@ -36,6 +36,7 @@ import { ago, clock, longDate, today } from "@/lib/format";
 import { can, isStaff, TASK_KEYS, useMe, usePeople, usePersonName, useSend } from "@/lib/queries";
 import { addUploads, cancelUpload, readableSize, retryUpload, useUploads, type Upload } from "@/lib/upload";
 import { ProgressBar } from "./common";
+import { Fold } from "./fold";
 
 export type AttachmentTarget = { taskId: string } | { leaveId: string };
 
@@ -158,21 +159,29 @@ export function Attachments({ target, files, canAdd, canDelete }: AttachmentsPro
       )}
 
       {pictures.length > 0 && (
-        <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {pictures.map((file) => (
-            <PictureTile key={file.id} file={file} menu={menu(file, cn(REVEAL, "bg-background/85 absolute top-1 right-1 pointer-coarse:size-8"))} />
-          ))}
-        </ul>
+        <Fold items={pictures} limit={8} noun="gambar" appends className="mt-1 -ml-2">
+          {(shown) => (
+            <ul className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {shown.map((file) => (
+                <PictureTile key={file.id} file={file} menu={menu(file, cn(REVEAL, "bg-background/85 absolute top-1 right-1 pointer-coarse:size-8"))} />
+              ))}
+            </ul>
+          )}
+        </Fold>
       )}
       {(others.length > 0 || uploads.length > 0) && (
-        <ul className={cn("divide-y rounded-lg border", forTask && "mt-2")}>
-          {others.map((file) => (
-            <FileRow key={file.id} file={file} menu={menu(file)} />
-          ))}
-          {uploads.map((upload) => (
-            <UploadRow key={upload.id} upload={upload} />
-          ))}
-        </ul>
+        <Fold items={others} limit={5} noun="berkas" appends className="mt-1 -ml-2">
+          {(shown) => (
+            <ul className={cn("divide-y rounded-lg border", forTask && "mt-2")}>
+              {uploads.map((upload) => (
+                <UploadRow key={upload.id} upload={upload} />
+              ))}
+              {shown.map((file) => (
+                <FileRow key={file.id} file={file} menu={menu(file)} />
+              ))}
+            </ul>
+          )}
+        </Fold>
       )}
 
       {forTask && !files.length && !uploads.length && (

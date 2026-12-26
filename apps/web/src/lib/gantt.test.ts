@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dragSpan, edgeSpeed, findWaits, ganttRange, guessDays, rowOrder, toDates, type GanttTask } from "./gantt";
+import { dragSpan, edgeSpeed, findWaits, ganttRange, guessDays, pastTasks, rowOrder, toDates, type GanttTask } from "./gantt";
 
 const task = (id: string, startDate: string | null, dueDate: string | null, parentId: string | null = null): GanttTask => ({
   id,
@@ -13,6 +13,25 @@ const task = (id: string, startDate: string | null, dueDate: string | null, pare
 describe("rentang Gantt", () => {
   it("selalu memuat hari ini, dengan ruang di kedua sisi", () =>
     expect(ganttRange([task("a", "2027-01-10", "2027-01-20")], "2026-12-25")).toEqual({ start: "2026-12-18", end: "2027-02-10" }));
+});
+
+describe("tugas lama yang dilipat", () => {
+  const done = (t: GanttTask) => ({ ...t, done: true });
+  const past = (...tasks: GanttTask[]) => [...pastTasks(tasks, "2026-12-26")];
+  it("hanya yang selesai dan jadwalnya sudah lewat", () =>
+    expect(
+      past(
+        done(task("lama", "2026-12-01", "2026-12-05")),
+        done(task("baru", "2026-12-20", "2026-12-26")),
+        task("telat", "2026-12-01", "2026-12-05"),
+        done(task("tanpa tanggal", null, null)),
+      ),
+    ).toEqual(["lama"]));
+  it("tidak memisahkan induk dari subtugasnya", () => {
+    const parent = done(task("induk", "2026-12-01", "2026-12-05"));
+    expect(past(parent, task("anak", null, null, "induk"))).toEqual([]);
+    expect(past(parent, done(task("anak", null, null, "induk")))).toEqual(["induk", "anak"]);
+  });
 });
 
 describe("tugas yang menunggu", () => {

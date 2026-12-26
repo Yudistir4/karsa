@@ -5,7 +5,9 @@ import { CalendarDays, Check, X } from "lucide-react";
 import { useState } from "react";
 import { Attachments } from "@/components/attachments";
 import { EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
+import { Fold } from "@/components/fold";
 import { Field } from "@/components/form";
+import { FOLD_ROW } from "@/components/list-layout";
 import { DatePicker } from "@/components/pickers";
 import {
   AlertDialog,
@@ -80,11 +82,16 @@ export function Leaves() {
               <h2 className="bg-muted flex h-9 items-center gap-2 border-b px-4 text-[13px] font-semibold">
                 {name} <span className="text-muted-foreground text-xs font-normal tabular-nums">{items.length}</span>
               </h2>
-              <ul>
-                {items.map((l) => (
-                  <LeaveItem key={l.id} leave={l} onReject={() => setRejecting(l)} onCancel={() => setCancelling(l)} />
-                ))}
-              </ul>
+              {/* Yang menunggu keputusan tidak dilipat, supaya tidak ada yang terlewat. */}
+              <Fold items={items} limit={items[0]!.status === "pending" ? Infinity : 10} noun="izin lama" className={FOLD_ROW}>
+                {(shown) => (
+                  <ul>
+                    {shown.map((l) => (
+                      <LeaveItem key={l.id} leave={l} onReject={() => setRejecting(l)} onCancel={() => setCancelling(l)} />
+                    ))}
+                  </ul>
+                )}
+              </Fold>
             </section>
           ),
       )}
