@@ -1,12 +1,15 @@
 import { addDays, type MyTask } from "@karsa/shared";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 import { EmptyState, LoadError, Skeleton } from "@/components/common";
 import { Segmented } from "@/components/form";
 import { TaskRow } from "@/components/list-layout";
+import { useNewTask } from "@/components/new-task";
 import { PageHeader } from "@/components/shell";
+import { Button } from "@/components/ui/button";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { today } from "@/lib/format";
-import { useMyTasks } from "@/lib/queries";
+import { can, useMe, useMyTasks } from "@/lib/queries";
 
 function group(tasks: MyTask[]): [string, MyTask[]][] {
   const now = today();
@@ -24,6 +27,8 @@ function group(tasks: MyTask[]): [string, MyTask[]][] {
 
 export function MyTasksPage() {
   const { data, error, refetch } = useMyTasks();
+  const me = useMe();
+  const newTask = useNewTask();
   const panel = useTaskPanel();
   const [show, setShow] = useState<"terbuka" | "selesai">("terbuka");
   const tasks = data?.filter((t) => t.done === (show === "selesai")).sort((a, b) => (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"));
@@ -40,6 +45,11 @@ export function MyTasksPage() {
             { value: "selesai", label: "Selesai" },
           ]}
         />
+        {can(me, "tasks.edit") && (
+          <Button size="sm" onClick={() => newTask({ assigneeIds: [me.id] })} aria-label="Tugas baru untukku" title="Tugas baru untukku">
+            <Plus /> <span className="max-sm:hidden">Tugas baru</span>
+          </Button>
+        )}
       </PageHeader>
       <div className="thin-scroll flex-1 overflow-y-auto">
         {error && !data && <LoadError error={error} retry={() => void refetch()} />}

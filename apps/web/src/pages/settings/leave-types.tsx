@@ -2,6 +2,7 @@ import { LEAVE_TYPES, type LeaveBalance, type LeaveKind, type LeaveQuotaInput, t
 import { Pencil, Plus } from "lucide-react";
 import { useState } from "react";
 import { LoadError, Skeleton, UserAvatar } from "@/components/common";
+import { useConfirm } from "@/components/confirm";
 import { Field, Section } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -92,6 +93,11 @@ function TypeForm({ type, close }: { type: LeaveKind | null; close: () => void }
     "Jenis izin disimpan",
   );
   const remove = useSend(() => api.delete(`/leave-types/${type?.id}`), TYPE_KEYS, "Jenis izin dihapus");
+  const confirm = useConfirm();
+  const askRemove = async () => {
+    if (await confirm({ title: `Hapus “${type?.name}”?`, description: "Jatah khusus per orang untuk jenis ini ikut terhapus.", action: "Hapus jenis izin", destructive: true }))
+      remove.mutate(undefined, { onSuccess: close });
+  };
   return (
     <form
       className="grid gap-4"
@@ -153,7 +159,7 @@ function TypeForm({ type, close }: { type: LeaveKind | null; close: () => void }
             variant="ghost"
             className="text-destructive sm:mr-auto"
             disabled={remove.isPending}
-            onClick={() => remove.mutate(undefined, { onSuccess: close })}
+            onClick={() => void askRemove()}
           >
             Hapus
           </Button>

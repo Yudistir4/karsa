@@ -21,7 +21,6 @@ export function StorageUsage() {
       </Section>
     );
   const percent = Math.min(100, Math.round((data.usedBytes / data.limitBytes) * 100));
-  const disk = data.driver === "disk";
   return (
     <Section title="Penyimpanan berkas" description={DESCRIPTION}>
       <div className="grid gap-2 text-[13px]">
@@ -41,15 +40,6 @@ export function StorageUsage() {
         >
           <div className={cn("h-full rounded-full", percent >= 90 ? "bg-warn" : "bg-primary")} style={{ width: `${percent}%` }} />
         </div>
-        <p className="text-muted-foreground text-pretty">
-          Disimpan di {disk ? "server ini" : "Cloudflare R2"}.
-          {disk && (
-            <>
-              {" "}
-              Kalau mau pindah ke Cloudflare R2, langkahnya ada di <code className="text-xs break-all">docs/penyimpanan-r2.md</code>.
-            </>
-          )}
-        </p>
       </div>
     </Section>
   );

@@ -357,6 +357,15 @@ describe("kirim ke luar aplikasi", () => {
     expect(mails).toEqual([]);
   });
 
+  it("pertanyaan klien sampai ke pengurus proyek walau tugasnya belum dipegang siapa pun", async () => {
+    const id = await test.newTask(budi, project, { title: "Belum ada yang pegang" });
+    await client.ok("POST", `/api/tasks/${id}/comments`, { body: "Kapan mulai?" });
+    const newest = async (who: Session) => (await who.ok<Notification[]>("GET", "/api/notifications")).find((n) => n.taskId === id)?.text;
+    expect(await newest(owner)).toContain("berkomentar");
+    expect(await newest(budi)).toContain("berkomentar");
+    expect(await newest(otherClient)).toBeUndefined();
+  });
+
   it("orang luar hanya menerima yang memang ada di kotak masuknya", async () => {
     await prefs(client, { notifyEmail: true });
     const id = await test.newTask(owner, project, { title: "Untuk klien" });

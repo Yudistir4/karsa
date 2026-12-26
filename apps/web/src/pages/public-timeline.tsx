@@ -1,3 +1,4 @@
+import { addDays, type PublicTimeline } from "@karsa/shared";
 import { useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Moon, Sun } from "lucide-react";
@@ -57,36 +58,77 @@ export function PublicTimelinePage() {
           </div>
           <ProgressBar done={data.done} total={data.total} />
         </div>
+        <Summary data={data} />
 
-        <section aria-label="Garis waktu" className="mt-8 flex max-h-[75dvh] flex-col overflow-hidden rounded-xl border">
-          <Gantt tasks={data.tasks} today={data.today} />
-        </section>
+        <div className="flex flex-col gap-8 pt-8">
+          <section
+            aria-label="Garis waktu"
+            className="flex max-h-[75dvh] flex-col overflow-hidden rounded-xl border max-sm:order-last"
+            style={{ height: `${data.tasks.length * 2.5 + 9}rem` }}
+          >
+            <Gantt tasks={data.tasks} columns={data.columns} calendar={data.calendar} today={data.today} />
+          </section>
 
-        <div className="mt-8 grid items-start gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {data.columns.map((c) => {
-            const items = data.tasks.filter((t) => t.columnId === c.id);
-            return (
-              <section key={c.id}>
-                <h2 className="flex items-center gap-2 border-b pb-2 text-[13px] font-semibold">
-                  <ColumnGlyph icon={c.icon} /> {c.name}
-                  <span className="text-muted-foreground font-normal tabular-nums">{items.length}</span>
-                </h2>
-                <ul className="mt-2 space-y-2">
-                  {items.map((t) => (
-                    <li key={t.id} className="text-[13px]">
-                      <p className="text-pretty wrap-anywhere">{t.title}</p>
-                      {(t.startDate ?? t.dueDate) && (
-                        <p className="text-muted-foreground text-xs">{dateRange((t.startDate ?? t.dueDate)!, (t.dueDate ?? t.startDate)!)}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
+          <div className="grid items-start gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {data.columns.map((c) => {
+              const items = data.tasks.filter((t) => t.columnId === c.id);
+              return (
+                <section key={c.id}>
+                  <h2 className="flex items-center gap-2 border-b pb-2 text-[13px] font-semibold">
+                    <ColumnGlyph icon={c.icon} /> {c.name}
+                    <span className="text-muted-foreground font-normal tabular-nums">{items.length}</span>
+                  </h2>
+                  <ul className="mt-2 space-y-2">
+                    {items.map((t) => (
+                      <li key={t.id} className="text-sm sm:text-[13px]">
+                        <p className="text-pretty wrap-anywhere">{t.title}</p>
+                        {(t.startDate ?? t.dueDate) && (
+                          <p className="text-muted-foreground text-[13px] sm:text-xs">
+                            {dateRange((t.startDate ?? t.dueDate)!, (t.dueDate ?? t.startDate)!)}
+                            {isLate(t, data.today) && <span className="text-destructive"> · lewat tenggat</span>}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
         </div>
         <footer className="text-muted-foreground mt-10 border-t pt-4 text-xs">Data per {longDate(data.today)}, diperbarui otomatis.</footer>
       </div>
     </main>
+  );
+}
+
+type Task = PublicTimeline["tasks"][number];
+const isLate = (t: Task, today: string) => !t.done && t.dueDate !== null && t.dueDate < today;
+
+/** Yang ditanyakan klien lebih dulu: kapan selesai, ada yang terlambat tidak, dan sekarang sedang mengerjakan apa. */
+function Summary({ data }: { data: PublicTimeline }) {
+  const { tasks, today } = data;
+  const last = tasks.reduce<string | null>((max, t) => (t.dueDate && (!max || t.dueDate > max) ? t.dueDate : max), null);
+  const late = tasks.filter((t) => isLate(t, today)).length;
+  const weekEnd = addDays(today, 6);
+  const running = tasks.filter((t) => !t.done && (t.startDate ?? t.dueDate ?? "9") <= weekEnd && (t.dueDate ?? t.startDate ?? "0") >= today);
+  if (!tasks.length) return null;
+  const facts: [string, string, string?][] = [
+    ["Target selesai", last ? longDate(last) : "Belum dijadwalkan"],
+    ["Lewat tenggat", late ? `${late} tugas` : "Tidak ada", late ? "text-destructive" : undefined],
+    [
+      "7 hari ke depan",
+      running.length ? running.slice(0, 3).map((t) => t.title).join(", ") + (running.length > 3 ? `, dan ${running.length - 3} lainnya` : "") : "Tidak ada yang dijadwalkan",
+    ],
+  ];
+  return (
+    <dl className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-[auto_auto_1fr]">
+      {facts.map(([name, value, tone]) => (
+        <div key={name} className="min-w-0">
+          <dt className="text-muted-foreground text-xs">{name}</dt>
+          <dd className={cn("mt-0.5 text-sm font-medium text-pretty wrap-anywhere", tone)}>{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

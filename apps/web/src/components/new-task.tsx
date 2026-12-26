@@ -2,11 +2,13 @@ import type { Priority, TaskInput } from "@karsa/shared";
 import { cn } from "cn";
 import { CalendarDays, CalendarPlus, ChevronRight, Tag, UserRound } from "lucide-react";
 import { createContext, useCallback, useContext, useMemo, useState, type ComponentProps, type ReactNode } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
 import { PRIORITY_LABEL, shortDate } from "@/lib/format";
 import { TASK_KEYS, useBoard, usePeople, useProjects, useSend } from "@/lib/queries";
@@ -17,7 +19,9 @@ export interface NewTaskDefaults {
   projectId?: string;
   /** null = backlog */
   columnId?: string | null;
+  startDate?: string;
   dueDate?: string;
+  assigneeIds?: string[];
 }
 
 const NewTaskContext = createContext<(defaults?: NewTaskDefaults) => void>(() => {});
@@ -36,7 +40,7 @@ export function NewTaskProvider({ children }: { children: ReactNode }) {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           showCloseButton={false}
-          className="top-[8%] max-h-[calc(92dvh-1rem)] translate-y-0 gap-0 p-0 sm:top-[14%] sm:max-h-[calc(86dvh-1rem)] sm:max-w-xl"
+          className="top-[8%] max-h-[calc(92dvh-1rem)] translate-y-0 gap-0 p-0 sm:top-[14%] sm:p-0 sm:max-h-[calc(86dvh-1rem)] sm:max-w-xl"
           aria-describedby={undefined}
         >
           {state && <NewTaskForm key={state.key} defaults={state.defaults} close={() => setOpen(false)} />}
@@ -66,14 +70,15 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
   // Bawaannya bisa menunjuk proyek yang sudah diarsipkan, misalnya saat dibuka dari halamannya.
   const projectId = choices.some((p) => p.id === pickedProject) ? pickedProject : choices[0]?.id;
   const { data: board } = useBoard(projectId);
+  const panel = useTaskPanel();
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [pickedColumn, setColumn] = useState(defaults.columnId);
   const [priority, setPriority] = useState<Priority>("none");
-  const [startDate, setStart] = useState<string | null>(null);
+  const [startDate, setStart] = useState<string | null>(defaults.startDate ?? null);
   const [dueDate, setDue] = useState<string | null>(defaults.dueDate ?? null);
-  const [pickedPeople, setAssignees] = useState<string[]>([]);
+  const [pickedPeople, setAssignees] = useState<string[]>(defaults.assigneeIds ?? []);
   const [labelIds, setLabels] = useState<string[]>([]);
   const [more, setMore] = useState(false);
   const [sending, setSending] = useState(false);
@@ -83,12 +88,13 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
   const create = useSend(async (input: TaskInput) => {
     setSending(true);
     try {
-      await api.post(`/projects/${projectId}/tasks`, input);
+      const { id } = await api.post<{ id: string }>(`/projects/${projectId}/tasks`, input);
       if (!more) close();
+      toast.success("Tugas dibuat", { description: input.title, action: { label: "Lihat", onClick: () => panel.open(id) } });
     } finally {
       setSending(false);
     }
-  }, TASK_KEYS, "Tugas dibuat");
+  }, TASK_KEYS);
   // Yang sudah dipilih untuk proyek lain belum tentu bisa membuka proyek ini.
   const assigneeIds = board ? pickedPeople.filter((id) => board.assignableIds.includes(id)) : pickedPeople;
   const ready = Boolean(title.trim() && projectId) && !sending;
@@ -104,12 +110,16 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
       // Langsung siap untuk tugas berikutnya. Kalau gagal, isinya dikembalikan selama belum ditimpa.
       setTitle("");
       setDescription("");
+      setStart(null);
+      setDue(null);
     }
     create
       .mutateAsync({ title, description, priority, startDate, dueDate, assigneeIds, labelIds, ...(columnId === undefined ? {} : { columnId }) })
       .catch(() => {
         setTitle((now) => now || title);
         setDescription((now) => now || description);
+        setStart((now) => now ?? startDate);
+        setDue((now) => now ?? dueDate);
       });
   };
 
@@ -183,13 +193,25 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
             {assigneeText}
           </Chip>
         </AssigneePicker>
-        <DatePicker value={startDate} onChange={setStart} max={dueDate}>
+        <DatePicker
+          value={startDate}
+          onChange={(date) => {
+            setStart(date);
+            if (date && dueDate && dueDate < date) setDue(date);
+          }}
+        >
           <Chip active={Boolean(startDate)}>
             <CalendarPlus className="size-3.5" />
             {startDate ? `Mulai ${shortDate(startDate)}` : "Tanggal mulai"}
           </Chip>
         </DatePicker>
-        <DatePicker value={dueDate} onChange={setDue} min={startDate}>
+        <DatePicker
+          value={dueDate}
+          onChange={(date) => {
+            setDue(date);
+            if (date && startDate && startDate > date) setStart(date);
+          }}
+        >
           <Chip active={Boolean(dueDate)}>
             <CalendarDays className="size-3.5" />
             {dueDate ? `Tenggat ${shortDate(dueDate)}` : "Tenggat"}
@@ -205,7 +227,9 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
       <div className="bg-muted/50 flex items-center gap-2 rounded-b-lg border-t px-4 py-3 sm:px-5">
         <Checkbox id="buat-lagi" checked={more} onCheckedChange={(v) => setMore(v === true)} />
         <Label htmlFor="buat-lagi" className="text-muted-foreground mr-auto text-[13px] font-normal">
-          Buat lagi<span className="max-sm:sr-only"> setelah ini</span>
+          <span>
+            Buat lagi<span className="max-sm:sr-only"> setelah ini</span>
+          </span>
         </Label>
         <Button type="button" variant="outline" size="sm" onClick={close}>
           Batal

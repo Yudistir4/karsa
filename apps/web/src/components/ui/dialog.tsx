@@ -3,6 +3,7 @@ import { cn } from "cn"
 import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
 
+import { Layer } from "@/components/ui/layer"
 import { Button } from "@/components/ui/button"
 
 function Dialog({
@@ -64,6 +65,7 @@ function DialogContent({
         )}
         {...props}
       >
+        <Layer />
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close

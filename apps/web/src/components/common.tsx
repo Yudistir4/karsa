@@ -167,7 +167,7 @@ export function LoadError({ error, retry }: { error: Error; retry: () => void })
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("bg-muted rounded-md", className)} aria-hidden />;
+  return <div className={cn("bg-muted kerangka rounded-md", className)} aria-hidden />;
 }
 
 export function ProgressBar({ done, total, className }: { done: number; total: number; className?: string }) {

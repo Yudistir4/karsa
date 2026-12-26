@@ -322,6 +322,32 @@ describe("hari libur", () => {
   });
 });
 
+describe("izin yang dicatatkan untuk orang lain", () => {
+  const record = (name: string, startDate: string) => ({
+    userId: people[name]!.id,
+    leaveTypeId: "sakit",
+    startDate,
+    endDate: startDate,
+    reason: "Mengabari lewat telepon",
+  });
+
+  it("langsung disetujui dan orangnya diberi tahu", async () => {
+    const wati = await newcomer("Wati");
+    const leave = await hrd.ok<Leave>("POST", "/api/leaves", record("Wati", "2026-12-28"));
+    expect(leave).toMatchObject({ userId: people.Wati!.id, status: "approved", decidedBy: people.Hana!.id });
+    expect((await wati.ok<Leave[]>("GET", "/api/leaves")).map((l) => l.id)).toEqual([leave.id]);
+    expect((await inbox(wati))[0]).toContain("mencatat izin untukmu: sakit");
+    expect((await hrd.fails("POST", "/api/leaves", record("Wati", "2026-12-28")))[0]).toBe(409);
+  });
+
+  it("hanya oleh yang berhak memutuskan, dan izinnya sendiri tetap menunggu orang lain", async () => {
+    await newcomer("Yuni");
+    expect((await budi.fails("POST", "/api/leaves", record("Yuni", "2026-12-29")))[0]).toBe(403);
+    expect((await owner.fails("POST", "/api/leaves", record("Klien", "2026-12-29")))[0]).toBe(404);
+    expect(await hrd.ok<Leave>("POST", "/api/leaves", record("Hana", "2026-12-29"))).toMatchObject({ status: "pending" });
+  });
+});
+
 describe("absensi di hari izin", () => {
   it("yang tetap datang tercatat hadir dan tidak dihitung terlambat", async () => {
     const kiki = await newcomer("Kiki");

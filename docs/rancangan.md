@@ -29,16 +29,31 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 
 - **Komentar dan lampiran bersifat internal** kecuali ditandai untuk klien. Lupa menandai berarti klien tidak melihat, bukan sebaliknya.
 - **Link publik** tidak memuat nama orang, komentar, penjelasan tugas, dan backlog. Mematikannya membuang kuncinya, jadi link lama tidak hidup lagi.
+- **Link publik ikut memuat hari libur**, supaya klien paham kenapa sebuah tugas tampak lebih lama. Siapa yang cuti tidak ikut.
+- **Komentar klien sampai ke pengurus proyek** walau tugasnya belum dipegang siapa pun. Saat membalasnya, pilihan bawaannya "Klien bisa membaca".
 - **Tugas berulang** membuat tugas berikutnya saat yang sekarang selesai, bukan sekaligus di depan. Jadi papan tidak penuh tugas yang belum waktunya.
 - **Satu proyek, satu antrean.** Memindahkan tugas dan mengubah kolom mengunci baris proyeknya dulu, karena satu pemindahan bisa memberi nomor ulang satu kolom.
 - **Menambah penanggung jawab dikirim sebagai perubahan**, bukan daftar penuh, supaya dua orang yang memilih bersamaan tidak saling menghapus.
 
+### Gantt, papan, dan kalender
+
+- **Digeser di mana pun, hasilnya tampil saat itu juga**, lalu dikirim berurutan (`useTaskEdit`). Data baru diambil setelah yang terakhir selesai, supaya jawaban lama tidak mengembalikan yang baru saja digeser.
+- **Yang bisa diurungkan tidak ditanya dulu.** Mengubah jadwal atau menghapus hari libur langsung jalan dan bisa diurungkan dari kabarnya. Yang tidak bisa dikembalikan selalu ditanya, dan tombolnya menyebut tindakannya.
+- **Yang baru digeser bisa diurungkan dengan Ctrl+Z** selama satu menit, juga di papan yang tidak menampilkan kabar (`lib/undo.ts`).
+- **Di tepi, garis waktu baru bergulir setelah kursor diam sebentar**, dan pelan. Kalau langsung cepat, jadwalnya terlanjur lewat sebelum dilepas.
+- **Bentrok dihitung dari semua tugas**, juga yang sedang disaring. Tugasnya menyebut apa yang didahului, dan panelnya menawarkan tanggal pengganti.
+- **Tugas tanpa tanggal tetap ada di Gantt**, di kelompok paling bawah. Mengeklik harinya memberi lama sesuai perkiraan kerjanya; akhir pekan dan hari libur dilewati.
+- Di layar sentuh, menggeser jadwal perlu ditahan dulu. Usapan biasa tetap menggulir.
+
 ### Absensi
 
 - **Jam absen selalu dari server**, bukan dari perangkat.
+- **Tempat kerja diatur sekali untuk satu tim**: Remote, Di kantor, atau Campuran. Hanya tim campuran yang memilih tempat saat absen. Di dua pilihan lain server yang menentukan, apa pun yang dikirim.
+- **Absen selalu ditanya dulu**, karena hanya admin yang bisa membetulkannya.
+- **Izin bisa dicatatkan untuk orang lain** oleh yang berhak memutuskan, misalnya yang mengabari lewat telepon. Langsung disetujui, dan orangnya diberi tahu.
 - **Keterlambatan disimpan saat absen**, dan hari kerja yang lama ikut dicatat. Mengubah jam atau hari kerja tidak mengubah rekap yang sudah lewat.
 - **Masa tidak ikut absensi dicatat.** Orang yang keluar tetap ada di rekap bulan-bulannya, dan hari setelah dia keluar tidak dihitung tanpa kabar.
-- **Lokasi hanya diminta** untuk mode Kantor dan hanya kalau titik kantor diisi. Lokasi dari browser bisa dipalsukan, jadi anggap sebagai pengingat, bukan bukti.
+- **Lokasi hanya diminta** saat absen di kantor dan hanya kalau titik kantor diisi. Lokasi dari browser bisa dipalsukan, jadi anggap sebagai pengingat, bukan bukti.
 - **Pulang lewat tengah malam** masih dihitung ke hari masuknya, sampai 16 jam. Setelah itu dianggap lupa absen pulang.
 - **MCP tidak bisa absen dan tidak bisa memutuskan izin**, supaya keduanya tetap dilakukan orangnya.
 
@@ -54,6 +69,10 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - Percobaan masuk dibatasi per email dan per jaringan. Mengganti kata sandi mengeluarkan perangkat lain dan mematikan kunci MCP.
 - Nomor WhatsApp baru tersimpan setelah kode yang dikirim ke nomor itu dimasukkan.
 - Di alamat https, server menolak jalan sebelum `SETUP_CODE` diisi, supaya akun pemilik tidak bisa dibuat orang lain.
+
+### Lama waktu yang diketik
+
+Angka saja sampai 8 dibaca jam, di atas itu menit. Orang yang mengetik "2" setelah bekerja maksudnya dua jam. Hasil bacaannya selalu tampil di bawah isiannya.
 
 ## Batasnya
 

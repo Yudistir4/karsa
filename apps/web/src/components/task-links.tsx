@@ -1,4 +1,4 @@
-import type { LinkInput, TaskDetail, TaskLink, TaskLinkType } from "@karsa/shared";
+import { addDays, readCalendar, type LinkInput, type TaskDetail, type TaskLink, type TaskLinkType, type WorkCalendar } from "@karsa/shared";
 import { cn } from "cn";
 import { Circle, CircleCheck, Plus, X } from "lucide-react";
 import { useDeferredValue, useState } from "react";
@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useReschedule } from "@/hooks/use-reschedule";
 import { api } from "@/lib/api";
+import { dateRange, shortDate } from "@/lib/format";
+import { span, toDates } from "@/lib/gantt";
 import { TASK_KEYS, useBoard, useSearchResults, useSend } from "@/lib/queries";
 
 /** Urutan tampil. Yang menahan pekerjaan lebih dulu. */
@@ -25,7 +28,13 @@ const CHOICES: Record<TaskLinkType, string> = {
   duplicated_by: "Punya duplikat",
 };
 
-export function TaskLinks({ task, canEdit, onOpen }: { task: TaskDetail; canEdit: boolean; onOpen: (id: string) => void }) {
+interface Props {
+  task: TaskDetail;
+  calendar: WorkCalendar;
+  canEdit: boolean;
+  onOpen: (id: string) => void;
+}
+export function TaskLinks({ task, calendar, canEdit, onOpen }: Props) {
   const remove = useSend((id: string) => api.delete(`/links/${id}`), TASK_KEYS);
   const waitsForHidden = task.blocked && !task.links.some((l) => l.type === "blocked_by" && !l.task.done);
   if (!canEdit && !task.links.length && !waitsForHidden) return null;
@@ -57,8 +66,34 @@ export function TaskLinks({ task, canEdit, onOpen }: { task: TaskDetail; canEdit
           </div>
         );
       })}
-      {!task.links.length && !waitsForHidden && <p className="text-muted-foreground mt-1 text-[13px]">Belum ada tugas terkait</p>}
+      {!task.links.length && !waitsForHidden && <p className="text-muted-foreground mt-1 text-[13px] max-md:hidden">Belum ada tugas terkait</p>}
+      <Clash task={task} calendar={calendar} canEdit={canEdit} />
     </section>
+  );
+}
+
+/** Tugas ini dijadwalkan mulai sebelum yang ditunggunya selesai. Sebabnya disebut, dan bisa dibetulkan dengan sekali klik. */
+function Clash({ task, calendar, canEdit }: Omit<Props, "onOpen">) {
+  const reschedule = useReschedule();
+  const now = span(task);
+  const blocker = task.links
+    .filter((l) => l.type === "blocked_by" && !l.task.done && l.task.endDate)
+    .reduce<TaskLink["task"] | null>((latest, l) => (latest && latest.endDate! >= l.task.endDate! ? latest : l.task), null);
+  if (!now || task.done || !blocker || now.start >= blocker.endDate!) return null;
+  const workdays = readCalendar(calendar);
+  const start = workdays.finish(addDays(blocker.endDate!, 1), 1);
+  const next = { start, end: workdays.finish(start, workdays.count(now.start, now.end)) };
+  return (
+    <div className="bg-destructive/8 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-3 py-2 text-[13px]">
+      <p className="min-w-0 flex-1 basis-56 text-pretty">
+        Tugas ini mulai {shortDate(now.start)}, padahal {blocker.title} baru selesai {shortDate(blocker.endDate!)}.
+      </p>
+      {canEdit && (
+        <Button variant="outline" size="sm" onClick={() => reschedule(task, toDates(task, "move", next))}>
+          Geser ke {dateRange(next.start, next.end)}
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -129,6 +164,8 @@ function LinkForm({ task, close }: { task: TaskDetail; close: () => void }) {
   const choices = term
     ? matches.map((t) => ({ ...t, note: t.projectId === task.projectId ? null : t.projectName }))
     : nearby.map((t) => ({ ...t, note: null }));
+  const [picked, setPicked] = useState("");
+  const chosen = choices.some((t) => t.id === picked) ? picked : (choices[0]?.id ?? "");
   const nothing = !term ? "Ketik untuk mencari tugas" : isFetching ? "Mencari…" : (error?.message ?? `Tidak ada yang cocok dengan “${term}”`);
 
   return (
@@ -147,7 +184,7 @@ function LinkForm({ task, close }: { task: TaskDetail; close: () => void }) {
           </SelectContent>
         </Select>
       </div>
-      <Command shouldFilter={false} className="h-auto border-t">
+      <Command shouldFilter={false} value={chosen} onValueChange={setPicked} className="h-auto border-t">
         <CommandInput autoFocus placeholder="Cari judul atau kode tugas" value={query} onValueChange={setQuery} />
         <CommandList>
           {choices.length > 0 ? (

@@ -13,8 +13,8 @@ import { TeamSettings } from "./settings/team";
 const TAB_LABEL: Record<SettingsTab, string> = {
   profil: "Profil",
   pemberitahuan: "Pemberitahuan",
-  mcp: "MCP",
-  tim: "Tim",
+  mcp: "Asisten AI",
+  tim: "Tim & label",
   absensi: "Absensi",
   peran: "Peran",
 };

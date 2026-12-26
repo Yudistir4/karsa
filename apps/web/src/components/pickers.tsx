@@ -1,16 +1,17 @@
-import { LABEL_COLORS, PRIORITIES, type Column, type LabelColor, type Priority } from "@karsa/shared";
+import { LABEL_COLORS, monthDays, PRIORITIES, readCalendar, type Column, type LabelColor, type Priority, type Workdays } from "@karsa/shared";
 import { cn } from "cn";
 import { Check, Plus, X } from "lucide-react";
 import { defaultFilter } from "cmdk";
-import { useRef, useState, type ReactElement } from "react";
+import { useMemo, useRef, useState, type ReactElement } from "react";
 import { id as indonesian } from "react-day-picker/locale/id";
+import { toast } from "sonner";
 import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
-import { PRIORITY_LABEL } from "@/lib/format";
-import { useLabels, usePeople, useSend } from "@/lib/queries";
+import { dateRange, PRIORITY_LABEL } from "@/lib/format";
+import { isStaff, useHolidays, useLabels, useMe, usePeople, useSend, useSettings } from "@/lib/queries";
 import { ColumnGlyph, DOT, PriorityIcon, UserAvatar } from "./common";
 
 interface PickerProps {
@@ -239,6 +240,98 @@ const toLocal = (date: string) => {
 const fromLocal = (at: Date) =>
   `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
 
+/** Tanda akhir pekan dan hari libur di kalender, beserta nama libur di bulan yang sedang dilihat. */
+function daysOff(workdays: Workdays | null) {
+  if (!workdays) return {};
+  return {
+    modifiers: {
+      libur: (at: Date) => workdays.holiday(fromLocal(at)) !== undefined,
+      tutup: (at: Date) => !workdays.works(fromLocal(at)),
+    },
+    modifiersClassNames: { libur: "[&_button]:not-data-[selected-single=true]:text-destructive [&_button]:font-semibold", tutup: "bg-foreground/[0.045]" },
+  };
+}
+
+function HolidayNames({ month, workdays }: { month: Date; workdays: Workdays | null }) {
+  if (!workdays) return null;
+  const names = monthDays(fromLocal(month).slice(0, 7)).flatMap((day) => {
+    const name = workdays.holiday(day);
+    return name ? [{ day, name }] : [];
+  });
+  if (!names.length) return null;
+  return (
+    <ul className="text-muted-foreground w-0 min-w-full space-y-0.5 border-t px-3 py-2 text-xs">
+      {names.map(({ day, name }) => (
+        <li key={day} className="truncate" title={name}>
+          <span className="text-destructive font-medium tabular-nums">{Number(day.slice(8))}</span> {name}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Kalender kerja tim untuk pemilih tanggal. null selama belum dimuat, atau untuk orang luar. */
+function useWorkdays(): Workdays | null {
+  const staff = isStaff(useMe());
+  const { data: settings } = useSettings(staff);
+  const { data: holidays } = useHolidays(staff);
+  return useMemo(() => (settings && holidays ? readCalendar({ ...settings, holidays }) : null), [settings, holidays]);
+}
+
+/** Kalendernya sendiri yang memilih fokus awal: hari yang terpilih, bukan panah bulan. */
+const keepFocus = (e: Event) => e.preventDefault();
+
+/** Pilih tanggal mulai lalu tenggatnya. Satu hari: ketuk hari yang sama dua kali, atau langsung Jadwalkan. */
+export function RangePicker({
+  children,
+  workdays,
+  onChange,
+}: {
+  children: ReactElement;
+  workdays: Workdays;
+  onChange: (span: { start: string; end: string }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(() => new Date());
+  const [range, setRange] = useState<{ from: Date | undefined; to?: Date | undefined }>();
+  const start = range?.from && fromLocal(range.from);
+  const end = range?.to ? fromLocal(range.to) : start;
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) return;
+        setRange(undefined);
+        // Kabar jadwal sebelumnya bisa menutupi tombol di bawah kalender ini.
+        toast.dismiss("jadwal");
+      }}
+    >
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent align="start" className="w-auto p-0" onOpenAutoFocus={keepFocus}>
+        <Calendar mode="range" locale={indonesian} weekStartsOn={1} autoFocus month={month} onMonthChange={setMonth} selected={range} onSelect={setRange} {...daysOff(workdays)} />
+        <HolidayNames month={month} workdays={workdays} />
+        <div className="flex items-center gap-3 border-t p-2 pl-3">
+          <span className="text-muted-foreground mr-auto text-xs">
+            {start && end ? `${dateRange(start, end)} · ${workdays.count(start, end)} hari kerja` : "Pilih mulai, lalu tenggat"}
+          </span>
+          <Button
+            size="sm"
+            disabled={!start || !end}
+            onClick={() => {
+              if (!start || !end) return;
+              setOpen(false);
+              onChange({ start, end });
+            }}
+          >
+            Jadwalkan
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function DatePicker({
   value,
   onChange,
@@ -255,24 +348,36 @@ export function DatePicker({
   clearable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState(() => new Date());
+  const workdays = useWorkdays();
   const pick = (date: string | null) => {
     setOpen(false);
     if (date !== value) onChange(date);
   };
   const outside = [...(min ? [{ before: toLocal(min) }] : []), ...(max ? [{ after: toLocal(max) }] : [])];
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setMonth(value ? toLocal(value) : new Date());
+      }}
+    >
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={align} className="w-auto p-0">
+      <PopoverContent align={align} className="w-auto p-0" onOpenAutoFocus={keepFocus}>
         <Calendar
           mode="single"
           locale={indonesian}
           weekStartsOn={1}
           autoFocus
-          {...(value ? { selected: toLocal(value), defaultMonth: toLocal(value) } : {})}
+          month={month}
+          onMonthChange={setMonth}
+          {...daysOff(workdays)}
+          {...(value ? { selected: toLocal(value) } : {})}
           disabled={outside}
           onSelect={(at: Date | undefined) => pick(at ? fromLocal(at) : value)}
         />
+        <HolidayNames month={month} workdays={workdays} />
         {clearable && value && (
           <div className="border-t p-1.5">
             <Button variant="ghost" size="sm" className="w-full" onClick={() => pick(null)}>

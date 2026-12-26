@@ -139,6 +139,18 @@
   overflow-x: auto;
   scrollbar-width: none;
   overscroll-behavior-x: contain;
+  --kiri: 0px;
+  --kanan: 0px;
+  &[data-kiri] {
+    --kiri: 1.75rem;
+  }
+  &[data-kanan] {
+    --kanan: 1.75rem;
+  }
+  &[data-kiri],
+  &[data-kanan] {
+    mask-image: linear-gradient(to right, transparent, #000 var(--kiri), #000 calc(100% - var(--kanan)), transparent);
+  }
 }
 
 /*
@@ -156,6 +168,26 @@
   }
 }
 
+/* Kartu yang sedang dibawa: terangkat sedikit dan miring, lalu rata lagi saat mendarat. */
+@keyframes angkat {
+  from {
+    transform: none;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+  }
+}
+.kartu-dibawa {
+  transform: rotate(1.5deg) scale(1.02);
+  box-shadow: 0 14px 30px -8px rgb(0 0 0 / 0.28);
+  transition:
+    transform 180ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 180ms cubic-bezier(0.2, 0, 0, 1);
+  animation: angkat 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.mendarat .kartu-dibawa {
+  transform: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06);
+}
+
 /* Warna lingkaran inisial: satu terang dan satu kepekatan, hanya ronanya yang berganti. */
 @utility avatar-tone {
   background-color: oklch(0.905 0.045 var(--rona));
@@ -164,4 +196,46 @@
     background-color: oklch(0.335 0.04 var(--rona));
     color: oklch(0.885 0.05 var(--rona));
   }
+}
+
+/*
+ * Pindah halaman: isi lama memudar sambil yang baru muncul. Lapisan animasinya tidak boleh menelan ketukan,
+ * supaya orang yang bergerak cepat tidak perlu menunggu.
+ */
+::view-transition {
+  pointer-events: none;
+}
+html:active-view-transition-type(pindah-halaman) {
+  view-transition-name: none;
+  & .lembar {
+    view-transition-name: lembar;
+  }
+}
+::view-transition-group(.halaman),
+::view-transition-group(lembar) {
+  animation-duration: 160ms;
+}
+::view-transition-old(.halaman),
+::view-transition-new(.halaman),
+::view-transition-old(lembar),
+::view-transition-new(lembar) {
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Kerangka abu-abu baru tampil kalau memuatnya memang terasa. Kalau cepat, dia hanya jadi kedipan. */
+@keyframes kerangka {
+  from {
+    opacity: 0;
+  }
+}
+@utility kerangka {
+  animation: kerangka 200ms 250ms ease-out backwards;
 }

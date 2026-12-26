@@ -1,3 +1,4 @@
+import type { Permission } from "@karsa/shared";
 import { Link, Outlet, useParams } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
@@ -6,6 +7,7 @@ import {
   CircleCheckBig,
   House,
   Inbox,
+  Keyboard,
   LogOut,
   Menu,
   Moon,
@@ -22,14 +24,17 @@ import {
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
+import { undoLast } from "@/lib/undo";
 import { api } from "@/lib/api";
-import { can, isStaff, useAppState, useLiveUpdates, useMe, useNotifications, useProjects } from "@/lib/queries";
+import { can, isStaff, useAppState, useLeaves, useLiveUpdates, useMe, useNotifications, useProjects } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
 import { DOT, UserAvatar } from "./common";
+import { ConfirmProvider } from "./confirm";
 import { NewProjectDialog } from "./new-project";
 import { NewTaskProvider, useNewTask } from "./new-task";
 import { SearchDialog } from "./search-dialog";
@@ -39,17 +44,19 @@ import { TimerBar, TimerPill } from "./time";
 interface SidebarState {
   toggle: () => void;
   openMenu: () => void;
+  openHelp: () => void;
 }
-const SidebarContext = createContext<SidebarState>({ toggle: () => {}, openMenu: () => {} });
+const SidebarContext = createContext<SidebarState>({ toggle: () => {}, openMenu: () => {}, openHelp: () => {} });
 
 export function Shell() {
   useLiveUpdates();
   const [hidden, setHidden] = useStored<boolean>("karsa-samping-tutup", false);
   const [menu, setMenu] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [help, setHelp] = useState(false);
   const panel = useTaskPanel();
   const sidebar = useMemo(
-    () => ({ toggle: () => setHidden(!hidden), openMenu: () => setMenu(true) }),
+    () => ({ toggle: () => setHidden(!hidden), openMenu: () => setMenu(true), openHelp: () => setHelp(true) }),
     [hidden, setHidden],
   );
   const openSearch = () => {
@@ -58,44 +65,61 @@ export function Shell() {
   };
   return (
     <SidebarContext value={sidebar}>
-      <NewTaskProvider>
-        <Shortcuts openSearch={openSearch} />
-        <a
-          href="#isi"
-          className="bg-primary text-primary-foreground sr-only z-50 rounded-md px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
-        >
-          Langsung ke isi
-        </a>
-        <div className="flex h-dvh flex-col md:flex-row">
-          {!hidden && (
-            <aside className="hidden w-58 shrink-0 md:flex">
-              <SidebarBody openSearch={openSearch} />
+      <ConfirmProvider>
+        <NewTaskProvider>
+          <Shortcuts openSearch={openSearch} help={help} setHelp={setHelp} />
+          <a
+            href="#isi"
+            className="bg-primary text-primary-foreground sr-only z-50 rounded-md px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+          >
+            Langsung ke isi
+          </a>
+          <div className="flex h-dvh flex-col md:flex-row">
+            <aside
+              inert={hidden}
+              className={cn("hidden shrink-0 justify-end overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.2,0,0,1)] md:flex", hidden ? "w-2" : "w-58")}
+            >
+              <div className="flex w-58 shrink-0">
+                <SidebarBody openSearch={openSearch} />
+              </div>
             </aside>
-          )}
-          <main id="isi" className={cn("flex min-h-0 min-w-0 flex-1 flex-col md:py-2 md:pr-2", hidden && "md:pl-2")}>
-            <div className="bg-background flex min-h-0 flex-1 flex-col overflow-hidden md:rounded-xl md:border">
-              <Outlet />
-            </div>
-          </main>
-          <TimerBar />
-          <BottomNav />
-        </div>
-        <Sheet open={menu} onOpenChange={setMenu}>
-          <SheetContent side="left" showCloseButton={false} className="bg-sidebar w-72 gap-0 p-0">
-            <SheetTitle className="sr-only">Menu</SheetTitle>
-            <SheetDescription className="sr-only">Halaman dan daftar proyek</SheetDescription>
-            <SidebarBody openSearch={openSearch} onNavigate={() => setMenu(false)} />
-          </SheetContent>
-        </Sheet>
-        <TaskPanel taskId={panel.taskId} onOpen={panel.open} onClose={panel.close} />
-        <SearchDialog open={searching} onOpenChange={setSearching} />
-      </NewTaskProvider>
+            <main id="isi" className="flex min-h-0 min-w-0 flex-1 flex-col md:py-2 md:pr-2">
+              <div className="lembar bg-background flex min-h-0 flex-1 flex-col overflow-hidden md:rounded-xl md:border">
+                <Outlet />
+              </div>
+            </main>
+            <TimerBar />
+            <BottomNav />
+          </div>
+          <Sheet open={menu} onOpenChange={setMenu}>
+            <SheetContent side="left" showCloseButton={false} className="bg-sidebar w-72 gap-0 p-0">
+              <SheetTitle className="sr-only">Menu</SheetTitle>
+              <SheetDescription className="sr-only">Halaman dan daftar proyek</SheetDescription>
+              <SidebarBody openSearch={openSearch} onNavigate={() => setMenu(false)} />
+            </SheetContent>
+          </Sheet>
+          <TaskPanel taskId={panel.taskId} onOpen={panel.open} onClose={panel.close} />
+          <SearchDialog open={searching} onOpenChange={setSearching} openHelp={() => setHelp(true)} />
+        </NewTaskProvider>
+      </ConfirmProvider>
     </SidebarContext>
   );
 }
 
-/** Ctrl+K mencari, C membuat tugas. */
-function Shortcuts({ openSearch }: { openSearch: () => void }) {
+const SHORTCUTS: [keys: string[], what: string, permission?: Permission][] = [
+  [["Ctrl", "K"], "Cari tugas, proyek, atau halaman"],
+  [["C"], "Buat tugas baru", "tasks.edit"],
+  [["Ctrl", "Z"], "Urungkan kartu atau jadwal yang baru digeser", "tasks.edit"],
+  [["?"], "Buka daftar ini"],
+  [["Esc"], "Tutup panel atau jendela"],
+  [["Spasi"], "Di papan: angkat kartu, geser dengan panah, Spasi lagi untuk menaruh", "tasks.edit"],
+  [["←", "→"], "Di Gantt: majukan atau mundurkan jadwal sehari", "tasks.edit"],
+  [["Shift", "→"], "Di Gantt: ubah tenggatnya saja", "tasks.edit"],
+  [["Ctrl", "Enter"], "Kirim komentar atau simpan tugas baru", "comments.write"],
+];
+
+/** Ctrl+K mencari, C membuat tugas, Ctrl+Z mengurungkan, tanda tanya membuka daftar pintasannya. */
+function Shortcuts({ openSearch, help, setHelp }: { openSearch: () => void; help: boolean; setHelp: (open: boolean) => void }) {
   const newTask = useNewTask();
   const me = useMe();
   const { projectId } = useParams({ strict: false });
@@ -109,15 +133,45 @@ function Shortcuts({ openSearch }: { openSearch: () => void }) {
       }
       const target = e.target as HTMLElement;
       const typing = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
-      if (key !== "c" || e.ctrlKey || e.metaKey || e.altKey || typing || !can(me, "tasks.edit")) return;
+      const undo = key === "z" && (e.ctrlKey || e.metaKey) && !e.shiftKey;
+      if (typing || e.altKey || (!undo && ((key !== "c" && key !== "?") || e.ctrlKey || e.metaKey))) return;
       if (document.querySelector("[role=dialog],[role=alertdialog],[role=menu]")) return;
+      if (undo) {
+        if (undoLast()) e.preventDefault();
+        return;
+      }
+      if (key === "?") return setHelp(true);
+      if (!can(me, "tasks.edit")) return;
       e.preventDefault();
       newTask(projectId ? { projectId } : {});
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  return null;
+  return (
+    <Dialog open={help} onOpenChange={setHelp}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Pintasan papan ketik</DialogTitle>
+          <DialogDescription className="sr-only">Tombol yang bisa dipakai tanpa mouse</DialogDescription>
+        </DialogHeader>
+        <dl className="divide-y text-[13px]">
+          {SHORTCUTS.filter(([, , permission]) => !permission || can(me, permission)).map(([keys, what]) => (
+            <div key={what} className="flex items-baseline gap-4 py-2">
+              <dt className="flex w-24 shrink-0 gap-1">
+                {keys.map((k) => (
+                  <kbd key={k} className="bg-muted rounded border px-1.5 py-0.5 font-sans text-xs">
+                    {k}
+                  </kbd>
+                ))}
+              </dt>
+              <dd className="text-pretty">{what}</dd>
+            </div>
+          ))}
+        </dl>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
@@ -141,12 +195,21 @@ function useUnread() {
   return useNotifications().data?.filter((n) => !n.read).length ?? 0;
 }
 
+/** Izin orang lain yang menunggu keputusanku. */
+function useWaitingLeaves() {
+  const me = useMe();
+  const { data } = useLeaves(can(me, "leaves.decide"));
+  return data?.filter((l) => l.status === "pending" && l.userId !== me.id).length ?? 0;
+}
+
 function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNavigate?: () => void }) {
   const me = useMe();
   const workspace = useAppState().data?.workspaceName;
   const { data: projects = [] } = useProjects();
   const unread = useUnread();
+  const leaves = useWaitingLeaves();
   const { dark, toggle } = useTheme();
+  const { openHelp } = useContext(SidebarContext);
   const staff = isStaff(me);
   const shown = projects.filter((p) => !p.archived);
   const archived = projects.filter((p) => p.archived);
@@ -193,6 +256,11 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
                 <Settings /> Pengaturan
               </Link>
             </DropdownMenuItem>
+            {staff && (
+              <DropdownMenuItem onSelect={openHelp} className="pointer-coarse:hidden">
+                <Keyboard /> Pintasan papan ketik
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={signOut}>
               <LogOut /> Keluar
             </DropdownMenuItem>
@@ -218,6 +286,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
             </Link>
             <Link to="/absensi" className={item} activeProps={activeItem}>
               <CalendarCheck className="size-4" /> Absensi
+              {leaves > 0 && <Count n={leaves} what="izin menunggu keputusanmu" className="ml-auto" />}
             </Link>
             <Link to="/waktu" className={item} activeProps={activeItem}>
               <Timer className="size-4" /> Waktu
@@ -264,6 +333,11 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
           <Link to="/pengaturan" className={item} activeProps={activeItem}>
             <Settings className="size-4" /> Pengaturan
           </Link>
+          {!staff && (
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Keluar" title="Keluar" onClick={() => void signOut()}>
+              <LogOut />
+            </Button>
+          )}
           <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={dark ? "Pakai mode terang" : "Pakai mode gelap"} onClick={toggle}>
             {dark ? <Sun /> : <Moon />}
           </Button>
@@ -273,11 +347,11 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
   );
 }
 
-function Count({ n, className }: { n: number; className?: string }) {
+function Count({ n, what = "belum dibaca", className }: { n: number; what?: string; className?: string }) {
   return (
     <span className={cn("bg-primary text-primary-foreground min-w-4.5 rounded-full px-1 text-center text-[11px] leading-4.5 font-semibold tabular-nums", className)}>
       {n > 99 ? "99+" : n}
-      <span className="sr-only"> belum dibaca</span>
+      <span className="sr-only"> {what}</span>
     </span>
   );
 }
@@ -285,8 +359,9 @@ function Count({ n, className }: { n: number; className?: string }) {
 function BottomNav() {
   const me = useMe();
   const unread = useUnread();
+  const leaves = useWaitingLeaves();
   const { openMenu } = useContext(SidebarContext);
-  const tab = "text-muted-foreground relative flex flex-1 flex-col items-center gap-1 pt-2 pb-2.5 text-xs";
+  const tab = "text-muted-foreground relative flex flex-1 flex-col items-center gap-1 pt-2 pb-2.5 text-[11px] whitespace-nowrap";
   const active = { className: "text-brand font-medium" };
   const link = (to: "/" | "/tugas-saya" | "/absensi" | "/kotak-masuk", Icon: LucideIcon, text: string, badge = 0) => (
     <Link to={to} className={tab} activeProps={active} activeOptions={{ exact: to === "/" }}>
@@ -298,9 +373,9 @@ function BottomNav() {
   return (
     <nav aria-label="Menu bawah" className="bg-sidebar flex shrink-0 border-t pb-[env(safe-area-inset-bottom)] md:hidden">
       {link("/", House, "Beranda")}
-      {isStaff(me) && link("/tugas-saya", CircleCheckBig, "Tugas")}
-      {isStaff(me) && link("/absensi", CalendarCheck, "Absensi")}
-      {link("/kotak-masuk", Inbox, "Masuk", unread)}
+      {isStaff(me) && link("/tugas-saya", CircleCheckBig, "Tugas saya")}
+      {isStaff(me) && link("/absensi", CalendarCheck, "Absensi", leaves)}
+      {link("/kotak-masuk", Inbox, "Kotak masuk", unread)}
       <button type="button" className={tab} onClick={openMenu}>
         <Menu className="size-5" />
         Menu

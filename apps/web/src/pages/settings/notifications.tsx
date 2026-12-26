@@ -8,7 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import { useMe, useNotifyPrefs, useSend } from "@/lib/queries";
+import { can, useMe, useNotifyPrefs, useSend } from "@/lib/queries";
+
+const GUIDE = "https://github.com/Yudistir4/karsa/blob/main/docs/pemberitahuan.md";
 
 export function NotificationSettings() {
   const { data, error, refetch } = useNotifyPrefs();
@@ -32,6 +34,19 @@ export function NotificationSettings() {
 const useSavePrefs = (success?: string) =>
   useSend((input: NotifyPrefsInput) => api.patch<NotifyPrefs>("/me/notify", input), ["notify-prefs"], success);
 
+/** Pemilik bisa memasangnya sendiri, jadi ditunjukkan caranya. Yang lain cukup tahu harus minta ke siapa. */
+function NotReady({ what }: { what: string }) {
+  if (!can(useMe(), "workspace.manage")) return `${what} belum dipasang di server. Minta admin memasangnya.`;
+  return (
+    <>
+      {what} belum dipasang di server.{" "}
+      <a href={GUIDE} target="_blank" rel="noreferrer" className="text-foreground underline underline-offset-4">
+        Lihat cara memasangnya
+      </a>
+    </>
+  );
+}
+
 function EmailRow({ prefs }: { prefs: NotifyPrefs }) {
   const me = useMe();
   const save = useSavePrefs();
@@ -39,7 +54,7 @@ function EmailRow({ prefs }: { prefs: NotifyPrefs }) {
     <Row
       id="kabar-email"
       name="Email"
-      detail={prefs.emailReady ? `Dikirim ke ${me.email}` : "Email belum disiapkan di server. Admin perlu memasangnya dulu."}
+      detail={prefs.emailReady ? `Dikirim ke ${me.email}` : <NotReady what="Email" />}
       on={prefs.notifyEmail}
       disabled={save.isPending || (!prefs.emailReady && !prefs.notifyEmail)}
       onChange={(notifyEmail) => save.mutate({ notifyEmail })}
@@ -52,8 +67,8 @@ function EmailRow({ prefs }: { prefs: NotifyPrefs }) {
 function WhatsAppRow({ prefs }: { prefs: NotifyPrefs }) {
   const saved = readablePhone(prefs.phone);
   const save = useSavePrefs();
-  let detail = "Isi dan simpan nomormu dulu, baru bisa dinyalakan.";
-  if (!prefs.waReady) detail = "WhatsApp belum disiapkan di server. Admin perlu memasangnya dulu.";
+  let detail: ReactNode = "Isi dan simpan nomormu dulu, baru bisa dinyalakan.";
+  if (!prefs.waReady) detail = <NotReady what="WhatsApp" />;
   else if (saved) detail = `Dikirim ke ${saved}`;
   return (
     <Row
@@ -167,7 +182,7 @@ function Row({
 }: {
   id: string;
   name: string;
-  detail: string;
+  detail: ReactNode;
   on: boolean;
   disabled: boolean;
   onChange: (on: boolean) => void;

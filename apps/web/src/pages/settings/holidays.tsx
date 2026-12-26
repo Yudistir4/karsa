@@ -13,10 +13,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { mediumDate, today } from "@/lib/format";
-import { useHolidays, useSend } from "@/lib/queries";
-
-/** Hari libur ikut menentukan jumlah hari izin, sisa jatah, dan rekap. */
-const HOLIDAY_KEYS = ["holidays", "attendance", "leaves", "leave-balances"];
+import { HOLIDAY_KEYS, useHolidays, useSend } from "@/lib/queries";
+import { toastUndo } from "@/lib/undo";
 
 export function Holidays() {
   const { data, error, refetch } = useHolidays();
@@ -40,7 +38,13 @@ export function Holidays() {
 const YEARS = Object.keys(NATIONAL_HOLIDAYS);
 
 function National() {
-  const [year, setYear] = useState(YEARS.find((y) => y >= today().slice(0, 4)) ?? YEARS.at(-1) ?? "");
+  const { data: holidays = [] } = useHolidays();
+  // Yang ditawarkan tahun terdekat yang belum lengkap, supaya di akhir tahun tidak perlu mengganti pilihannya dulu.
+  const filled = new Set(holidays.map((h) => h.date));
+  const upcoming = YEARS.filter((y) => y >= today().slice(0, 4));
+  const next = upcoming.find((y) => NATIONAL_HOLIDAYS[Number(y)]?.some((h) => !h.joint && !filled.has(h.date)));
+  const [picked, setYear] = useState<string | null>(null);
+  const year = picked ?? next ?? upcoming[0] ?? YEARS.at(-1) ?? "";
   const [joint, setJoint] = useState(false);
   const fill = useSend((input: NationalHolidaysInput) => api.post<{ added: number }>("/holidays/national", input), HOLIDAY_KEYS);
   const jointDays = NATIONAL_HOLIDAYS[Number(year)]?.filter((h) => h.joint).length ?? 0;
@@ -170,24 +174,35 @@ function ByYear({ holidays }: { holidays: Holiday[] }) {
     return (
       <div key={year} className="grid gap-2">
         <h3 className="text-[13px] font-medium">{year}</h3>
-        {upcoming.length > 0 && <HolidayList holidays={upcoming} />}
-        {past.length > 0 && (
-          <details>
-            <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer text-xs">
-              {past.length} hari yang sudah lewat
-            </summary>
-            <div className="mt-2">
-              <HolidayList holidays={past} />
-            </div>
-          </details>
-        )}
+        {upcoming.length > 0 && <HolidayList holidays={upcoming.slice(0, SHOWN)} />}
+        <More text={`${upcoming.length - SHOWN} hari berikutnya`} holidays={upcoming.slice(SHOWN)} />
+        <More text={`${past.length} hari yang sudah lewat`} holidays={past} />
       </div>
     );
   });
 }
 
+/** Yang paling dekat dulu, supaya pengaturan di bawahnya tidak tertimbun daftar setahun. */
+const SHOWN = 4;
+
+function More({ text, holidays }: { text: string; holidays: Holiday[] }) {
+  if (!holidays.length) return null;
+  return (
+    <details>
+      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer py-1 text-xs">{text}</summary>
+      <div className="mt-1">
+        <HolidayList holidays={holidays} />
+      </div>
+    </details>
+  );
+}
+
 function HolidayList({ holidays }: { holidays: Holiday[] }) {
-  const remove = useSend((day: string) => api.delete(`/holidays/${day}`), HOLIDAY_KEYS);
+  const restore = useSend((day: Holiday) => api.post("/holidays", day), HOLIDAY_KEYS);
+  const remove = useSend(async (day: Holiday) => {
+    await api.delete(`/holidays/${day.date}`);
+    toastUndo(`${day.name} dihapus`, () => restore.mutate(day), { description: mediumDate(day.date) });
+  }, HOLIDAY_KEYS);
   return (
     <ul className="divide-y rounded-lg border">
       {holidays.map((h) => (
@@ -199,7 +214,7 @@ function HolidayList({ holidays }: { holidays: Holiday[] }) {
             size="icon-xs"
             aria-label={`Hapus ${h.name}, ${mediumDate(h.date)}`}
             disabled={remove.isPending}
-            onClick={() => remove.mutate(h.date)}
+            onClick={() => remove.mutate(h)}
           >
             <X />
           </Button>

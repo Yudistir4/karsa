@@ -2,10 +2,20 @@ import type { InviteInput, Member, UpdateMemberInput } from "@karsa/shared";
 import { cn } from "cn";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { KeyRound, UserPlus, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
+import { useConfirm } from "@/components/confirm";
 import { CopyField, Field } from "@/components/form";
 import { PageHeader } from "@/components/shell";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -27,17 +37,34 @@ function access(m: Member, projectName: (id: string) => string) {
 export function MembersPage() {
   const me = useMe();
   const admin = can(me, "members.manage");
-  const { undang } = useSearch({ from: "/app/anggota" });
+  const { undang, cari } = useSearch({ from: "/app/anggota" });
   const navigate = useNavigate();
   const { data: members, error, refetch } = useMembers();
   const { data: invites = [] } = useInvites(admin);
   const { data: projects = [] } = useProjects();
   const { data: roles = [] } = useRoles();
   const [editing, setEditing] = useState<Member | null>(null);
-  const [query, setQuery] = useState("");
-  const cancel = useSend((id: string) => api.delete(`/invites/${id}`), ["invites"], "Undangan dibatalkan");
+  const [password, setPassword] = useState<{ name: string; password: string } | null>(null);
+  const [query, setQuery] = useState(cari ?? "");
+  useEffect(() => setQuery(cari ?? ""), [cari]);
+  const cancel = useSend((id: string) => api.delete(`/invites/${id}`), ["invites"], "Undangan dihapus");
+  const renew = useSend((id: string) => api.post<{ url: string }>(`/invites/${id}/renew`), ["invites"]);
+  const [link, setLink] = useState<{ who: string; url: string } | null>(null);
+  const askRenew = async (id: string, who: string) => {
+    const yes = await confirm({
+      title: `Buat link baru untuk ${who}?`,
+      description: "Link yang lama tidak bisa ditampilkan lagi. Setelah yang baru dibuat, yang lama tidak berlaku.",
+      action: "Buat link baru",
+    });
+    if (yes) renew.mutate(id, { onSuccess: ({ url }) => setLink({ who, url }) });
+  };
+  const confirm = useConfirm();
+  const askCancel = async (id: string, who: string) => {
+    if (await confirm({ title: "Hapus undangan ini?", description: `Link untuk ${who} langsung tidak berlaku lagi.`, action: "Hapus undangan", destructive: true }))
+      cancel.mutate(id);
+  };
   const projectName = (id: string) => projects.find((p) => p.id === id)?.name ?? "–";
-  const setInviting = (open: boolean) => void navigate({ to: "/anggota", search: open ? { undang: true } : {}, replace: true });
+  const setInviting = (open: boolean) => void navigate({ to: "/anggota", search: { ...(cari ? { cari } : {}), ...(open ? { undang: true } : {}) }, replace: true });
 
   const words = query.trim().toLowerCase();
   const found = members?.filter((m) => [m.name, m.email, m.roleName].some((text) => text.toLowerCase().includes(words))) ?? [];
@@ -93,7 +120,7 @@ export function MembersPage() {
           </Button>
         )}
       </PageHeader>
-      {members && members.length > 8 && (
+      {members && (members.length > 8 || query) && (
         <div className="shrink-0 border-b px-4 py-2">
           <Input
             type="search"
@@ -152,12 +179,17 @@ export function MembersPage() {
                   </span>
                   <span className="text-muted-foreground text-xs">s.d. {dayOf(i.expiresAt)}</span>
                   {roles.find((r) => r.id === i.role)?.assignable && (
+                    <Button variant="outline" size="xs" disabled={renew.isPending} onClick={() => void askRenew(i.id, i.email ?? `peran ${i.roleName}`)}>
+                      Link baru
+                    </Button>
+                  )}
+                  {roles.find((r) => r.id === i.role)?.assignable && (
                     <Button
                       variant="ghost"
                       size="icon-xs"
-                      aria-label={`Batalkan undangan ${i.email ?? i.roleName}`}
+                      aria-label={`Hapus undangan ${i.email ?? i.roleName}`}
                       disabled={cancel.isPending}
-                      onClick={() => cancel.mutate(i.id)}
+                      onClick={() => void askCancel(i.id, i.email ?? `peran ${i.roleName}`)}
                     >
                       <X />
                     </Button>
@@ -176,9 +208,41 @@ export function MembersPage() {
       </Dialog>
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className={DIALOG}>
-          {editing && <MemberForm key={editing.id} member={editing} sharesAll={sharesAll} close={() => setEditing(null)} />}
+          {editing && (
+            <MemberForm
+              key={editing.id}
+              member={editing}
+              sharesAll={sharesAll}
+              close={() => setEditing(null)}
+              onPassword={(password) => {
+                setPassword({ name: editing.name, password });
+                setEditing(null);
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
+      <Dialog open={link !== null} onOpenChange={(open) => !open && setLink(null)}>
+        <DialogContent className={DIALOG}>
+          <InviteLink who={link?.who ?? ""} url={link?.url ?? ""} />
+          <DialogFooter>
+            <Button onClick={() => setLink(null)}>Selesai</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {/* Hanya tertutup lewat tombolnya. Kalau tidak sengaja tertutup, kata sandinya hilang dan yang lama sudah tidak berlaku. */}
+      <AlertDialog open={password !== null}>
+        <AlertDialogContent onEscapeKeyDown={(e) => e.preventDefault()}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Kata sandi baru untuk {password?.name}</AlertDialogTitle>
+            <AlertDialogDescription>Hanya terlihat sekali. Salin, lalu sampaikan langsung ke orangnya. Dia bisa menggantinya setelah masuk.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <CopyField label="Kata sandi sementara" value={password?.password ?? ""} />
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setPassword(null)}>Sudah kusalin</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
@@ -252,6 +316,16 @@ function AccessFields({ value, sharesAll, onChange }: { value: Access; sharesAll
   );
 }
 
+const InviteLink = ({ who, url }: { who: string; url: string }) => (
+  <>
+    <DialogHeader>
+      <DialogTitle className="wrap-anywhere">Link undangan untuk {who}</DialogTitle>
+      <DialogDescription>Kirim sendiri lewat WhatsApp atau email. Berlaku 7 hari dan hanya untuk satu orang.</DialogDescription>
+    </DialogHeader>
+    <CopyField label="Link undangan" value={url} />
+  </>
+);
+
 function InviteForm({ sharesAll, close }: { sharesAll: boolean; close: () => void }) {
   const me = useMe();
   const { data: roles } = useRoles();
@@ -264,13 +338,16 @@ function InviteForm({ sharesAll, close }: { sharesAll: boolean; close: () => voi
   if (create.data)
     return (
       <>
-        <DialogHeader>
-          <DialogTitle>Link undangan siap</DialogTitle>
-          <DialogDescription>Kirim link ini lewat WhatsApp atau email. Berlaku 7 hari dan hanya untuk satu orang.</DialogDescription>
-        </DialogHeader>
-        <CopyField label="Link undangan" value={create.data.url} />
+        <InviteLink who={email.trim() || `peran ${chosen?.name ?? "ini"}`} url={create.data.url} />
         <DialogFooter>
-          <Button variant="outline" onClick={() => create.reset()}>
+          <Button
+            variant="outline"
+            onClick={() => {
+              // Perannya biasanya sama, orangnya pasti lain.
+              setEmail("");
+              create.reset();
+            }}
+          >
             Undang lagi
           </Button>
           <Button onClick={close}>Selesai</Button>
@@ -332,7 +409,13 @@ function InviteForm({ sharesAll, close }: { sharesAll: boolean; close: () => voi
   );
 }
 
-function MemberForm({ member, sharesAll, close }: { member: Member; sharesAll: boolean; close: () => void }) {
+interface MemberFormProps {
+  member: Member;
+  sharesAll: boolean;
+  close: () => void;
+  onPassword: (password: string) => void;
+}
+function MemberForm({ member, sharesAll, close, onPassword }: MemberFormProps) {
   const { data: roles = [] } = useRoles();
   const canManage = member.manageable;
   const [value, setValue] = useState<Access>({
@@ -350,6 +433,16 @@ function MemberForm({ member, sharesAll, close }: { member: Member; sharesAll: b
     "Perubahan disimpan",
   );
   const reset = useSend(() => api.post<{ password: string }>(`/members/${member.id}/reset-password`), []);
+  const confirm = useConfirm();
+  const askReset = async () => {
+    const yes = await confirm({
+      title: `Buat kata sandi baru untuk ${member.name}?`,
+      description: "Kata sandi lamanya langsung tidak berlaku, dia keluar dari semua perangkat, dan kunci asisten AI-nya dihapus.",
+      action: "Buat kata sandi baru",
+      destructive: true,
+    });
+    if (yes) reset.mutate(undefined, { onSuccess: ({ password }) => onPassword(password) });
+  };
   const role = roles.find((r) => r.id === value.role);
   const external = role?.external ?? member.external;
   const byRole = role?.permissions.includes("projects.all") ?? member.allProjectsByRole;
@@ -372,7 +465,7 @@ function MemberForm({ member, sharesAll, close }: { member: Member; sharesAll: b
       {canManage && <AccessFields value={value} sharesAll={sharesAll} onChange={setValue} />}
       {external && !member.external && (
         <p className="text-warn text-xs text-pretty">
-          Dia jadi orang luar tim: tidak ikut absensi lagi, tugas yang dia pegang dilepas, dan kunci MCP-nya dihapus.
+          Dia jadi orang luar tim: tidak ikut absensi lagi, tugas yang dia pegang dilepas, dan kunci asisten AI-nya dihapus.
         </p>
       )}
       {!external && (
@@ -391,16 +484,9 @@ function MemberForm({ member, sharesAll, close }: { member: Member; sharesAll: b
             <p className="text-warn text-xs text-pretty">Dia langsung keluar dari semua perangkat, dan tugas yang dia pegang dilepas.</p>
           )}
           <div className="border-t pt-4">
-            {reset.data ? (
-              <>
-                <CopyField label="Kata sandi sementara" value={reset.data.password} />
-                <p className="text-muted-foreground mt-1.5 text-xs">Hanya terlihat sekali. Sampaikan langsung ke orangnya. Kunci MCP-nya ikut dihapus.</p>
-              </>
-            ) : (
-              <Button type="button" variant="outline" size="sm" disabled={reset.isPending} onClick={() => reset.mutate(undefined)}>
-                <KeyRound /> Lupa kata sandi? Buatkan yang baru
-              </Button>
-            )}
+            <Button type="button" variant="outline" size="sm" disabled={reset.isPending} onClick={() => void askReset()}>
+              <KeyRound /> Lupa kata sandi? Buatkan yang baru
+            </Button>
           </div>
         </>
       )}

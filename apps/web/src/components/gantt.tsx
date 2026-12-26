@@ -1,130 +1,172 @@
-import { addDays, diffDays, weekday } from "@karsa/shared";
+import { addDays, diffDays, readCalendar, type AwayDay, type Column, type WorkCalendar, type Workdays } from "@karsa/shared";
 import { cn } from "cn";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { CalendarPlus, ChevronLeft, ChevronRight, CornerDownRight, Plus, TriangleAlert } from "lucide-react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
 import { Button } from "@/components/ui/button";
-import { dragSpan, ganttRange, span } from "@/lib/board-view";
-import { dateRange, longDate, monthName } from "@/lib/format";
-import { EmptyState } from "./common";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useStored } from "@/hooks/use-stored";
+import { dateRange, mediumDate, shortDate } from "@/lib/format";
+import {
+  arrowHead,
+  daysIn,
+  dragSpan,
+  edgeSpeed,
+  findWaits,
+  ganttRange,
+  guessDays,
+  linkPath,
+  rowOrder,
+  span,
+  toDates,
+  type Dates,
+  type GanttTask,
+  type Part,
+  type RowOrder,
+  type Span,
+} from "@/lib/gantt";
+import { AvatarStack, ColumnGlyph, EmptyState } from "./common";
+import { calm } from "./flip";
 import { Segmented } from "./form";
+import { DaysOff, GanttHeader, HEADER, HeaderRange, ZOOMS, type Zoom } from "./gantt-header";
+import { RangePicker } from "./pickers";
 import { Waiting } from "./task-card";
 
-export interface GanttTask {
-  id: string;
-  title: string;
-  code?: string;
-  startDate: string | null;
-  dueDate: string | null;
-  done: boolean;
-  blocked?: boolean;
-}
-
-const ZOOMS = { hari: 36, minggu: 16, bulan: 6 } as const;
-type Zoom = keyof typeof ZOOMS;
 const ZOOM_LABEL: Record<Zoom, string> = { hari: "Hari", minggu: "Minggu", bulan: "Bulan" };
 const ROW = 40;
-
-type Part = "move" | "start" | "end";
-interface Drag {
-  id: string;
-  part: Part;
-  originX: number;
-  original: { start: string; end: string };
-  days: number;
-}
-
-interface Bar {
-  row: number;
-  left: number;
-  width: number;
-}
-type Point = [x: number, y: number];
-const STUB = 8;
-const CORNER = 4;
-
-/**
- * Garis dari ujung kanan `from` ke ujung kiri `to`, hanya mendatar dan tegak. Kalau `to` mulai sebelum `from` berakhir,
- * garisnya memutar lewat celah di antara baris.
- */
-function linkPath(from: Bar, to: Bar): string {
-  const [x1, y1] = [from.left + from.width, (from.row + 0.5) * ROW];
-  const [x2, y2] = [to.left, (to.row + 0.5) * ROW];
-  const gap = y2 + (y2 > y1 ? -0.4 : 0.4) * ROW;
-  const bends: Point[] =
-    x2 - x1 >= STUB * 2
-      ? [[x1 + STUB, y1], [x1 + STUB, y2]]
-      : [[x1 + STUB, y1], [x1 + STUB, gap], [x2 - STUB, gap], [x2 - STUB, y2]];
-  const points: Point[] = [[x1, y1], ...bends, [x2 - 2, y2]];
-  const towards = ([x, y]: Point, [tx, ty]: Point, by: number): Point => [x + Math.sign(tx - x) * by, y + Math.sign(ty - y) * by];
-  const length = (a: Point, b: Point) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
-  const corners = bends.map((point, i) => {
-    const [before, after] = [points[i]!, points[i + 2]!];
-    const radius = Math.min(CORNER, length(before, point) / 2, length(point, after) / 2);
-    return `L${towards(point, before, radius)}Q${point} ${towards(point, after, radius)}`;
-  });
-  return `M${points[0]}${corners.join("")}L${points.at(-1)}`;
-}
-
-const arrowHead = ({ left, row }: Bar) => `M${left - 5},${(row + 0.5) * ROW - 3.5}l5,3.5l-5,3.5z`;
+/** Berapa hari ditambahkan setiap tepi garis waktu hampir tercapai, dan batas totalnya. */
+const MORE = 35;
+const MOST = 730;
+/** Lebar tepi yang membuat garis waktu bergulir sendiri, dan berapa lama kursor harus diam di situ dulu. */
+const EDGE = 40;
+const EDGE_WAIT = 400;
+/** Jari harus ditahan selama ini di balok, supaya menggulir tidak dikira menggeser jadwal. */
+const HOLD = 280;
 
 interface Props {
   tasks: GanttTask[];
+  /** Semua tugas sebelum disaring, supaya bentrok dengan tugas yang sedang disembunyikan tetap diketahui. */
+  everyTask?: GanttTask[];
   /** Pasangan "from menghalangi to". Garisnya hanya digambar kalau kedua baloknya tampil. */
   links?: { from: string; to: string }[];
+  columns?: Column[];
+  calendar: WorkCalendar;
   today: string;
+  /** id orang ke namanya. Tidak diisi di halaman klien. */
+  people?: Map<string, string>;
+  away?: AwayDay[];
   onOpen?: (id: string) => void;
-  /** Kalau diisi, balok bisa digeser dan ditarik ujungnya. */
-  onChange?: (id: string, dates: { startDate: string; dueDate: string }) => void;
+  /** Kalau diisi, jadwal bisa diatur langsung di sini. */
+  onChange?: (task: GanttTask, dates: Dates) => void;
+  onCreate?: (dates: Partial<Dates>) => void;
 }
 
-interface Dated {
-  task: GanttTask;
-  span: { start: string; end: string };
+/** id null = baris "Tugas baru". `grab` dan `at` dalam hari sejak hari ini, boleh pecahan. */
+interface Drag {
+  id: string | null;
+  part: Part;
+  original: Span;
+  grab: number;
+  at: number;
 }
+/** Sudah ditekan tapi belum tentu digeser. */
+interface Press {
+  x: number;
+  y: number;
+  touch: boolean;
+  start: Omit<Drag, "at"> | null;
+  scroll: { left: number; top: number };
+  pointerId: number;
+  timer?: number;
+}
+
+const stamp = (t: Dates) => `${t.startDate}|${t.dueDate}`;
+const movedBy = ({ part, grab, at }: Drag) => (part === "new" ? Math.floor(at) - Math.floor(grab) : Math.round(at - grab));
 
 export function Gantt(props: Props) {
-  const { tasks } = props;
-  const dated = useMemo(
-    () =>
-      tasks
-        .map((task) => ({ task, span: span(task) }))
-        .filter((r): r is Dated => r.span !== null)
-        .sort((a, b) => a.span.start.localeCompare(b.span.start) || a.span.end.localeCompare(b.span.end)),
-    [tasks],
-  );
-  if (!dated.length)
-    return (
-      <EmptyState title="Belum ada tugas yang dijadwalkan">
-        Isi tanggal mulai atau tenggat pada tugas, lalu tugas itu muncul di garis waktu.
-      </EmptyState>
-    );
-  return <Chart {...props} dated={dated} />;
+  if (!props.tasks.length && !props.onCreate)
+    return <EmptyState title="Belum ada tugas">Garis waktunya muncul setelah ada tugas yang dijadwalkan.</EmptyState>;
+  return <Chart {...props} />;
 }
 
-/** Terpisah, supaya ukuran dan posisi awalnya dihitung saat baloknya memang sudah ada. */
-function Chart({ tasks, dated, links = [], today, onOpen, onChange }: Props & { dated: Dated[] }) {
-  const [zoom, setZoom] = useState<Zoom>(() => (window.innerWidth < 640 ? "minggu" : "hari"));
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const [width, setWidth] = useState(0);
-  const scroller = useRef<HTMLDivElement>(null);
-  const moved = useRef(false);
+function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, today, people, away, onOpen, onChange, onCreate }: Props) {
+  const workdays = useMemo(() => readCalendar(calendar), [calendar]);
+  const [stored, setStored] = useStored<{ zoom: Zoom }>("karsa-skala-gantt", { zoom: window.innerWidth < 640 ? "minggu" : "hari" });
+  const zoom = stored.zoom in ZOOMS ? stored.zoom : "hari";
   const cell = ZOOMS[zoom];
+  const scroller = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const name = width > 0 && width < 640 ? 136 : 272;
 
-  const range = useMemo(() => ganttRange(tasks, today, Math.ceil(width / cell)), [tasks, today, width, cell]);
-  const days = useMemo(() => Array.from({ length: range.days }, (_, i) => addDays(range.start, i)), [range]);
-  const months = useMemo(() => {
-    const out: { month: string; from: number; count: number }[] = [];
-    days.forEach((day, i) => {
-      const last = out.at(-1);
-      if (last?.month === day.slice(0, 7)) last.count++;
-      else out.push({ month: day.slice(0, 7), from: i, count: 1 });
-    });
-    return out;
-  }, [days]);
-  const todayAt = diffDays(range.start, today);
-
+  // Rentangnya hanya boleh melebar selama halaman ini terbuka, supaya isinya tidak bergeser saat jadwal diubah.
+  const [pad, setPad] = useState({ before: 0, after: 0 });
+  const grown = useRef<Span | null>(null);
+  const base = useMemo(() => {
+    const now = ganttRange(tasks, today);
+    const old = grown.current;
+    return { start: old && old.start < now.start ? old.start : now.start, end: old && old.end > now.end ? old.end : now.end };
+  }, [tasks, today]);
   useEffect(() => {
+    grown.current = base;
+  }, [base]);
+  const start = addDays(base.start, -pad.before);
+  const todayAt = diffDays(start, today);
+  // Di skala kecil semuanya bisa muat sekaligus. Kanannya dilebihkan supaya hari ini tetap bisa digulir ke tepi kiri.
+  const days = Math.max(diffDays(start, base.end) + 1 + pad.after, Math.ceil((width - name) / cell) + Math.max(0, todayAt));
+  const x = useCallback((date: string) => diffDays(today, date) * cell, [today, cell]);
+
+  const order = useRef<RowOrder | undefined>(undefined);
+  const rows = useMemo(() => rowOrder(tasks, order.current), [tasks]);
+  useEffect(() => {
+    order.current = rows;
+  }, [rows]);
+  const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragging = useRef<Drag | null>(null);
+  const press = useRef<Press | null>(null);
+  const suppressClick = useRef(false);
+  const pointer = useRef(0);
+  /** Hasil geseran, dipakai sampai data yang baru tampil. */
+  const [settled, setSettled] = useState<{ id: string; span: Span; from: string } | null>(null);
+  const [hover, setHover] = useState<{ id: string | null; day: number } | null>(null);
+  const [hot, setHot] = useState<string | null>(null);
+  /** Bagian yang terlihat, dalam hari sejak hari ini. */
+  const [view, setView] = useState({ from: -Infinity, to: Infinity });
+
+  const spanOf = (task: GanttTask): Span | null => {
+    if (drag?.id === task.id) return dragSpan(drag.original, drag.part, movedBy(drag));
+    if (settled?.id === task.id && settled.from === stamp(task)) return settled.span;
+    return span(task);
+  };
+  useEffect(() => {
+    // Data barunya sudah datang. Kalau dibiarkan, geseran lama tampil lagi saat jadwalnya diurungkan.
+    setSettled((s) => {
+      const task = s && tasks.find((t) => t.id === s.id);
+      return s && task && s.from === stamp(task) ? s : null;
+    });
+  }, [tasks]);
+  /** Jadwal kalau harinya diklik. Yang sengaja ditaruh di hari libur dan hanya sehari, tetap di hari itu. */
+  const suggest = (task: GanttTask | undefined, day: string): Span => {
+    const length = guessDays(task?.estimateMin);
+    return { start: day, end: length === 1 ? day : workdays.finish(day, length) };
+  };
+
+  useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
+    setWidth(el.clientWidth);
     const observer = new ResizeObserver(() => setWidth(el.clientWidth));
     observer.observe(el);
     return () => observer.disconnect();
@@ -132,213 +174,771 @@ function Chart({ tasks, dated, links = [], today, onOpen, onChange }: Props & { 
 
   // Kurung kurawalnya wajib: di Chrome baru scrollTo() mengembalikan Promise, dan React mengira nilai
   // yang dikembalikan sebuah efek adalah fungsi pembersih. Tanpa ini, meninggalkan Gantt merusak halaman.
-  const showToday = () => {
-    scroller.current?.scrollTo({ left: Math.max(0, (todayAt - 5) * cell) });
+  /** Tujuan guliran halus yang belum sampai. */
+  const heading = useRef<string | null>(null);
+  const scrollToDay = (date: string, smooth = true, row?: number) => {
+    const el = scroller.current;
+    if (!el) return;
+    const glide = smooth && !calm();
+    heading.current = glide ? date : null;
+    const top = row === undefined ? null : row * ROW;
+    const hidden = top !== null && (top < el.scrollTop || top + ROW > el.scrollTop + el.clientHeight - HEADER);
+    el.scrollTo({
+      left: Math.max(0, (diffDays(start, date) - (zoom === "hari" ? 2 : 5)) * cell),
+      ...(hidden ? { top: Math.max(0, top - (el.clientHeight - HEADER) / 2) } : {}),
+      behavior: glide ? "smooth" : "instant",
+    });
   };
-  // Posisi awal: hari ini terlihat. Diulang hanya saat ganti skala.
-  useLayoutEffect(showToday, [zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Hari (sejak hari ini) yang harus tetap di titik `at` layar setelah skalanya diganti. */
+  const anchor = useRef<{ day: number; at: number } | null>(null);
+  const setZoom = (next: Zoom) => {
+    const el = scroller.current;
+    if (el) {
+      const at = (todayAt + 0.5) * cell - el.scrollLeft;
+      // Hari ini tetap di tempatnya selama terlihat. Kalau tidak, tanggal di tepi kiri yang dipertahankan.
+      anchor.current =
+        at >= 0 && at <= el.clientWidth - name ? { day: 0.5, at: Math.max(at, 1.5 * ZOOMS[next]) } : { day: el.scrollLeft / cell - todayAt, at: 0 };
+    }
+    setStored({ zoom: next });
+  };
+  const ready = width > 0;
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || !ready) return;
+    if (!anchor.current || heading.current) scrollToDay(heading.current ?? today, false);
+    else el.scrollLeft = (todayAt + anchor.current.day) * cell - anchor.current.at;
+  }, [zoom, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownStart = useRef(start);
+  useLayoutEffect(() => {
+    const added = diffDays(start, shownStart.current);
+    shownStart.current = start;
+    if (added && scroller.current) scroller.current.scrollLeft += added * cell;
+  }, [start, cell]);
 
-  const startDrag = (event: ReactPointerEvent, id: string, original: Drag["original"], part: Part) => {
-    if (!onChange || event.button !== 0 || event.pointerType === "touch") return;
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    moved.current = false;
-    setDrag({ id, part, originX: event.clientX, original, days: 0 });
+  const onScroll = () => {
+    const el = scroller.current;
+    if (!el) return;
+    const from = Math.floor(el.scrollLeft / cell) - todayAt;
+    const to = Math.floor((el.scrollLeft + el.clientWidth - name) / cell) - todayAt;
+    setView((v) => (v.from === from && v.to === to ? v : { from, to }));
+    setHover(null);
+    const right = el.scrollWidth - el.clientWidth - el.scrollLeft;
+    if (el.scrollLeft < 120 && pad.before < MOST) setPad((p) => ({ ...p, before: p.before + MORE }));
+    else if (right < 240 && pad.after < MOST) setPad((p) => ({ ...p, after: p.after + MORE }));
   };
-  const onDrag = (event: ReactPointerEvent) => {
-    if (!drag) return;
-    const by = Math.round((event.clientX - drag.originX) / cell);
-    if (by !== drag.days) {
-      moved.current = true;
-      setDrag({ ...drag, days: by });
+
+  /** Hari di bawah kursor, dalam pecahan hari sejak hari ini. */
+  const dayAt = (clientX: number) => {
+    const el = scroller.current!;
+    return (clientX - el.getBoundingClientRect().left - name + el.scrollLeft) / cell - todayAt;
+  };
+  const latest = useRef({ dayAt });
+  latest.current = { dayAt };
+
+  const update = (next: Drag | null) => {
+    dragging.current = next;
+    setDrag(next);
+  };
+  const begin = (from: Omit<Drag, "at">, clientX: number) => {
+    setHover(null);
+    update({ ...from, at: dayAt(clientX) });
+  };
+
+  // Selama digeser: garis waktu ikut bergulir kalau kursor sampai di tepi, dan halaman tidak ikut tergulir oleh jari.
+  const active = drag !== null;
+  useEffect(() => {
+    const el = scroller.current;
+    if (!active || !el) return;
+    let frame = 0;
+    let before = performance.now();
+    let arrived: number | null = null;
+    /** Pecahan piksel yang belum tergulir: `scrollLeft` membulatkannya, dan guliran pelan jadi tidak bergerak. */
+    let rest = 0;
+    const tick = (time: number) => {
+      const now = dragging.current;
+      if (!now) return;
+      const passed = Math.min(50, Math.max(0, time - before)) / 1000;
+      before = time;
+      const { left, right } = el.getBoundingClientRect();
+      const over = pointer.current - (right - EDGE);
+      const under = left + name + EDGE - pointer.current;
+      const side = over > 0 ? 1 : under > 0 && now.part !== "new" ? -1 : 0;
+      arrived = side ? (arrived ?? time) : null;
+      if (side && time - arrived! >= EDGE_WAIT) {
+        rest += side * edgeSpeed(Math.max(over, under) / EDGE) * cell * passed;
+        const step = Math.trunc(rest);
+        rest -= step;
+        if (step) {
+          el.scrollLeft += step;
+          update({ ...now, at: latest.current.dayAt(pointer.current) });
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    const hold = (e: TouchEvent) => e.preventDefault();
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      suppressClick.current = true;
+      press.current = null;
+      update(null);
+    };
+    el.addEventListener("touchmove", hold, { passive: false });
+    window.addEventListener("keydown", cancel, true);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener("touchmove", hold);
+      window.removeEventListener("keydown", cancel, true);
+    };
+  }, [active, name, cell]);
+
+  const commit = (task: GanttTask, part: Part, next: Span) => {
+    const dates = toDates(task, part, next);
+    if (stamp(dates) === stamp(task)) return;
+    setSettled({ id: task.id, span: next, from: stamp(task) });
+    onChange?.(task, dates);
+  };
+
+  const find = (target: EventTarget) => {
+    const el = target as HTMLElement;
+    const bar = el.closest<HTMLElement>("[data-bar]")?.dataset.bar;
+    const lane = el.closest<HTMLElement>("[data-lane]")?.dataset.lane;
+    const part = el.closest<HTMLElement>("[data-part]")?.dataset.part as Part | undefined;
+    // Baris kosong yang bisa diisi: tugas tanpa tanggal, atau baris "Tugas baru" (penandanya kosong).
+    const free = lane === "" ? null : lane && !bar && byId.get(lane) && !spanOf(byId.get(lane)!) ? lane : undefined;
+    return { bar: bar ? byId.get(bar) : undefined, part, free, lane };
+  };
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || press.current) return;
+    const touch = e.pointerType === "touch";
+    const { bar, part, free, lane } = find(e.target);
+    let start: Press["start"] = null;
+    if (bar && onChange) start = { id: bar.id, part: part ?? "move", original: spanOf(bar)!, grab: dayAt(e.clientX) };
+    else if (free !== undefined && (free === null ? onCreate : onChange) && !touch) {
+      const day = addDays(today, Math.floor(dayAt(e.clientX)));
+      start = { id: free, part: "new", original: { start: day, end: day }, grab: dayAt(e.clientX) };
+    } else if (touch || lane === undefined) return;
+    const el = scroller.current!;
+    pointer.current = e.clientX;
+    const now: Press = { x: e.clientX, y: e.clientY, touch, start, pointerId: e.pointerId, scroll: { left: el.scrollLeft, top: el.scrollTop } };
+    if (touch && start) {
+      const from = start;
+      now.timer = window.setTimeout(() => {
+        navigator.vibrate?.(12);
+        begin(from, now.x);
+      }, HOLD);
+    }
+    press.current = now;
+  };
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    pointer.current = e.clientX;
+    const now = dragging.current;
+    if (now) {
+      update({ ...now, at: dayAt(e.clientX) });
+      return;
+    }
+    const pressed = press.current;
+    if (!pressed) {
+      if (e.pointerType === "touch") return;
+      const { bar, free } = find(e.target);
+      const day = Math.floor(dayAt(e.clientX));
+      const can = free === null ? onCreate : onChange;
+      if (free !== undefined && can) setHover((h) => (h && h.id === free && h.day === day ? h : { id: free, day }));
+      else setHover(null);
+      setHot(bar?.id ?? null);
+      return;
+    }
+    const [dx, dy] = [e.clientX - pressed.x, e.clientY - pressed.y];
+    if (Math.hypot(dx, dy) < (pressed.touch ? 9 : 4)) return;
+    if (pressed.touch) {
+      clearTimeout(pressed.timer);
+      press.current = null;
+      return;
+    }
+    const el = scroller.current!;
+    if (!el.hasPointerCapture(pressed.pointerId)) el.setPointerCapture(pressed.pointerId);
+    suppressClick.current = true;
+    if (pressed.start) begin(pressed.start, e.clientX);
+    else {
+      // Menarik latar kosong = menggeser pandangan.
+      el.scrollLeft = pressed.scroll.left - dx;
+      el.scrollTop = pressed.scroll.top - dy;
     }
   };
-  const endDrag = () => {
-    if (!drag) return;
-    const next = dragSpan(drag.original, drag.part, drag.days);
-    if (next.start !== drag.original.start || next.end !== drag.original.end)
-      onChange?.(drag.id, { startDate: next.start, dueDate: next.end });
-    setDrag(null);
+
+  const release = (done: boolean) => {
+    clearTimeout(press.current?.timer);
+    press.current = null;
+    const now = dragging.current;
+    if (now) {
+      suppressClick.current = true;
+      update(null);
+      const next = dragSpan(now.original, now.part, movedBy(now));
+      const task = now.id === null ? undefined : byId.get(now.id);
+      if (done && task) commit(task, now.part, next);
+      else if (done && now.id === null) onCreate?.({ startDate: next.start, dueDate: next.end });
+    }
+    // Klik yang menyusul geseran bukan perintah membuka tugas.
+    setTimeout(() => (suppressClick.current = false), 0);
   };
 
-  const bars = dated.map(({ task, span: saved }, row) => {
-    const live = drag?.id === task.id ? dragSpan(drag.original, drag.part, drag.days) : saved;
-    const room = (diffDays(live.start, live.end) + 1) * cell;
-    return { task, saved, live, row, left: diffDays(range.start, live.start) * cell + 1, width: Math.max(room - 2, 5) };
-  });
-  const barOf = new Map(bars.map((bar) => [bar.task.id, bar]));
+  const onClick = (e: React.MouseEvent) => {
+    if (suppressClick.current) return;
+    const { bar, free } = find(e.target);
+    if (bar) onOpen?.(bar.id);
+    else if (free !== undefined && (free === null ? onCreate : onChange)) {
+      const day = addDays(today, Math.floor(dayAt(e.clientX)));
+      setHover(null);
+      if (free === null) onCreate?.({ startDate: day, dueDate: day });
+      else {
+        const task = byId.get(free)!;
+        commit(task, "new", suggest(task, day));
+      }
+    }
+  };
+
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    const { bar } = find(e.target);
+    if (!bar) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onOpen?.(bar.id);
+    }
+    const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!by || !onChange) return;
+    e.preventDefault();
+    const part = e.shiftKey ? "end" : "move";
+    commit(bar, part, dragSpan(spanOf(bar)!, part, by));
+  };
+
+  const list = [
+    ...rows.dated.map((id) => ({ id, group: false })),
+    ...(rows.undated.length ? [{ id: "", group: true }] : []),
+    ...rows.undated.map((id) => ({ id, group: false })),
+  ];
+  const undated = rows.undated.filter((id) => byId.get(id) && !spanOf(byId.get(id)!)).length;
+  const spans = new Map(tasks.map((t) => [t.id, spanOf(t)]));
+  const waits = findWaits(everyTask, links, spanOf);
+  const rowOf = new Map(list.map((r, i) => [r.id, i]));
+  const place = (id: string) => {
+    const s = spans.get(id);
+    const row = rowOf.get(id);
+    return s && row !== undefined ? { row, left: x(s.start) + 1, right: x(s.end) + cell - 1, span: s } : null;
+  };
   const arrows = links
     .flatMap(({ from, to }) => {
-      const [blocker, waiting] = [barOf.get(from), barOf.get(to)];
+      const [blocker, waiting] = [place(from), place(to)];
       if (!blocker || !waiting) return [];
-      return { blocker, waiting, early: !blocker.task.done && waiting.live.start < blocker.live.end };
+      return { key: `${from}-${to}`, to, blocker, waiting, early: !byId.get(from)!.done && waiting.span.start < blocker.span.end };
     })
     // Yang bermasalah digambar terakhir supaya tidak tertutup garis lain.
     .sort((a, b) => Number(a.early) - Number(b.early));
-  const early = new Set(arrows.filter((a) => a.early).map((a) => a.waiting.task.id)).size;
+  const clashing = tasks
+    .filter((t) => waits.get(t.id)?.clash)
+    .map((t) => t.id)
+    .sort((a, b) => spans.get(a)!.start.localeCompare(spans.get(b)!.start));
+  /** Bentrok yang terakhir didatangi. Baloknya disorot sebentar, bersama penjelasannya. */
+  const [visited, setVisited] = useState<string | null>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 4000);
+    return () => clearTimeout(timer);
+  }, [flash]);
+  const nextClash = () => {
+    const id = clashing[(clashing.indexOf(visited ?? "") + 1) % clashing.length];
+    if (!id) return;
+    setVisited(id);
+    setFlash(id);
+    scrollToDay(spans.get(id)!.start, true, rowOf.get(id));
+  };
 
-  const undated = tasks.length - dated.length;
+  const awayByDay = useMemo(() => {
+    if (!away?.length || !people) return undefined;
+    const map = new Map<string, string[]>();
+    for (const a of away) {
+      if (a.pending) continue;
+      for (let day = a.startDate; day <= a.endDate; day = addDays(day, 1))
+        if (workdays.works(day)) map.set(day, [...(map.get(day) ?? []), people.get(a.userId) ?? "Seseorang"]);
+    }
+    return map;
+  }, [away, people, workdays]);
+
+  const groupRow = useRef<HTMLDivElement>(null);
+  const reveal = useCallback((date: string) => latestScroll.current(date), []);
+  const latestScroll = useRef(scrollToDay);
+  latestScroll.current = scrollToDay;
+  const schedule = useCallback((id: string, next: Span) => latestCommit.current(id, next), []);
+  const latestCommit = useRef((_: string, __: Span) => {});
+  latestCommit.current = (id, next) => {
+    commit(byId.get(id)!, "new", next);
+    scrollToDay(next.start);
+  };
+
+  /** Balok yang sedang dipegang mengikuti kursor apa adanya; tanggal pasnya terlihat di keterangan dan di deret tanggal. */
+  const held = (() => {
+    if (!drag || drag.part === "new") return null;
+    const by = (drag.at - drag.grab) * cell;
+    const [first, last] = [x(drag.original.start), x(drag.original.end) + cell];
+    return {
+      left: drag.part === "end" ? first : drag.part === "start" ? Math.min(first + by, last - cell) : first + by,
+      right: drag.part === "start" ? last : drag.part === "end" ? Math.max(last + by, first + cell) : last + by,
+    };
+  })();
+  const ghost = hover && !drag ? { id: hover.id, ...suggest(hover.id ? byId.get(hover.id) : undefined, addDays(today, hover.day)) } : null;
+  const creating = drag?.id === null ? dragSpan(drag.original, "new", movedBy(drag)) : null;
+  const marked: Span | null = drag
+    ? (creating ?? spans.get(drag.id!) ?? null)
+    : ghost
+      ? { start: ghost.start, end: ghost.end }
+      : hot
+        ? (spans.get(hot) ?? null)
+        : null;
+  /** Keterangan tanggal di dekat balok yang digeser, atau di tempat yang akan diklik. */
+  const label = (() => {
+    const id = drag ? drag.id : ghost ? ghost.id : undefined;
+    if (id === undefined || !marked) return null;
+    const row = id === null ? list.length : rowOf.get(id);
+    if (row === undefined) return null;
+    const part = drag?.part ?? "new";
+    return {
+      row,
+      below: list[row - 1]?.group === true,
+      left: held?.left ?? x(marked.start),
+      right: part === "end" ? held!.right : null,
+      text: (id === null ? "Tugas baru · " : "") + spanText(marked, part, workdays),
+    };
+  })();
+  const icons = useMemo(() => new Map(columns.map((c) => [c.id, c])), [columns]);
+  const style = { "--nama": `${name}px`, "--nol": `${todayAt * cell}px` } as CSSProperties;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-1.5">
-        <Button variant="outline" size="sm" className="h-7" onClick={showToday}>
-          Hari ini
-        </Button>
-        <Segmented
-          label="Skala waktu"
-          value={zoom}
-          onChange={setZoom}
-          options={(Object.keys(ZOOMS) as Zoom[]).map((z) => ({ value: z, label: ZOOM_LABEL[z] }))}
-        />
-        {undated > 0 && <span className="text-muted-foreground text-xs">{undated} tugas belum punya tanggal</span>}
-        {early > 0 && <span className="text-destructive text-xs">{early} tugas mulai sebelum yang ditunggunya selesai</span>}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 max-sm:gap-x-1">
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" className="h-7 pointer-coarse:h-10" onClick={() => scrollToDay(today)}>
+            Hari ini
+          </Button>
+          <Segmented
+            label="Skala waktu"
+            value={zoom}
+            onChange={setZoom}
+            options={(Object.keys(ZOOMS) as Zoom[]).map((z) => ({ value: z, label: ZOOM_LABEL[z] }))}
+          />
+        </div>
+        {undated > 0 && onChange && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-brand h-7 px-2 text-xs has-[>svg]:px-2 max-sm:has-[>svg]:px-1.5 pointer-coarse:h-10"
+            onClick={() => groupRow.current?.scrollIntoView({ block: "start", behavior: calm() ? "instant" : "smooth" })}
+          >
+            <CalendarPlus /> {undated}
+            <span className="max-sm:sr-only">belum dijadwalkan</span>
+          </Button>
+        )}
+        {clashing.length > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="text-destructive h-7 px-2 text-xs has-[>svg]:px-2 max-sm:has-[>svg]:px-1.5 pointer-coarse:h-10"
+            title="Mulai sebelum tugas yang ditunggunya selesai. Klik untuk mendatanginya satu per satu."
+            onClick={nextClash}
+          >
+            <TriangleAlert /> {clashing.length}
+            <span className="max-sm:sr-only">jadwal bentrok</span>
+          </Button>
+        )}
+        <Legend away={zoom !== "bulan" && Boolean(away?.length)} />
       </div>
 
-      <div className="thin-scroll flex min-h-0 flex-1 overflow-y-auto">
-        <div className="w-32 shrink-0 border-r sm:w-60">
-          <div className="bg-background sticky top-0 z-20 flex h-12 items-end border-b px-3 pb-1.5">
-            <span className="text-muted-foreground text-xs">Tugas</span>
+      <div
+        ref={scroller}
+        onScroll={onScroll}
+        onScrollEnd={() => (heading.current = null)}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={() => release(true)}
+        onPointerCancel={() => release(false)}
+        onPointerLeave={() => {
+          setHover(null);
+          setHot(null);
+        }}
+        onClick={onClick}
+        onKeyDown={onKeyDown}
+        onContextMenu={(e) => press.current?.touch && e.preventDefault()}
+        className={cn(
+          "thin-scroll isolate min-h-0 flex-1 overflow-auto overscroll-x-contain select-none",
+          drag && (drag.part === "move" ? "**:cursor-grabbing!" : "**:cursor-ew-resize!"),
+        )}
+        style={style}
+      >
+        <div className="relative flex min-h-full flex-col" style={{ width: name + days * cell }}>
+          <div className="bg-background sticky top-0 z-30 flex shrink-0 border-b" style={{ height: HEADER }}>
+            <div className="bg-background sticky left-0 z-10 flex w-(--nama) shrink-0 items-end border-r px-3 pb-2">
+              <span className="text-muted-foreground text-xs">Tugas</span>
+            </div>
+            <div className="relative flex-1">
+              <HeaderRange start={start} span={marked} zoom={zoom} />
+              <GanttHeader start={start} days={days} zoom={zoom} today={today} workdays={workdays} away={awayByDay} />
+            </div>
           </div>
-          {dated.map(({ task }) => {
-            const content = (
-              <>
-                {task.code && (
-                  <span className="text-muted-foreground hidden w-14 shrink-0 truncate text-xs sm:block">
-                    {task.code}
-                  </span>
-                )}
-                <span className={cn("truncate text-[13px]", task.done && "text-muted-foreground")}>{task.title}</span>
-                {task.blocked && <Waiting brief className="ml-auto" />}
-              </>
-            );
-            const style = "flex w-full items-center gap-2 border-b px-3 text-left";
-            return onOpen ? (
-              <button
-                key={task.id}
-                type="button"
-                onClick={() => onOpen(task.id)}
-                className={cn(style, "hover:bg-accent/60")}
-                style={{ height: ROW }}
-              >
-                {content}
-              </button>
-            ) : (
-              <div key={task.id} className={style} style={{ height: ROW }}>
-                {content}
-              </div>
-            );
-          })}
-        </div>
 
-        <div ref={scroller} className="thin-scroll min-w-0 flex-1 overflow-x-auto overflow-y-clip">
-          <div className="relative" style={{ width: range.days * cell }}>
-            <div className="relative h-12 border-b">
-              {months.map((m) => (
-                <span
-                  key={m.month}
-                  className="absolute top-1.5 truncate border-l pl-2 text-xs font-medium whitespace-nowrap"
-                  style={{ left: m.from * cell, width: m.count * cell }}
-                >
-                  {m.count * cell > 60 && monthName(m.month)}
-                </span>
-              ))}
-              {days.map((day, i) => {
-                const show = zoom === "hari" || (zoom === "minggu" && weekday(day) === 1);
-                if (!show) return null;
-                return (
-                  <span
-                    key={day}
-                    className={cn(
-                      "text-muted-foreground absolute bottom-1 text-center text-[11px] tabular-nums",
-                      day === today && "text-foreground font-semibold",
-                    )}
-                    style={{ left: i * cell, width: cell }}
-                  >
-                    {Number(day.slice(8))}
-                  </span>
-                );
-              })}
+          <div className="relative flex flex-1 flex-col">
+            <div aria-hidden className="absolute inset-y-0 right-0 left-(--nama)">
+              <DaysOff start={start} days={days} zoom={zoom} workdays={workdays} />
+              <span className="bg-brand absolute inset-y-0 w-px" style={{ left: (todayAt + 0.5) * cell }} />
             </div>
-
-            <div className="absolute inset-x-0 top-12 bottom-0" aria-hidden>
-              {zoom !== "bulan" &&
-                days.map((day, i) =>
-                  weekday(day) % 6 === 0 ? (
-                    <span key={day} className="bg-lane absolute inset-y-0" style={{ left: i * cell, width: cell }} />
-                  ) : null,
-                )}
-              <span className="bg-destructive absolute inset-y-0 w-px" style={{ left: (todayAt + 0.5) * cell }} />
-            </div>
-
+            {label && <SpanLabel {...label} origin={todayAt * cell} scroller={scroller} name={name} />}
             {arrows.length > 0 && (
-              <svg
-                aria-hidden
-                className="pointer-events-none absolute top-12 left-0 overflow-visible"
-                width={range.days * cell}
-                height={bars.length * ROW}
-              >
-                {arrows.map(({ blocker, waiting, early: wrong }) => (
-                  <g key={`${blocker.task.id}-${waiting.task.id}`} className={wrong ? "text-destructive" : "text-muted-foreground opacity-70"}>
-                    <path d={linkPath(blocker, waiting)} fill="none" stroke="currentColor" strokeWidth={1.25} />
-                    <path d={arrowHead(waiting)} fill="currentColor" />
+              <svg aria-hidden className="pointer-events-none absolute top-0 left-[calc(var(--nama)+var(--nol))] z-[4] overflow-visible" width={1} height={1}>
+                {arrows.map(({ key, blocker, waiting, early: wrong }) => (
+                  <g key={key} className={wrong ? "text-destructive" : "text-muted-foreground opacity-70"}>
+                    <path d={linkPath(blocker, waiting, ROW)} fill="none" stroke="currentColor" strokeWidth={1.25} />
+                    <path d={arrowHead(waiting, ROW)} fill="currentColor" />
                   </g>
                 ))}
               </svg>
             )}
 
-            {bars.map(({ task, saved, live, left, width: barWidth }) => {
-              const late = !task.done && live.end < today;
-              const state = `${task.done ? ", selesai" : late ? ", lewat tenggat" : ""}${task.blocked ? ", menunggu tugas lain selesai" : ""}`;
-              const label = `${task.title}, ${dateRange(live.start, live.end)}${state}`;
-              return (
-                <div key={task.id} className="relative border-b" style={{ height: ROW }}>
-                  <div
-                    role={onOpen ? "button" : "img"}
-                    tabIndex={onOpen ? 0 : undefined}
-                    aria-label={label}
-                    title={`${task.title}\n${longDate(live.start)} – ${longDate(live.end)}`}
-                    onClick={() => !moved.current && onOpen?.(task.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") onOpen?.(task.id);
-                    }}
-                    onPointerDown={(e) => startDrag(e, task.id, saved, "move")}
-                    onPointerMove={onDrag}
-                    onPointerUp={endDrag}
-                    onPointerCancel={() => setDrag(null)}
-                    className={cn(
-                      "group focus-visible:ring-ring/50 absolute top-2 flex h-6 items-center rounded-md outline-none select-none focus-visible:ring-[3px]",
-                      task.done ? "bg-ok/25 text-foreground" : late ? "bg-destructive/25" : "bg-info/30",
-                      onChange && "cursor-grab active:cursor-grabbing",
-                    )}
-                    style={{ left, width: barWidth }}
-                  >
-                    <span
-                      className={cn(
-                        "h-full w-1 shrink-0 rounded-l-md",
-                        task.done ? "bg-ok" : late ? "bg-destructive" : "bg-info",
+            {list.map(({ id, group }) => {
+              if (group)
+                return (
+                  <div key="belum" ref={groupRow} className="relative flex border-b" style={{ height: ROW, scrollMarginTop: HEADER }}>
+                    <div className="bg-muted sticky left-0 z-10 -mb-px flex items-center gap-2 border-b px-3 text-xs" style={{ width: width || "100%" }}>
+                      <span className="font-medium">{undated ? "Belum dijadwalkan" : "Baru dijadwalkan"}</span>
+                      {undated > 0 && <span className="text-muted-foreground tabular-nums">{undated}</span>}
+                      {undated > 0 && rows.undated.length > undated && (
+                        <span className="text-muted-foreground whitespace-nowrap">· {rows.undated.length - undated} baru dijadwalkan</span>
                       )}
-                    />
-                    {barWidth > 68 && <span className="truncate px-1.5 text-xs">{task.title}</span>}
-                    {onChange && (
-                      <>
-                        <span
-                          onPointerDown={(e) => startDrag(e, task.id, saved, "start")}
-                          className="absolute inset-y-0 left-0 w-2 cursor-ew-resize"
-                        />
-                        <span
-                          onPointerDown={(e) => startDrag(e, task.id, saved, "end")}
-                          className="group-hover:bg-foreground/20 absolute inset-y-0 right-0 w-2 cursor-ew-resize rounded-r-md"
-                        />
-                      </>
+                      {onChange && undated > 0 && (
+                        <span className="text-muted-foreground hidden sm:inline">
+                          <span className="pointer-coarse:hidden">· klik harinya, atau tarik untuk beberapa hari</span>
+                          <span className="hidden pointer-coarse:inline">· ketuk harinya di baris tugas</span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              const task = byId.get(id);
+              if (!task) return null;
+              const own = drag?.id === id ? drag : null;
+              const now = spans.get(id) ?? null;
+              const left = own && held ? held.left : now ? x(now.start) : 0;
+              const right = own && held ? held.right : now ? x(now.end) + cell : 0;
+              const wait = waits.get(id);
+              return (
+                <Row
+                  key={id}
+                  task={task}
+                  child={Boolean(task.parentId && byId.has(task.parentId))}
+                  column={task.columnId ? icons.get(task.columnId) : undefined}
+                  zoom={zoom}
+                  start={now?.start ?? null}
+                  end={now?.end ?? null}
+                  left={left}
+                  width={right - left}
+                  part={own?.part ?? null}
+                  off={now && diffDays(today, now.end) < view.from ? "left" : now && diffDays(today, now.start) > view.to ? "right" : null}
+                  ghostStart={ghost?.id === id ? ghost.start : null}
+                  ghostEnd={ghost?.id === id ? ghost.end : null}
+                  flash={flash === id}
+                  waiting={wait ? listOf(wait.titles) : null}
+                  clash={wait?.clash && now ? `Mulai ${shortDate(now.start)}, padahal ${wait.clash.title} baru selesai ${shortDate(wait.clash.end)}` : null}
+                  today={today}
+                  workdays={workdays}
+                  people={people}
+                  away={away}
+                  canEdit={onChange !== undefined}
+                  onOpen={onOpen}
+                  onReveal={reveal}
+                  onSchedule={schedule}
+                />
+              );
+            })}
+
+            {onCreate && (
+              <div className="group/row relative flex border-b" style={{ height: ROW }}>
+                <div className="bg-background group-hover/row:bg-accent sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b px-1.5">
+                  <Button variant="ghost" size="sm" className="text-muted-foreground w-full justify-start px-1.5 text-[13px] font-normal" onClick={() => onCreate({})}>
+                    <Plus /> Tugas baru
+                  </Button>
+                </div>
+                <div data-lane="" className="relative flex-1 cursor-copy">
+                  <div className="absolute inset-y-0 left-(--nol)">
+                    {(creating ?? (ghost?.id === null ? ghost : null)) && (
+                      <Ghost span={creating ?? ghost!} left={x((creating ?? ghost!).start)} cell={cell} />
                     )}
                   </div>
                 </div>
-              );
-            })}
+              </div>
+            )}
+            <div aria-hidden className="relative flex flex-1">
+              <div className="bg-background sticky left-0 z-10 w-(--nama) border-r" />
+            </div>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+function Legend({ away }: { away: boolean }) {
+  const item = "text-muted-foreground inline-flex items-center gap-1.5 text-xs";
+  return (
+    <div className="ml-auto hidden items-center gap-4 lg:flex" aria-hidden>
+      <span className={item}>
+        <span className="bg-foreground/10 size-3 rounded-[3px]" /> Akhir pekan
+      </span>
+      <span className={item}>
+        <span className="bg-destructive/20 size-3 rounded-[3px]" /> Hari libur
+      </span>
+      {away && (
+        <span className={item}>
+          <span className="bg-info h-0.5 w-3 rounded-full" /> Ada yang cuti
+        </span>
+      )}
+    </div>
+  );
+}
+
+const plural = (n: number) => `${n} hari kerja`;
+
+const listOf = (titles: string[]) => titles.slice(0, 2).join(", ") + (titles.length > 2 ? `, dan ${titles.length - 2} lainnya` : "");
+
+/** "28 Des – 31 Des · 4 hari kerja", dengan tambahan kalau tanggalnya kena hari libur. */
+function spanText(s: Span, part: Part, workdays: Workdays): string {
+  const dates = part === "start" ? `Mulai ${mediumDate(s.start)}` : part === "end" ? `Tenggat ${mediumDate(s.end)}` : dateRange(s.start, s.end);
+  const why = (day: string) => (workdays.works(day) ? null : workdays.holiday(day) ? "hari libur" : "akhir pekan");
+  if (s.start === s.end && why(s.start)) return `${dates} · ${why(s.start)}`;
+  return `${dates} · ${plural(workdays.count(s.start, s.end))}${why(s.start) || why(s.end) ? " · kena libur" : ""}`;
+}
+
+/** Tempat jadwal akan jatuh kalau diklik atau dilepas sekarang. */
+const Ghost = ({ span: s, left, cell }: { span: Span; left: number; cell: number }) => (
+  <div
+    className="border-brand bg-brand/15 pointer-events-none absolute top-2 z-[8] h-6 rounded-md border border-dashed"
+    style={{ left: left + 1, width: daysIn(s) * cell - 2 }}
+  />
+);
+
+interface SpanLabelProps {
+  row: number;
+  /** Baris di atasnya judul kelompok, yang akan menutupinya. */
+  below: boolean;
+  /** Tepi balok, dihitung dari hari ini. `right` diisi kalau yang ditarik ujung kanannya. */
+  left: number;
+  right: number | null;
+  text: string;
+  origin: number;
+  scroller: RefObject<HTMLDivElement | null>;
+  name: number;
+}
+/** Selalu utuh di dalam layar: bergeser menjauhi tepi, dan pindah ke bawah balok kalau atasnya tertutup deret tanggal. */
+function SpanLabel({ row, below, left, right, text, origin, scroller, name }: SpanLabelProps) {
+  const box = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const [el, view] = [box.current, scroller.current];
+    if (!el || !view) return;
+    el.style.maxWidth = `${view.clientWidth - name - 12}px`;
+    const [from, to] = [view.scrollLeft + 4, view.scrollLeft + view.clientWidth - name - el.offsetWidth - 6];
+    const at = origin + (right === null ? left : right - el.offsetWidth);
+    const above = row * ROW + 4 - el.offsetHeight;
+    el.style.transform = `translate(${Math.round(Math.max(from, Math.min(to, at)))}px, ${below || above < view.scrollTop ? row * ROW + 36 : above}px)`;
+  });
+  return (
+    <span
+      ref={box}
+      className="bg-foreground text-background pointer-events-none absolute top-0 left-(--nama) z-[9] w-max rounded px-1.5 py-0.5 text-[11px] text-pretty tabular-nums"
+    >
+      {text}
+    </span>
+  );
+}
+
+interface RowProps {
+  task: GanttTask;
+  child: boolean;
+  column: Column | undefined;
+  zoom: Zoom;
+  start: string | null;
+  end: string | null;
+  left: number;
+  width: number;
+  /** Bagian yang sedang digeser. */
+  part: Part | null;
+  /** Baloknya ada di luar pandangan, di sisi ini. */
+  off: "left" | "right" | null;
+  ghostStart: string | null;
+  ghostEnd: string | null;
+  flash: boolean;
+  /** Judul tugas yang ditunggu. */
+  waiting: string | null;
+  /** Kenapa jadwalnya bentrok. */
+  clash: string | null;
+  today: string;
+  workdays: Workdays;
+  people: Map<string, string> | undefined;
+  away: AwayDay[] | undefined;
+  canEdit: boolean;
+  onOpen: ((id: string) => void) | undefined;
+  onReveal: (date: string) => void;
+  onSchedule: (id: string, span: Span) => void;
+}
+
+const Row = memo(function Row(props: RowProps) {
+  const { task, child, column, zoom, start, end, left, width, part, off, ghostStart, ghostEnd, clash, workdays, canEdit, onOpen, onReveal, onSchedule } = props;
+  const cell = ZOOMS[zoom];
+  const title = (
+    <>
+      {child && <CornerDownRight className="text-muted-foreground -mr-1 ml-1 size-3 shrink-0" aria-label="Subtugas" />}
+      {column && <ColumnGlyph icon={column.icon} className="size-3.5" />}
+      <span className={cn("line-clamp-2 min-w-0 flex-1 text-xs leading-tight sm:line-clamp-1 sm:text-[13px]", task.done && "text-muted-foreground")}>{task.title}</span>
+      {clash ? (
+        <span title={clash} className="text-destructive hidden sm:inline-flex">
+          <TriangleAlert className="size-3.5" aria-label={clash} />
+        </span>
+      ) : (
+        task.blocked && !task.done && <Waiting brief className="hidden sm:inline-flex" />
+      )}
+      {task.assigneeIds && task.assigneeIds.length > 0 && (
+        <span className="hidden sm:block">
+          <AvatarStack ids={task.assigneeIds} max={2} />
+        </span>
+      )}
+    </>
+  );
+  const name = "flex h-full min-w-0 flex-1 items-center gap-2 pl-2.5 text-left sm:pl-3";
+  return (
+    <div className="group/row relative flex border-b" style={{ height: ROW }}>
+      {/* Menutupi juga garis bawah barisnya; kalau tidak, garis panah yang lewat di belakang terlihat sebagai titik. */}
+      <div className="bg-background group-hover/row:bg-accent sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b pr-2 transition-colors">
+        {onOpen ? (
+          <button type="button" title={task.title} onClick={() => onOpen(task.id)} className={cn(name, "focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px] focus-visible:ring-inset")}>
+            {title}
+          </button>
+        ) : (
+          <div title={task.title} className={name}>
+            {title}
+          </div>
+        )}
+        {!start && canEdit && (
+          <RangePicker workdays={workdays} onChange={(next) => onSchedule(task.id, next)}>
+            <Button variant="ghost" size="icon-xs" className="text-brand ml-1" aria-label={`Jadwalkan ${task.title}`} title="Pilih tanggalnya">
+              <CalendarPlus className="size-4" />
+            </Button>
+          </RangePicker>
+        )}
+      </div>
+      <div data-lane={task.id} className={cn("group-hover/row:bg-accent/40 relative flex flex-1 items-center", !start && canEdit && "cursor-copy")}>
+        <div className="absolute inset-y-0 left-(--nol)">
+          {ghostStart && ghostEnd && <Ghost span={{ start: ghostStart, end: ghostEnd }} left={diffDays(props.today, ghostStart) * cell} cell={cell} />}
+          {start && end && (part === "new" ? <Ghost span={{ start, end }} left={left} cell={cell} /> : <BarView key={zoom} {...props} start={start} end={end} left={left} width={width} />)}
+        </div>
+        {off && start && (
+          <Button
+            variant="outline"
+            size="icon-xs"
+            className={cn(
+              "text-muted-foreground bg-background z-[6] rounded-full shadow-none pointer-coarse:size-8",
+              off === "left" ? "sticky left-[calc(var(--nama)+8px)]" : "sticky right-2 ml-auto",
+            )}
+            aria-label={`Ke jadwal ${task.title}, ${dateRange(start, end!)}`}
+            title={dateRange(start, end!)}
+            onClick={() => onReveal(start)}
+          >
+            {off === "left" ? <ChevronLeft /> : <ChevronRight />}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+});
+
+/** "Tenggat jatuh di hari libur (Natal)", kalau memang begitu. */
+function offDayNote(start: string, end: string, workdays: Workdays): string | null {
+  const why = (day: string) => {
+    const holiday = workdays.holiday(day);
+    return holiday ? `hari libur (${holiday})` : "akhir pekan";
+  };
+  if (!workdays.works(end)) return `Tenggatnya jatuh di ${why(end)}`;
+  if (!workdays.works(start)) return `Mulainya jatuh di ${why(start)}`;
+  return null;
+}
+
+function BarView({ task, column, start, end, left, width, part, flash, waiting, clash, today, workdays, people, away, canEdit, onOpen }: RowProps & { start: string; end: string }) {
+  const [tip, setTip] = useState(false);
+  const late = !task.done && end < today;
+  const work = workdays.count(start, end);
+  const total = task.subtaskTotal ?? 0;
+  const done = total ? (task.subtaskDone ?? 0) / total : 0;
+  const note = offDayNote(start, end, workdays);
+  const missing = (away ?? []).filter((a) => !a.pending && task.assigneeIds?.includes(a.userId) && a.startDate <= end && a.endDate >= start);
+  const tone = task.done ? "bg-ok/25" : late ? "bg-destructive/25" : "bg-info/28";
+  const solid = task.done ? "bg-ok" : late ? "bg-destructive" : "bg-info";
+  const label = `${task.title}, ${dateRange(start, end)}, ${plural(work)}${task.done ? ", selesai" : late ? ", lewat tenggat" : ""}${clash ? `, bentrok: ${clash}` : task.blocked ? ", menunggu tugas lain selesai" : ""}`;
+  // Balok sempit: pegangannya diletakkan di luar, supaya tengahnya tetap bisa dipakai memindah.
+  const grip = width < 34 ? "w-3" : "w-2.5";
+  return (
+    <Tooltip open={(tip || flash) && !part} onOpenChange={setTip}>
+      <TooltipTrigger asChild>
+        <div
+          data-bar={task.id}
+          data-tugas={task.id}
+          role={onOpen ? "button" : "img"}
+          tabIndex={onOpen ? 0 : undefined}
+          aria-label={label}
+          aria-description={canEdit ? "Panah kiri atau kanan memindah satu hari, Shift dan panah mengubah tenggatnya" : undefined}
+          className={cn(
+            "group/bar focus-visible:ring-ring/50 absolute top-2 z-[5] h-6 rounded-md outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-[3px]",
+            canEdit && "cursor-grab",
+            flash && "ring-destructive ring-2",
+            part ? "z-[7] shadow-lg" : "transition-[left,width,box-shadow] duration-200 ease-[cubic-bezier(0.2,0,0,1)]",
+          )}
+          style={{ left: left + 1, width: Math.max(width - 2, 5) }}
+        >
+          <div className="bg-background absolute inset-0 rounded-md" />
+          <div className={cn("absolute inset-0 flex items-center overflow-clip rounded-md", tone)}>
+            {done > 0 && done < 1 && <span className={cn("absolute inset-y-0 left-0 opacity-25", solid)} style={{ width: `${done * 100}%` }} />}
+            <span className={cn("h-full w-1 shrink-0", solid)} />
+            {width > 64 && (
+              <span className="sticky left-[calc(var(--nama)+4px)] min-w-0 truncate px-1.5 text-xs">
+                {task.title}
+                {total > 0 && width > 150 && <span className="text-muted-foreground"> {task.subtaskDone}/{total}</span>}
+              </span>
+            )}
+          </div>
+          {canEdit && (
+            <>
+              <span data-part="start" className={cn("absolute inset-y-0 z-1 cursor-ew-resize", grip, width < 34 ? "-left-2" : "left-0")} />
+              <span data-part="end" className={cn("group/ujung absolute inset-y-0 z-1 flex cursor-ew-resize items-center justify-center", grip, width < 34 ? "-right-2" : "right-0")}>
+                <span className="bg-foreground/35 h-3 w-0.5 rounded-full opacity-0 transition-opacity group-hover/bar:opacity-100 pointer-coarse:opacity-100" />
+              </span>
+            </>
+          )}
+        </div>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={4} className="max-w-72 space-y-0.5">
+        <p className="font-medium">{task.title}</p>
+        <p>{start === end ? mediumDate(start) : `${mediumDate(start)} – ${mediumDate(end)}`}</p>
+        <p>
+          {plural(work)}
+          {column && ` · ${column.name}`}
+          {total > 0 && ` · subtugas ${task.subtaskDone}/${total}`}
+        </p>
+        {people && task.assigneeIds && task.assigneeIds.length > 0 && <p>{task.assigneeIds.map((id) => people.get(id) ?? "Seseorang").join(", ")}</p>}
+        {late && <p>Lewat {diffDays(end, today)} hari</p>}
+        {clash ? <p className="font-medium">Bentrok: {clash}</p> : task.blocked && !task.done && <p>Menunggu {waiting ?? "tugas lain"} selesai</p>}
+        {note && !task.done && <p>{note}</p>}
+        {missing.map((a) => (
+          <p key={`${a.userId}-${a.startDate}`}>
+            {people?.get(a.userId) ?? "Seseorang"} tidak masuk {a.startDate === a.endDate ? shortDate(a.startDate) : dateRange(a.startDate, a.endDate)}
+          </p>
+        ))}
+      </TooltipContent>
+    </Tooltip>
   );
 }

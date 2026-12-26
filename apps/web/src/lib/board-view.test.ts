@@ -1,6 +1,6 @@
 import type { TaskCard } from "@karsa/shared";
 import { describe, expect, it } from "vitest";
-import { calendarDays, DEFAULT_VIEW, dragSpan, ganttRange, NOBODY, visibleTasks } from "./board-view";
+import { calendarDays, DEFAULT_VIEW, NOBODY, visibleTasks } from "./board-view";
 
 const task = (over: Partial<TaskCard>): TaskCard => ({
   id: over.title ?? "x",
@@ -43,20 +43,6 @@ describe("saringan", () => {
   it("mengurutkan tenggat dengan yang kosong di akhir", () =>
     expect(titles(tasks, { sort: "due" })).toEqual(["beres", "lewat", "nanti", "anak"]));
   it("mencari lewat kode", () => expect(titles(tasks, {}, "wk-1")).toHaveLength(4));
-});
-
-describe("Gantt", () => {
-  it("selalu memuat hari ini", () => {
-    const range = ganttRange([{ startDate: "2027-01-10", dueDate: "2027-01-20" }], today, 10);
-    expect(range.start).toBe("2026-12-21");
-    expect(range.days).toBe(40);
-  });
-  it("ujung balok tidak bisa melewati ujung lainnya", () => {
-    const bar = { start: "2026-12-10", end: "2026-12-12" };
-    expect(dragSpan(bar, "start", 9)).toEqual({ start: "2026-12-12", end: "2026-12-12" });
-    expect(dragSpan(bar, "end", -9)).toEqual({ start: "2026-12-10", end: "2026-12-10" });
-    expect(dragSpan(bar, "move", 25)).toEqual({ start: "2027-01-04", end: "2027-01-06" });
-  });
 });
 
 it("kalender mulai hari Senin", () => {

@@ -8,6 +8,7 @@ import type {
   Priority,
   RepeatRule,
   WorkMode,
+  WorkPlace,
 } from "@karsa/shared";
 import { isNull, sql } from "drizzle-orm";
 import {
@@ -42,6 +43,7 @@ export const settings = pgTable("settings", {
   workDays: jsonb("work_days").$type<number[]>().notNull().default([1, 2, 3, 4, 5]),
   /** Hari kerja sebelum diganti, supaya rekap bulan lalu tidak ikut berubah. */
   pastWorkDays: jsonb("past_work_days").$type<PastWorkDays[]>().notNull().default([]),
+  workPlace: text("work_place").$type<WorkPlace>().notNull().default("wfh"),
   officeLat: doublePrecision("office_lat"),
   officeLng: doublePrecision("office_lng"),
   officeRadiusM: integer("office_radius_m").notNull().default(150),

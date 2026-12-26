@@ -6,6 +6,7 @@ import postgres from "postgres";
 import { openDb, type DbHandle } from "./db.ts";
 import { openStorages } from "./lib/storage.ts";
 import type { AppOptions } from "./routes/env.ts";
+import { holidays } from "./schema.ts";
 
 export const PASSWORD = "rahasia-123";
 
@@ -59,7 +60,7 @@ function createSession(app: TestApp["app"]) {
  * Biasanya PGlite di memori. Isi TEST_PG_URL (alamat server Postgres percobaan) untuk menguji di Postgres sungguhan;
  * setiap aplikasi tes membuat database sendiri di sana dan menghapusnya lagi.
  */
-async function openTestDb(): Promise<DbHandle> {
+export async function openTestDb(): Promise<DbHandle> {
   const server = process.env.TEST_PG_URL;
   if (!server) return openDb({});
   const name = `karsa_tes_${randomBytes(6).toString("hex")}`;
@@ -101,8 +102,11 @@ export async function startTestApp(overrides: Partial<AppOptions> = {}): Promise
     name: "Andi",
     email: "andi@contoh.test",
     password: PASSWORD,
+    workPlace: "campuran",
     ...(options.setupCode ? { code: options.setupCode } : {}),
   });
+  // Tanggal merah sungguhan akan menggeser hitungan di tes lain. Pengisiannya diuji sendiri.
+  await handle.db.delete(holidays);
   return Object.assign(test, {
     handle,
     options,

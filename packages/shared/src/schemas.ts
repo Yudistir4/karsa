@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LEAVE_TYPES, WORK_MODES } from "./attendance.ts";
+import { LEAVE_TYPES, WORK_MODES, WORK_PLACES } from "./attendance.ts";
 import { COLUMN_ICONS, LABEL_COLORS, PERMISSIONS, PRIORITIES, REPEAT_UNITS, TASK_LINKS } from "./options.ts";
 import { isDate } from "./time.ts";
 
@@ -17,6 +17,7 @@ export const setupInput = z.object({
   name: text(80, "Nama"),
   email,
   password,
+  workPlace: z.enum(WORK_PLACES).default("wfh"),
   code: z.string().trim().max(100).optional(),
 });
 export const loginInput = z.object({ email, password: z.string().min(1, "Kata sandi wajib diisi").max(200) });
@@ -73,6 +74,7 @@ export const settingsInput = z.object({
   workEnd: time.optional(),
   lateToleranceMin: z.number().int().min(0).max(240).optional(),
   workDays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  workPlace: z.enum(WORK_PLACES).optional(),
   officeLat: z.number().min(-90).max(90).nullable().optional(),
   officeLng: z.number().min(-180).max(180).nullable().optional(),
   officeRadiusM: z.number().int().min(20).max(5000).optional(),
@@ -203,6 +205,7 @@ const coords = {
   accuracyM: z.number().min(0).max(1_000_000).optional(),
 };
 export const checkInInput = z.object({
+  /** Hanya dipakai kalau tempat kerja timnya campuran. */
   mode: z.enum(WORK_MODES).default("kantor"),
   note: z.string().trim().max(300).default(""),
   ...coords,
@@ -218,8 +221,9 @@ export const correctionInput = z
     note: text(300, "Alasan perbaikan"),
   })
   .refine((v) => !v.checkOut || v.checkOut !== v.checkIn, { message: "Jam pulang sama dengan jam masuk", path: ["checkOut"] });
+/** userId: dicatatkan untuk orang lain oleh yang berhak memutuskan izin. Kosong = untuk diri sendiri. */
 export const leaveInput = z
-  .object({ leaveTypeId: id, startDate: date, endDate: date, reason: text(500, "Alasan") })
+  .object({ userId: id.optional(), leaveTypeId: id, startDate: date, endDate: date, reason: text(500, "Alasan") })
   .refine((v) => v.endDate >= v.startDate, { message: "Tanggal selesai sebelum tanggal mulai", path: ["endDate"] });
 export const decideLeaveInput = z.object({ approve: z.boolean(), note: z.string().trim().max(300).default("") });
 export const leaveTypeInput = z.object({

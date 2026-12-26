@@ -1,8 +1,9 @@
-import { LABEL_COLORS, type LabelColor } from "@karsa/shared";
+import { LABEL_COLORS, type Label, type LabelColor } from "@karsa/shared";
 import { cn } from "cn";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { DOT } from "@/components/common";
+import { useConfirm } from "@/components/confirm";
 import { Section } from "@/components/form";
 import { ColorPicker } from "@/components/new-project";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,11 @@ export function Labels() {
   const [color, setColor] = useState<LabelColor>(LABEL_COLORS[1]);
   const add = useSend((input: { name: string; color: LabelColor }) => api.post("/labels", input), ["labels"]);
   const remove = useSend((id: string) => api.delete(`/labels/${id}`), ["labels", "project"], "Label dihapus");
+  const confirm = useConfirm();
+  const askRemove = async (label: Label) => {
+    if (await confirm({ title: `Hapus label “${label.name}”?`, description: "Label ini lepas dari semua tugas yang memakainya, di semua proyek. Tidak bisa dikembalikan.", action: "Hapus label", destructive: true }))
+      remove.mutate(label.id);
+  };
   return (
     <Section title="Label" description="Dipakai bersama di semua proyek. Menghapus label melepasnya dari semua tugas.">
       <form
@@ -39,7 +45,7 @@ export function Labels() {
             <li key={l.id} className="flex items-center gap-2.5 px-3 py-2 text-[13px]">
               <span className={cn("size-2 rounded-full", DOT[l.color])} aria-hidden />
               <span className="min-w-0 flex-1 truncate">{l.name}</span>
-              <Button variant="ghost" size="icon-xs" aria-label={`Hapus label ${l.name}`} onClick={() => remove.mutate(l.id)}>
+              <Button variant="ghost" size="icon-xs" aria-label={`Hapus label ${l.name}`} onClick={() => void askRemove(l)}>
                 <X />
               </Button>
             </li>

@@ -5,6 +5,8 @@ import { cn } from "cn"
 import { XIcon } from "lucide-react"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
+import { Layer } from "@/components/ui/layer"
+
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
 }
@@ -48,8 +50,11 @@ function SheetContent({
   children,
   side = "right",
   showCloseButton = true,
+  back = true,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & {
+  /** Matikan kalau tombol kembali sudah menutupnya lewat alamat halaman. */
+  back?: boolean
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
@@ -72,6 +77,7 @@ function SheetContent({
         )}
         {...props}
       >
+        <Layer back={back} />
         {children}
         {showCloseButton && (
           <SheetPrimitive.Close className="absolute top-4 right-4 rounded-xs after:absolute after:-inset-3 after:content-[''] opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-secondary">

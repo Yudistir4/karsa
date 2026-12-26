@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { accessSummary } from "@/lib/permissions";
-import { useMe, useSend } from "@/lib/queries";
+import { isStaff, useMe, useSend } from "@/lib/queries";
 
 export function Profile() {
   const me = useMe();
@@ -15,7 +15,7 @@ export function Profile() {
   const savePassword = useSend(
     (input: { currentPassword: string; newPassword: string }) => api.patch("/me", input),
     ["tokens"],
-    "Kata sandi diganti. Perangkat lain harus masuk ulang, dan kunci MCP-mu dihapus.",
+    "Kata sandi diganti. Perangkat lain harus masuk ulang.",
   );
   return (
     <>
@@ -57,7 +57,7 @@ export function Profile() {
           <Field label="Kata sandi sekarang">
             {(id) => <Input id={id} type="password" autoComplete="current-password" required value={current} onChange={(e) => setCurrent(e.target.value)} />}
           </Field>
-          <Field label="Kata sandi baru" hint="Minimal 8 huruf. Setelah diganti, perangkat lain harus masuk ulang dan kunci MCP perlu dibuat lagi.">
+          <Field label="Kata sandi baru" hint={`Minimal 8 huruf. Setelah diganti, perangkat lain harus masuk ulang${isStaff(me) ? " dan kunci asisten AI perlu dibuat lagi" : ""}.`}>
             {(id) => (
               <Input id={id} type="password" autoComplete="new-password" required minLength={8} value={next} onChange={(e) => setNext(e.target.value)} />
             )}

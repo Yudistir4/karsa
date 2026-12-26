@@ -5,7 +5,7 @@ import { CalendarDays, Check, X } from "lucide-react";
 import { useState } from "react";
 import { Attachments } from "@/components/attachments";
 import { EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
-import { Field, Segmented } from "@/components/form";
+import { Field } from "@/components/form";
 import { DatePicker } from "@/components/pickers";
 import {
   AlertDialog,
@@ -30,6 +30,7 @@ import {
   useLeaves,
   useLeaveTypes,
   useMe,
+  useMembers,
   usePersonName,
   useSend,
   useSettings,
@@ -56,41 +57,37 @@ export function Leaves() {
   const decides = can(me, "leaves.decide");
   const nameOf = usePersonName();
   const { data, error, refetch } = useLeaves();
-  const [picked, setFilter] = useState<"pending" | "all" | null>(null);
   const [rejecting, setRejecting] = useState<Leave | null>(null);
   const [cancelling, setCancelling] = useState<Leave | null>(null);
   const cancel = useSend((id: string) => api.delete(`/leaves/${id}`), LEAVE_KEYS, "Izin dibatalkan");
 
-  const waiting = data?.filter((l) => l.status === "pending") ?? [];
-  // Selama masih ada yang menunggu, itu dulu yang perlu dilihat.
-  const filter = picked ?? (waiting.length ? "pending" : "all");
-  const shown = decides && filter === "pending" ? waiting : data;
+  // Yang menunggu selalu paling atas. Sisanya tetap terlihat, supaya yang baru dicatat tidak seperti hilang.
+  const groups: [string, Leave[]][] = [
+    ["Menunggu keputusan", data?.filter((l) => l.status === "pending") ?? []],
+    ["Sudah diputuskan", data?.filter((l) => l.status !== "pending") ?? []],
+  ];
   return (
     <>
       {me.tracked && <MyBalances />}
-      {decides && data && (
-        <div className="flex border-b px-3 py-2">
-          <Segmented
-            label="Saring pengajuan"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { value: "pending", label: `Menunggu (${waiting.length})` },
-              { value: "all", label: "Semua" },
-            ]}
-          />
-        </div>
-      )}
+      {decides && <TeamQuotas />}
       {error && !data && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !error && <Skeleton className="m-4 h-40" />}
-      {data && !shown?.length && (
-        <EmptyState title={data.length ? "Tidak ada yang menunggu" : "Belum ada pengajuan"}>
-          {data.length ? "Semua pengajuan sudah diputuskan." : "Izin, sakit, dan cuti yang diajukan akan muncul di sini."}
-        </EmptyState>
+      {data?.length === 0 && <EmptyState title="Belum ada pengajuan">Izin, sakit, dan cuti yang diajukan akan muncul di sini.</EmptyState>}
+      {groups.map(
+        ([name, items]) =>
+          items.length > 0 && (
+            <section key={name} aria-label={name}>
+              <h2 className="bg-muted flex h-9 items-center gap-2 border-b px-4 text-[13px] font-semibold">
+                {name} <span className="text-muted-foreground text-xs font-normal tabular-nums">{items.length}</span>
+              </h2>
+              <ul>
+                {items.map((l) => (
+                  <LeaveItem key={l.id} leave={l} onReject={() => setRejecting(l)} onCancel={() => setCancelling(l)} />
+                ))}
+              </ul>
+            </section>
+          ),
       )}
-      <ul>
-        {shown?.map((l) => <LeaveItem key={l.id} leave={l} onReject={() => setRejecting(l)} onCancel={() => setCancelling(l)} />)}
-      </ul>
 
       <Dialog open={rejecting !== null} onOpenChange={(open) => !open && setRejecting(null)}>
         <DialogContent className="sm:max-w-md">
@@ -129,6 +126,7 @@ function MyBalances() {
   if (!data) return <Skeleton className="m-4 h-9" />;
   return (
     <section aria-label={`Jatahmu tahun ${year}`} className="border-b px-4 py-3">
+      <h2 className="mb-1.5 text-[13px] font-semibold">Jatahmu</h2>
       <dl className="flex flex-wrap gap-x-8 gap-y-2">
         {data.map((b) => {
           const left = leftOf(b);
@@ -149,6 +147,34 @@ function MyBalances() {
   );
 }
 
+/** Sisa jatah semua orang, ditutup dulu supaya daftar pengajuannya tetap di atas. */
+function TeamQuotas() {
+  const year = yearOf(today());
+  const [open, setOpen] = useState(false);
+  const { data } = useTeamBalances(year, open);
+  const rows = data?.rows.map((r) => ({ ...r, balances: r.balances.filter((b) => b.quota !== null) })).filter((r) => r.balances.length);
+  return (
+    <details className="border-b px-4 py-2.5" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer text-[13px]">Sisa jatah semua orang {year}</summary>
+      {!rows && <Skeleton className="mt-2 h-20" />}
+      {rows?.length === 0 && <p className="text-muted-foreground mt-2 text-[13px]">Belum ada jenis izin yang punya jatah.</p>}
+      <ul className="mt-2 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+        {rows?.map(({ person, balances }) => (
+          <li key={person.id} className="flex items-start gap-2 text-[13px]">
+            <UserAvatar id={person.id} name={person.name} />
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{person.name}</span>
+              <span className="text-muted-foreground block text-xs tabular-nums">
+                {balances.map((b) => `${b.name} ${leftOf(b)} dari ${b.quota} tersisa${b.pending ? `, ${b.pending} menunggu` : ""}`).join(" · ")}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function LeaveItem({ leave: l, onReject, onCancel }: { leave: Leave; onReject: () => void; onCancel: () => void }) {
   const me = useMe();
   const nameOf = usePersonName();
@@ -160,7 +186,8 @@ function LeaveItem({ leave: l, onReject, onCancel }: { leave: Leave; onReject: (
   const rejected = l.status === "rejected";
   const canDecide = waiting && decides && (!mine || me.role === "owner");
   // Untuk izinnya sendiri, yang berhak memutuskan pun mengikuti aturan pemohon biasa. Kecuali pemilik.
-  const canCancel = !rejected && ((decides && (!mine || me.role === "owner")) || waiting || l.startDate > today());
+  // Selama masih menunggu, pilihan pemutusnya cukup setujui atau tolak.
+  const canCancel = !rejected && !(canDecide && !mine) && ((decides && (!mine || me.role === "owner")) || waiting || l.startDate > today());
   const lacksProof = !rejected && !l.attachments.length && types?.find((t) => t.id === l.leaveTypeId)?.needsProof === true;
   const canDeleteProof = (file: Attachment) => {
     if (decides && (!mine || me.role === "owner")) return true;
@@ -174,6 +201,7 @@ function LeaveItem({ leave: l, onReject, onCancel }: { leave: Leave; onReject: (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-medium">{nameOf(l.userId)}</span>
           <span className={cn("rounded-md px-2 py-0.5 text-xs font-medium", style)}>{status}</span>
+          {waiting && mine && decides && !canDecide && <span className="text-muted-foreground text-xs">Diputuskan admin lain</span>}
           {lacksProof && <span className="text-warn text-xs">Belum ada bukti</span>}
         </p>
         <p>
@@ -223,7 +251,7 @@ function RequesterQuota({ leave, year }: { leave: Leave; year: number }) {
   if (!balance || balance.quota === null) return null;
   return (
     <p className="text-muted-foreground text-xs tabular-nums">
-      Sisa jatah {year}: {Math.max(0, balance.quota - balance.used)} dari {balance.quota} hari, belum dikurangi yang masih menunggu
+      Kalau disetujui, sisa jatah {year}: {leftOf(balance)} dari {balance.quota} hari
     </p>
   );
 }
@@ -297,15 +325,27 @@ export function LeaveForm({ close }: { close: () => void }) {
   const navigate = useNavigate();
   const { data: types, error, refetch } = useLeaveTypes();
   const [picked, setType] = useState<string | null>(null);
-  const [startDate, setStart] = useState(today());
-  const [endDate, setEnd] = useState(today());
+  const workdays = useWorkdays();
+  // Dibuka di akhir pekan atau hari libur, yang dimaksud hampir pasti hari kerja berikutnya.
+  const [pickedStart, setStart] = useState<string | null>(null);
+  const [pickedEnd, setEnd] = useState<string | null>(null);
+  const startDate = pickedStart ?? (workdays && Array.from({ length: 14 }, (_, i) => addDays(today(), i)).find((d) => workdays(d, d) > 0)) ?? today();
+  const endDate = pickedEnd ?? startDate;
   const [reason, setReason] = useState("");
   const choices = types?.filter((t) => t.active) ?? [];
   const type = choices.find((t) => t.id === picked) ?? choices[0];
 
-  const workdays = useWorkdays();
+  // Yang memutuskan izin juga bisa mencatatkan untuk orang yang mengabari lewat telepon atau chat.
+  const decides = can(me, "leaves.decide");
+  const { data: members } = useMembers(decides);
+  const others = members?.filter((m) => m.active && m.tracked && !m.external && m.id !== me.id) ?? [];
+  const [userId, setUser] = useState(me.tracked ? me.id : "");
+  const forOther = userId !== me.id;
+
   const days = workdays?.(startDate, endDate);
-  const balances = [...(useLeaveBalances(yearOf(startDate)).data ?? []), ...(useLeaveBalances(yearOf(endDate)).data ?? [])];
+  const mine = [...(useLeaveBalances(yearOf(startDate), me.tracked).data ?? []), ...(useLeaveBalances(yearOf(endDate), me.tracked).data ?? [])];
+  const team = [useTeamBalances(yearOf(startDate), decides).data, useTeamBalances(yearOf(endDate), decides).data];
+  const balances = forOther ? team.flatMap((t) => t?.rows.find((r) => r.person.id === userId)?.balances ?? []) : mine;
   const quotas = yearsOf(startDate, endDate).flatMap((year) => {
     const balance = balances.find((b) => b.year === year && b.leaveTypeId === type?.id);
     const left = balance ? leftOf(balance) : null;
@@ -316,7 +356,8 @@ export function LeaveForm({ close }: { close: () => void }) {
   });
   const blocked = days === 0 || quotas.some((q) => q.over);
 
-  const sent = owner ? "Izin tercatat" : "Pengajuan dikirim ke admin";
+  const direct = owner || forOther;
+  const sent = direct ? "Izin tercatat" : "Pengajuan dikirim ke admin";
   const send = useSend(
     (input: LeaveInput) => api.post("/leaves", input),
     LEAVE_KEYS,
@@ -330,7 +371,7 @@ export function LeaveForm({ close }: { close: () => void }) {
         e.preventDefault();
         if (!type) return;
         send.mutate(
-          { leaveTypeId: type.id, startDate, endDate, reason },
+          { leaveTypeId: type.id, startDate, endDate, reason, ...(forOther ? { userId } : {}) },
           {
             onSuccess: () => {
               close();
@@ -341,11 +382,34 @@ export function LeaveForm({ close }: { close: () => void }) {
       }}
     >
       <DialogHeader>
-        <DialogTitle>Ajukan izin</DialogTitle>
+        <DialogTitle>{decides ? "Catat izin" : "Ajukan izin atau cuti"}</DialogTitle>
         <DialogDescription>
-          {owner ? "Pengajuan pemilik langsung disetujui." : "Admin akan menerima kabar dan memutuskannya."}
+          {forOther
+            ? "Langsung disetujui, dan orangnya diberi tahu."
+            : owner
+              ? "Pengajuan pemilik langsung disetujui."
+              : `Admin ${decides ? "lain " : ""}akan menerima kabar dan memutuskannya.`}
         </DialogDescription>
       </DialogHeader>
+      {decides && (others.length > 0 || !me.tracked) && (
+        <Field label="Untuk siapa">
+          {(id) => (
+            <Select value={userId} onValueChange={setUser}>
+              <SelectTrigger id={id} className="w-full">
+                <SelectValue placeholder="Pilih orangnya" />
+              </SelectTrigger>
+              <SelectContent>
+                {me.tracked && <SelectItem value={me.id}>Aku sendiri</SelectItem>}
+                {others.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+      )}
       <Field
         label="Jenis"
         hint={type?.needsProof && "Jenis ini perlu bukti, misalnya surat dokter. Lampirkan setelah pengajuannya terkirim."}
@@ -399,8 +463,8 @@ export function LeaveForm({ close }: { close: () => void }) {
         <Button type="button" variant="outline" onClick={close}>
           Batal
         </Button>
-        <Button type="submit" disabled={!type || !reason.trim() || blocked || send.isPending}>
-          Kirim
+        <Button type="submit" disabled={!type || !userId || !reason.trim() || blocked || send.isPending}>
+          {direct ? "Catat izin" : "Kirim"}
         </Button>
       </DialogFooter>
     </form>

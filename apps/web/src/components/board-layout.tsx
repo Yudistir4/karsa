@@ -1,33 +1,31 @@
 import type { Board, Column, TaskCard } from "@karsa/shared";
 import {
-  closestCorners,
+  defaultDropAnimationSideEffects,
   DndContext,
   DragOverlay,
   KeyboardSensor,
   MouseSensor,
-  pointerWithin,
   TouchSensor,
-  useDroppable,
+  useDraggable,
   useSensor,
   useSensors,
-  type CollisionDetection,
-  type DragEndEvent,
-  type DragOverEvent,
+  type Active,
+  type DragMoveEvent,
+  type DropAnimation,
+  type KeyboardCoordinateGetter,
 } from "@dnd-kit/core";
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { Plus } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { TASK_KEYS, useSend } from "@/lib/queries";
+import { nearestSlot, place, sameSlot, shownPosition, slotOf, type Order, type Slot } from "@/lib/board-order";
+import { useTaskEdit } from "@/lib/queries";
+import { rememberUndo, toastUndo } from "@/lib/undo";
 import { ColumnGlyph } from "./common";
+import { calm, EASE, Flip } from "./flip";
 import { useNewTask } from "./new-task";
 import { TaskCardBody } from "./task-card";
-
-type Order = Record<string, string[]>;
 
 interface Props {
   board: Board;
@@ -39,129 +37,250 @@ interface Props {
   onOpen: (id: string) => void;
 }
 
-/** Utamakan yang tepat di bawah kursor; kalau tidak ada, yang sudutnya paling dekat. */
-const collision: CollisionDetection = (args) => {
-  const inside = pointerWithin(args);
-  if (!inside.length) return closestCorners(args);
-  const cards = inside.filter((c) => c.data?.droppableContainer.data.current?.type === "task");
-  return cards.length ? cards : inside;
+/** Jarak antarkartu, sama dengan `gap-1.5` di daftarnya. */
+const GAP = 6;
+/** Seberapa dekat ke tepi layar HP sebelum papan pindah ke kolom sebelahnya, dan jedanya. */
+const EDGE = 36;
+const EDGE_WAIT = 350;
+const EDGE_NEXT = 900;
+const coarse = () => window.matchMedia("(pointer: coarse)").matches;
+
+const landing: DropAnimation = {
+  duration: 200,
+  easing: EASE,
+  // Kartu aslinya baru terlihat setelah yang dibawa sampai di tempatnya.
+  sideEffects: defaultDropAnimationSideEffects({ styles: { active: { opacity: "0" } }, className: { dragOverlay: "mendarat" } }),
 };
 
+/** Letak jari atau kursor di layar. null saat digeser dengan papan ketik. */
+function pointerX(active: Active, start: Event): number | null {
+  const point = "touches" in start ? (start as TouchEvent).touches[0] : "clientX" in start ? (start as MouseEvent) : undefined;
+  const { initial, translated } = active.rect.current;
+  return point && initial && translated ? translated.left + point.clientX - initial.left : null;
+}
+
 export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
-  const client = useQueryClient();
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const saved = useMemo<Order>(
     () => Object.fromEntries(board.columns.map((c) => [c.id, tasks.filter((t) => t.columnId === c.id).map((t) => t.id)])),
     [board.columns, tasks],
   );
-  /** Susunan sementara selama digeser. */
-  const [draft, setDraft] = useState<Order | null>(null);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [carried, setCarried] = useState<{ id: string; slot: Slot } | null>(null);
+  /** Susunan setelah dilepas, dipakai sampai data yang sudah diubah tampil. Tanpa ini kartunya sempat kembali ke tempat lama. */
+  const [landed, setLanded] = useState<{ order: Order; from: Order } | null>(null);
+  const order = carried ? place(saved, carried.id, carried.slot) : landed?.from === saved ? landed.order : saved;
+
+  const frame = useRef<HTMLDivElement>(null);
+  const slot = useRef<Slot | null>(null);
   const justDragged = useRef(false);
-  const order = draft ?? saved;
+  const finger = useRef<number | null>(null);
+  const edit = useTaskEdit();
 
-  const move = useSend(
-    ({ id, ...input }: { id: string; columnId: string; beforeId: string | null }) => api.post(`/tasks/${id}/move`, input),
-    TASK_KEYS,
-  );
-  const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
-    // Di HP harus ditahan sebentar, supaya menggulir papan tidak dikira menggeser kartu.
-    useSensor(TouchSensor, { activationConstraint: { delay: 220, tolerance: 8 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
+  // Di HP papan pindah satu kolom setiap jari berhenti di tepi. Gulir yang terus mengalir membuat kartu jatuh di kolom yang salah.
+  const carrying = carried !== null;
+  useEffect(() => {
+    if (!carrying || !coarse()) return;
+    let since = 0;
+    let next = 0;
+    const timer = setInterval(() => {
+      const box = frame.current;
+      const x = finger.current;
+      if (!box || x === null) return;
+      const side = x < EDGE ? -1 : x > box.clientWidth - EDGE ? 1 : 0;
+      const now = performance.now();
+      if (!side) since = 0;
+      else if (!since) since = now;
+      else if (now - since > EDGE_WAIT && now > next) {
+        next = now + EDGE_NEXT;
+        const width = (box.querySelector<HTMLElement>("section")?.offsetWidth ?? 300) + 12;
+        box.scrollBy({ left: side * width, behavior: calm() ? "instant" : "smooth" });
+      }
+    }, 80);
+    return () => clearInterval(timer);
+  }, [carrying]);
 
-  const columnOf = (id: string, within: Order) => (within[id] ? id : Object.keys(within).find((c) => within[c]!.includes(id)));
+  const lane = (columnId: string) => frame.current?.querySelector<HTMLElement>(`[data-lane="${columnId}"]`) ?? null;
+  /** Kartu lain di kolom itu, menurut susunan yang tersimpan. */
+  const others = (columnId: string, id: string) => (saved[columnId] ?? []).filter((x) => x !== id);
+  const heights = (list: HTMLElement, ids: string[]) => ids.map((x) => list.querySelector<HTMLElement>(`[data-flip="${x}"]`)?.offsetHeight ?? 0);
+  /** Puncak kartu pertama di layar, ikut bergeser saat daftarnya digulir. */
+  const listTop = (list: HTMLElement) => list.getBoundingClientRect().top - list.scrollTop;
 
-  const arrange = (id: string, overId: string, from: Order): Order => {
-    const source = columnOf(id, from);
-    const target = columnOf(overId, from);
-    if (!source || !target) return from;
-    const next = { ...from, [source]: from[source]!.filter((x) => x !== id) };
-    const list = [...next[target]!];
-    let index = list.length;
-    if (overId !== target) {
-      const at = from[target]!.indexOf(overId);
-      index = overId === id ? from[target]!.indexOf(id) : at;
+  /** Kalau diurutkan otomatis, celahnya mengikuti urutan itu, bukan letak tangan. */
+  const sortedIndex = (columnId: string, id: string) => {
+    const rank = new Map(tasks.map((t, i) => [t.id, i]));
+    return others(columnId, id).filter((x) => rank.get(x)! < rank.get(id)!).length;
+  };
+
+  const findSlot = (event: Pick<DragMoveEvent, "active" | "activatorEvent">): Slot | null => {
+    const rect = event.active.rect.current.translated;
+    if (!rect) return null;
+    const id = String(event.active.id);
+    const pointer = pointerX(event.active, event.activatorEvent);
+    finger.current = pointer;
+    const x = pointer ?? rect.left + rect.width / 2;
+    let found: { columnId: string; list: HTMLElement; away: number } | null = null;
+    for (const { id: columnId } of board.columns) {
+      const list = lane(columnId);
+      if (!list) continue;
+      const { left, right } = list.getBoundingClientRect();
+      const away = x < left ? left - x : x > right ? x - right : 0;
+      if (!found || away < found.away) found = { columnId, list, away };
     }
-    list.splice(index, 0, id);
-    next[target] = list;
-    return next;
+    if (!found) return null;
+    const { columnId, list } = found;
+    if (!manual) return { columnId, index: sortedIndex(columnId, id) };
+    return { columnId, index: nearestSlot(heights(list, others(columnId, id)), GAP, rect.top - listTop(list)) };
   };
 
-  const onDragOver = ({ active, over }: DragOverEvent) => {
-    if (!over) return;
-    setDraft((current) => {
-      const base = current ?? saved;
-      const id = String(active.id);
-      const overId = String(over.id);
-      // Dalam kolom yang sama, dnd-kit sudah menganimasikan sendiri; cukup urus pindah kolom.
-      return columnOf(id, base) === columnOf(overId, base) ? base : arrange(id, overId, base);
-    });
+  /** Panah atas-bawah memindah satu tempat, kiri-kanan ke kolom sebelahnya. */
+  const step: KeyboardCoordinateGetter = (event, { active, currentCoordinates }) => {
+    const now = slot.current;
+    const id = String(active);
+    if (!now) return;
+    const at = board.columns.findIndex((c) => c.id === now.columnId);
+    let next = now;
+    if (event.code === "ArrowUp") next = { ...now, index: now.index - 1 };
+    else if (event.code === "ArrowDown") next = { ...now, index: now.index + 1 };
+    else if (event.code === "ArrowLeft") next = { ...now, columnId: board.columns[at - 1]?.id ?? now.columnId };
+    else if (event.code === "ArrowRight") next = { ...now, columnId: board.columns[at + 1]?.id ?? now.columnId };
+    else return;
+    event.preventDefault();
+    const list = lane(next.columnId);
+    if (!list) return currentCoordinates;
+    const sizes = heights(list, others(next.columnId, id));
+    const index = manual ? Math.min(Math.max(next.index, 0), sizes.length) : sortedIndex(next.columnId, id);
+    lane(next.columnId)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    return { x: list.getBoundingClientRect().left + GAP, y: listTop(list) + sizes.slice(0, index).reduce((sum, h) => sum + h + GAP, 0) };
   };
 
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    setActiveId(null);
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 5 } }),
+    // Di HP harus ditahan sebentar, supaya menggulir papan tidak dikira menggeser kartu.
+    useSensor(TouchSensor, { activationConstraint: { delay: 200, tolerance: 8 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: step,
+      // Enter tetap membuka tugas; hanya Spasi yang mengangkat kartu.
+      keyboardCodes: { start: ["Space"], cancel: ["Escape"], end: ["Space", "Enter"] },
+    }),
+  );
+
+  const drop = (id: string, to: Slot | null) => {
+    setCarried(null);
+    slot.current = null;
+    finger.current = null;
     justDragged.current = true;
     setTimeout(() => (justDragged.current = false), 0);
-    const id = String(active.id);
-    const base = draft ?? saved;
-    const final = over ? arrange(id, String(over.id), base) : saved;
-    const columnId = columnOf(id, final);
-    const original = columnOf(id, saved);
-    const task = byId.get(id);
-    setDraft(null);
-    if (!columnId || !task) return;
-    const list = final[columnId]!;
-    const sameSpot = columnId === original && list.join() === saved[columnId]!.join();
-    if (sameSpot || (!manual && columnId === original)) return;
-
-    const beforeId = manual ? (list[list.indexOf(id) + 1] ?? null) : null;
-    const done = board.columns.find((c) => c.id === columnId)!.isDone;
-    // Tampilkan hasilnya dulu; server menyusul, dan kalau gagal data dimuat ulang.
-    client.setQueryData<Board>(["project", board.project.id], (old) => {
-      if (!old) return old;
-      const above = byId.get(list[list.indexOf(id) - 1] ?? "")?.position;
-      const below = beforeId ? byId.get(beforeId)?.position : undefined;
-      const lowest = Math.max(0, ...old.tasks.filter((t) => t.columnId === columnId).map((t) => t.position));
-      const position = below === undefined ? lowest + 1 : above === undefined ? below - 1 : (above + below) / 2;
-      return { ...old, tasks: old.tasks.map((t) => (t.id === id ? { ...t, columnId, done, position, blocked: t.blocked && !done } : t)) };
-    });
-    move.mutate({ id, columnId, beforeId });
+    const from = slotOf(saved, id);
+    if (!to || !from || sameSlot(from, to) || (!manual && from.columnId === to.columnId)) return;
+    const next = place(saved, id, to);
+    setLanded({ order: next, from: saved });
+    const list = next[to.columnId]!;
+    const beforeId = manual ? (list[to.index + 1] ?? null) : null;
+    const position = shownPosition(
+      board.tasks,
+      to.columnId,
+      byId.get(list[to.index - 1] ?? "")?.position,
+      beforeId ? byId.get(beforeId)?.position : undefined,
+    );
+    const task = byId.get(id)!;
+    const column = board.columns.find((c) => c.id === to.columnId)!;
+    const send = (show: Partial<TaskCard>, columnId: string, before: string | null) =>
+      edit.mutate({ id, show, send: () => api.post(`/tasks/${id}/move`, { columnId, beforeId: before }) });
+    send({ columnId: column.id, done: column.isDone, position, blocked: task.blocked && !column.isDone }, column.id, beforeId);
+    const undo = () =>
+      send(
+        { columnId: from.columnId, done: task.done, position: task.position, blocked: task.blocked },
+        from.columnId,
+        saved[from.columnId]![from.index + 1] ?? null,
+      );
+    // Di layar kecil kolom tujuannya mudah meleset, jadi langsung disebut dan bisa dibatalkan.
+    const early = task.blocked && column.isDone;
+    if (from.columnId !== to.columnId && (coarse() || early))
+      toastUndo(`Dipindah ke ${column.name}`, undo, early ? { description: "Tugas yang ditunggunya belum selesai." } : {});
+    else rememberUndo(undo);
   };
 
-  const active = activeId ? byId.get(activeId) : null;
+  const whereNow = () => {
+    const column = board.columns.find((c) => c.id === slot.current?.columnId);
+    return column && slot.current ? `${column.name}, urutan ${slot.current.index + 1}` : "";
+  };
+  const titleOf = (active: Active) => byId.get(String(active.id))?.title ?? "Tugas";
+  const open = useRef(onOpen);
+  useEffect(() => {
+    open.current = onOpen;
+  });
+  const openCard = useCallback((id: string) => {
+    if (!justDragged.current) open.current(id);
+  }, []);
+
+  const active = carried && byId.get(carried.id);
   return (
     <DndContext
       sensors={canEdit ? sensors : []}
-      collisionDetection={collision}
+      autoScroll={{ canScroll: (box) => box !== frame.current || !coarse() }}
+      accessibility={{
+        screenReaderInstructions: {
+          draggable: "Tekan Enter untuk membuka tugas. Tekan Spasi untuk mengangkatnya, panah untuk memindahkan, Spasi lagi untuk menaruh, Esc untuk batal.",
+        },
+        announcements: {
+          onDragStart: ({ active: a }) => `${titleOf(a)} diangkat. ${whereNow()}`,
+          onDragMove: () => whereNow(),
+          onDragOver: () => undefined,
+          onDragEnd: ({ active: a }) => `${titleOf(a)} ditaruh.`,
+          onDragCancel: ({ active: a }) => `${titleOf(a)} kembali ke tempat semula.`,
+        },
+      }}
       onDragStart={({ active: a }) => {
-        setActiveId(String(a.id));
-        setDraft(saved);
+        const id = String(a.id);
+        const from = slotOf(saved, id);
+        slot.current = from;
+        if (from) setCarried({ id, slot: from });
+        navigator.vibrate?.(10);
       }}
-      onDragOver={onDragOver}
-      onDragEnd={onDragEnd}
-      onDragCancel={() => {
-        setActiveId(null);
-        setDraft(null);
+      onDragMove={(event) => {
+        const next = findSlot(event);
+        if (!next || sameSlot(next, slot.current)) return;
+        slot.current = next;
+        setCarried({ id: String(event.active.id), slot: next });
       }}
+      onDragEnd={({ active: a }) => drop(String(a.id), slot.current)}
+      onDragCancel={({ active: a }) => drop(String(a.id), null)}
     >
-      <div className="thin-scroll flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto p-3 sm:snap-none">
-        {board.columns.map((column) => (
-          <Lane
-            key={column.id}
-            column={column}
-            projectId={board.project.id}
-            tasks={(order[column.id] ?? []).map((id) => byId.get(id)).filter((t) => t !== undefined)}
-            canEdit={canEdit}
-            onOpen={(id) => !justDragged.current && onOpen(id)}
-          />
-        ))}
+      <div
+        ref={frame}
+        className={cn(
+          "thin-scroll flex min-h-0 flex-1 overflow-x-auto p-3 sm:snap-none",
+          // Kuncian per kolom di HP akan melawan gulir otomatis selagi kartu dibawa.
+          !carried && "snap-x snap-mandatory",
+        )}
+      >
+        <Flip
+          className="flex min-h-0 min-w-max flex-1 gap-3 sm:min-w-[max(100%,calc(var(--kolom)*16.75rem-0.75rem))]"
+          style={{ "--kolom": board.columns.length } as CSSProperties}
+        >
+          {board.columns.map((column) => (
+            <Lane
+              key={column.id}
+              column={column}
+              projectId={board.project.id}
+              ids={order[column.id] ?? []}
+              byId={byId}
+              canEdit={canEdit}
+              carriedId={carried?.id ?? null}
+              target={carried?.slot.columnId === column.id}
+              onOpen={openCard}
+            />
+          ))}
+        </Flip>
       </div>
-      <DragOverlay>
+      <DragOverlay dropAnimation={calm() ? null : landing} zIndex={40}>
         {active && (
-          <div className="bg-card rotate-2 rounded-lg border p-3 shadow-lg">
-            <TaskCardBody task={active} />
+          // Pembungkusnya tidak miring, karena letak mendaratnya diukur dari sini.
+          <div>
+            <div className="kartu-dibawa bg-card cursor-grabbing rounded-lg border p-3">
+              <TaskCardBody task={active} />
+            </div>
           </div>
         )}
       </DragOverlay>
@@ -172,28 +291,35 @@ export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
 function Lane({
   column,
   projectId,
-  tasks,
+  ids,
+  byId,
   canEdit,
+  carriedId,
+  target,
   onOpen,
 }: {
   column: Column;
   projectId: string;
-  tasks: TaskCard[];
+  ids: string[];
+  byId: Map<string, TaskCard>;
   canEdit: boolean;
+  carriedId: string | null;
+  target: boolean;
   onOpen: (id: string) => void;
 }) {
   const newTask = useNewTask();
-  const { setNodeRef } = useDroppable({ id: column.id, data: { type: "column" } });
   return (
     <section
-      ref={setNodeRef}
       aria-label={column.name}
-      className="bg-lane flex max-h-full w-[84vw] max-w-80 shrink-0 snap-center flex-col rounded-xl sm:w-auto sm:min-w-72 sm:flex-1"
+      className={cn(
+        "bg-lane flex max-h-full w-[84vw] max-w-80 shrink-0 snap-center flex-col rounded-xl transition-shadow sm:w-auto sm:min-w-64 sm:flex-1",
+        target && "ring-ring/45 ring-1 ring-inset",
+      )}
     >
       <header className="flex h-11 shrink-0 items-center gap-2 px-3">
         <ColumnGlyph icon={column.icon} />
         <h2 className="truncate text-[13px] font-semibold">{column.name}</h2>
-        <span className="text-muted-foreground text-xs tabular-nums">{tasks.length}</span>
+        <span className="text-muted-foreground text-xs tabular-nums">{ids.length}</span>
         {canEdit && (
           <Button
             variant="ghost"
@@ -206,45 +332,52 @@ function Lane({
           </Button>
         )}
       </header>
-      <div className="thin-scroll flex min-h-20 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pb-2">
-        <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-          {tasks.map((task) => (
-            <SortableCard key={task.id} task={task} disabled={!canEdit} onOpen={onOpen} />
-          ))}
-        </SortableContext>
+      <div data-lane={column.id} className="thin-scroll flex min-h-20 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pb-2">
+        {ids.map((id) => {
+          const task = byId.get(id);
+          return task && <Card key={id} task={task} disabled={!canEdit} carried={id === carriedId} onOpen={onOpen} />;
+        })}
       </div>
     </section>
   );
 }
 
-function SortableCard({ task, disabled, onOpen }: { task: TaskCard; disabled: boolean; onOpen: (id: string) => void }) {
-  const { setNodeRef, listeners, attributes, transform, transition, isDragging } = useSortable({
-    id: task.id,
-    disabled,
-    data: { type: "task" },
-  });
+const Card = memo(function Card({
+  task,
+  disabled,
+  carried,
+  onOpen,
+}: {
+  task: TaskCard;
+  disabled: boolean;
+  /** Sedang dibawa: di sini hanya tersisa celahnya. */
+  carried: boolean;
+  onOpen: (id: string) => void;
+}) {
+  const { setNodeRef, listeners, attributes } = useDraggable({ id: task.id, disabled });
   return (
     <div
       ref={setNodeRef}
+      data-flip={task.id}
+      data-tugas={task.id}
+      {...(carried ? { "data-flip-off": "" } : {})}
       {...attributes}
       {...listeners}
       role="button"
       aria-disabled={undefined}
       aria-roledescription={disabled ? undefined : "tugas yang bisa digeser"}
       tabIndex={0}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
       onClick={() => onOpen(task.id)}
       onKeyDown={(e) => {
-        // Enter membuka tugas; Spasi dipakai untuk mengangkat dan meletakkan kartu.
-        if (e.key === "Enter" && !isDragging) onOpen(task.id);
+        if (e.key === "Enter" && !carried) onOpen(task.id);
         else listeners?.onKeyDown?.(e);
       }}
       className={cn(
-        "bg-card hover:border-ring/50 focus-visible:ring-ring/50 rounded-lg border p-3 text-left shadow-xs outline-none select-none focus-visible:ring-[3px]",
-        isDragging && "opacity-35",
+        "bg-card hover:border-ring/50 focus-visible:ring-ring/50 shrink-0 rounded-lg border p-3 text-left shadow-xs outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-[3px]",
+        carried && "bg-accent/70 border-ring/40 border-dashed shadow-none *:invisible",
       )}
     >
       <TaskCardBody task={task} />
     </div>
   );
-}
+});

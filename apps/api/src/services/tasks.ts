@@ -20,6 +20,7 @@ import {
   requirePermission,
   requireProject,
   requireStaff,
+  usersWith,
   type Ctx,
   type ProjectRow,
   type User,
@@ -370,9 +371,12 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
       await tx.update(tasks).set({ ...patch, repeat, updatedAt: ctx.now }).where(eq(tasks.id, taskId));
     if (patch.title && patch.title !== task.title) await log("mengganti judul");
     if (patch.priority && patch.priority !== task.priority) await log(`mengubah prioritas jadi ${PRIORITY_NAMES[patch.priority]}`);
-    if (patch.startDate !== undefined && patch.startDate !== task.startDate)
+    const moved = patch.startDate && dueDate && patch.startDate !== task.startDate && dueDate !== task.dueDate;
+    // Sekali menggeser di Gantt mengubah dua tanggal, tapi bagi yang membaca riwayatnya itu satu kejadian.
+    if (moved) await log(`menjadwalkan ${readableDate(patch.startDate!)} sampai ${readableDate(dueDate)}`);
+    if (!moved && patch.startDate !== undefined && patch.startDate !== task.startDate)
       await log(patch.startDate ? `mengatur tanggal mulai ${readableDate(patch.startDate)}` : "menghapus tanggal mulai");
-    if (dueDate !== task.dueDate) {
+    if (!moved && dueDate !== task.dueDate) {
       const stopped = task.repeat && !repeat ? ", jadi tugas ini tidak berulang lagi" : "";
       await log(dueDate ? `mengatur tenggat ${readableDate(dueDate)}` : `menghapus tenggat${stopped}`);
     }
@@ -384,10 +388,13 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
       const before = (await tx.select().from(taskAssignees).where(eq(taskAssignees.taskId, taskId))).map((r) => r.userId);
       const next = await checkAssignees(tx, project.id, assigneeIds ?? changed(before, assignees!));
       added = next.filter((id) => !before.includes(id));
-      if (added.length || before.some((id) => !next.includes(id))) {
+      const removed = before.filter((id) => !next.includes(id));
+      if (added.length || removed.length) {
         await tx.delete(taskAssignees).where(eq(taskAssignees.taskId, taskId));
         if (next.length) await tx.insert(taskAssignees).values(next.map((userId) => ({ taskId, userId })));
-        await log("mengubah penanggung jawab");
+        const people = await loadUsers(tx, inArray(users.id, [...added, ...removed]));
+        const names = (ids: string[]) => people.filter((p) => ids.includes(p.id)).map((p) => p.name).join(", ");
+        await log([added.length && `menugaskan ${names(added)}`, removed.length && `melepas ${names(removed)}`].filter(Boolean).join(" dan "));
       }
     }
     if (labelIds || labelChange) {
@@ -528,7 +535,9 @@ export async function addComment(ctx: Ctx, taskId: string, input: unknown): Prom
     ctx.db.select({ id: taskAssignees.userId }).from(taskAssignees).where(eq(taskAssignees.taskId, taskId)),
     ctx.db.selectDistinct({ id: comments.userId }).from(comments).where(eq(comments.taskId, taskId)),
   ]);
-  const candidates = [...new Set([task.createdBy, ...assignees.map((r) => r.id), ...earlier.map((r) => r.id)])];
+  // Pertanyaan klien juga sampai ke pengurus proyeknya, supaya tidak menunggu di tugas yang belum dipegang siapa pun.
+  const managers = isStaff(ctx.user) ? [] : [project.createdBy, ...(await usersWith(ctx.db, "projects.manage")).map((u) => u.id)];
+  const candidates = [...new Set([task.createdBy, ...assignees.map((r) => r.id), ...earlier.map((r) => r.id), ...managers])];
   const people = await loadUsers(ctx.db, inArray(users.id, candidates));
   const targets: string[] = [];
   for (const person of people) {

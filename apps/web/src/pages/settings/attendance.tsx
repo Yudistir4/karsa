@@ -1,4 +1,4 @@
-import type { Settings } from "@karsa/shared";
+import { WORK_PLACES, type Settings, type WorkPlace } from "@karsa/shared";
 import { MapPin } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -6,6 +6,7 @@ import { LoadError, Skeleton } from "@/components/common";
 import { Field, Section } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useSaveSettings, useSettings } from "@/lib/queries";
 import { Holidays } from "./holidays";
 import { LeaveTypes } from "./leave-types";
@@ -16,11 +17,54 @@ export function AttendanceSettings() {
   if (!data) return <Skeleton className="h-96" />;
   return (
     <>
+      <Place settings={data} />
+      {data.workPlace !== "wfh" && <Office settings={data} />}
       <Hours settings={data} />
-      <Office settings={data} />
       <Holidays />
       <LeaveTypes />
     </>
+  );
+}
+
+const PLACES: Record<WorkPlace, [string, string]> = {
+  wfh: ["Remote", "Semua bekerja dari mana saja. Saat absen tidak ada yang perlu memilih tempat."],
+  kantor: ["Di kantor", "Semua bekerja di kantor. Kalau titik kantornya diisi, absen hanya bisa dilakukan di sana."],
+  campuran: ["Campuran", "Tiap orang memilih Kantor, WFH, atau Luar kantor saat absen. Pilihan terakhirnya diingat."],
+};
+
+function Place({ settings }: { settings: Settings }) {
+  const save = useSaveSettings();
+  return (
+    <Section title="Tempat kerja tim">
+      <PlaceChoice value={settings.workPlace} disabled={save.isPending} onChange={(workPlace) => save.mutate({ workPlace })} />
+    </Section>
+  );
+}
+
+export function PlaceChoice({ value, disabled, onChange }: { value: WorkPlace; disabled?: boolean; onChange: (value: WorkPlace) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Tempat kerja tim" className="divide-y rounded-lg border">
+      {WORK_PLACES.map((place) => {
+        const [name, note] = PLACES[place];
+        return (
+          <Label key={place} className="has-checked:bg-accent/60 items-start gap-3 px-3 py-2.5 font-normal first:rounded-t-lg last:rounded-b-lg">
+            <input
+              type="radio"
+              name="workPlace"
+              value={place}
+              checked={value === place}
+              disabled={disabled}
+              onChange={() => onChange(place)}
+              className="accent-brand mt-0.5 size-4 shrink-0"
+            />
+            <span className="min-w-0 leading-snug">
+              <span className="block text-[13px] font-medium">{name}</span>
+              <span className="text-muted-foreground mt-0.5 block text-xs text-pretty">{note}</span>
+            </span>
+          </Label>
+        );
+      })}
+    </div>
   );
 }
 

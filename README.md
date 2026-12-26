@@ -6,7 +6,7 @@ Manajemen proyek dan absensi untuk tim kecil, dipasang di server sendiri. Cara k
 
 - **Proyek**: papan, daftar, kalender, Gantt, dan backlog. Tugas bisa punya beberapa penanggung jawab, subtugas, lampiran, kaitan "menunggu tugas lain", dan pengulangan.
 - **Waktu**: penghitung waktu di tiap tugas, perkiraan, laporan per orang dan proyek, unduh CSV.
-- **Absensi**: masuk dan pulang (kantor, WFH, luar kantor), jenis izin dan jatah cuti yang bisa diatur, bukti izin, hari libur nasional, kalender siapa yang tidak masuk, rekap bulanan.
+- **Absensi**: masuk dan pulang untuk tim remote, di kantor, atau campuran, jenis izin dan jatah cuti yang bisa diatur, bukti izin, hari libur nasional, kalender siapa yang tidak masuk, rekap bulanan.
 - **Peran**: buat peran sendiri dan pilih aksesnya satu per satu.
 - **Klien**: melihat timeline lewat link tanpa login, atau lewat akun klien yang bisa berkomentar.
 - **Pemberitahuan** di aplikasi, dan kalau dipasang juga lewat email atau WhatsApp.
@@ -52,7 +52,7 @@ docker exec karsa node server/reset-password.mjs nama@contoh.com    # di server
 
 ## MCP
 
-Buat kunci di Pengaturan → MCP, lalu salin perintah yang ditampilkan di sana. Hak aksesnya sama dengan pemilik kunci. Absen dan keputusan izin sengaja tidak bisa lewat MCP.
+Buat kunci di Pengaturan → Asisten AI, lalu salin perintah yang ditampilkan di sana. Hak aksesnya sama dengan pemilik kunci. Absen dan keputusan izin sengaja tidak bisa lewat MCP.
 
 ## Memeriksa
 

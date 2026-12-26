@@ -73,7 +73,7 @@ export async function listLinks(ctx: Ctx, taskId: string): Promise<TaskLink[]> {
     .map(({ link, task, key, done }) => ({
       id: link.id,
       type: SEEN_AS[link.type][link.fromId === taskId ? 0 : 1],
-      task: { id: task.id, projectId: task.projectId, code: `${key}-${task.number}`, title: task.title, done: done === true },
+      task: { id: task.id, projectId: task.projectId, code: `${key}-${task.number}`, title: task.title, done: done === true, endDate: task.dueDate ?? task.startDate },
     }));
 }
 

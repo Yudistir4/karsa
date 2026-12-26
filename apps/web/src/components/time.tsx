@@ -1,7 +1,7 @@
 import { formatDuration, parseDuration, type TaskDetail, type TimeEntry } from "@karsa/shared";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { CalendarDays, Hourglass, Pencil, Play, Plus, Square, Timer, Trash2 } from "lucide-react";
+import { CalendarDays, Pencil, Play, Plus, Square, Timer, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -136,7 +136,7 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
 
       {error && !entries && <LoadError error={error} retry={() => void refetch()} />}
       {!entries && !error && <Skeleton className="mt-2 h-11" />}
-      {entries?.length === 0 && <p className="text-muted-foreground mt-1 text-[13px]">Belum ada waktu tercatat</p>}
+      {entries?.length === 0 && <p className="text-muted-foreground mt-1 text-[13px] max-md:hidden">Belum ada waktu tercatat</p>}
       {shown && shown.length > 0 && (
         <ul className="mt-2 divide-y rounded-lg border">
           {shown.map((entry) =>
@@ -272,8 +272,8 @@ function EntryForm({ taskId, entry, close }: { taskId: string; entry?: TimeEntry
         if (minutes && !save.isPending) save.mutate({ date, minutes, note }, { onSuccess: close });
       }}
     >
-      <div className="grid grid-cols-2 items-start gap-3">
-        <DurationField label="Lama" value={text} max={MAX_ENTRY} onChange={setText} />
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+        <DurationField label="Lama" value={text} max={MAX_ENTRY} quick={[30, 60, 120, 240]} onChange={setText} />
         <Field label="Tanggal">
           {(id) => (
             <DatePicker value={date} max={today()} clearable={false} align="end" onChange={(d) => d && setDate(d)}>
@@ -302,7 +302,15 @@ function EntryForm({ taskId, entry, close }: { taskId: string; entry?: TimeEntry
 const EXAMPLE = "Misalnya 45m, 1j 30m, atau 1,5 jam";
 
 /** Lama waktu yang diketik bebas. Di bawahnya langsung terlihat terbaca berapa. */
-function DurationField({ label, value, max, onChange }: { label: string; value: string; max: number; onChange: (value: string) => void }) {
+interface DurationFieldProps {
+  label: string;
+  value: string;
+  max: number;
+  /** Pilihan sekali ketuk, dalam menit. */
+  quick: number[];
+  onChange: (value: string) => void;
+}
+function DurationField({ label, value, max, quick, onChange }: DurationFieldProps) {
   const minutes = parseDuration(value, max);
   const tooLong = parseDuration(value, Infinity) !== null;
   const wrong = value.trim() !== "" && !minutes;
@@ -315,7 +323,26 @@ function DurationField({ label, value, max, onChange }: { label: string; value: 
         </span>
       }
     >
-      {(id) => <Input id={id} autoFocus autoComplete="off" value={value} maxLength={40} onChange={(e) => onChange(e.target.value)} placeholder="1j 30m" />}
+      {(id) => (
+        <div className="grid gap-1.5">
+          <Input id={id} autoFocus autoComplete="off" value={value} maxLength={40} onChange={(e) => onChange(e.target.value)} placeholder="1j 30m" />
+          <div className="flex flex-wrap gap-1">
+            {quick.map((m) => (
+              <Button
+                key={m}
+                type="button"
+                variant="outline"
+                size="xs"
+                aria-pressed={minutes === m}
+                className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground font-normal pointer-coarse:h-9 pointer-coarse:px-2.5"
+                onClick={() => onChange(formatDuration(m))}
+              >
+                {formatDuration(m)}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
     </Field>
   );
 }
@@ -330,7 +357,7 @@ export function EstimateField({ task, disabled, onChange }: { task: TaskDetail; 
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <PropertyButton disabled={disabled} empty={task.estimateMin === null}>
-          <Hourglass />
+          <Timer />
           {task.estimateMin === null ? "Belum diatur" : formatDuration(task.estimateMin)}
         </PropertyButton>
       </PopoverTrigger>
@@ -352,7 +379,7 @@ function EstimateForm({ initial, onSave }: { initial: number | null; onSave: (mi
         if (minutes) onSave(minutes);
       }}
     >
-      <DurationField label="Perkiraan lama pengerjaan" value={text} max={MAX_ESTIMATE} onChange={setText} />
+      <DurationField label="Perkiraan lama pengerjaan" value={text} max={MAX_ESTIMATE} quick={[60, 120, 240, 480, 960]} onChange={setText} />
       <div className="flex justify-end gap-2">
         {initial !== null && (
           <Button type="button" variant="ghost" size="sm" className="mr-auto" onClick={() => onSave(null)}>

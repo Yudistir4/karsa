@@ -176,7 +176,7 @@ export function Attachments({ target, files, canAdd, canDelete }: AttachmentsPro
       )}
 
       {forTask && !files.length && !uploads.length && (
-        <p className="text-muted-foreground mt-1 text-[13px]">
+        <p className="text-muted-foreground mt-1 text-[13px] max-md:hidden">
           Belum ada lampiran<span className="hidden pointer-fine:inline">. Seret berkas ke sini, atau tempel gambar.</span>
         </p>
       )}

@@ -1,4 +1,4 @@
-import { formatDuration, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
+import { formatDuration, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
 import { cn } from "cn";
 import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -18,9 +18,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import { ago, PRIORITY_LABEL, shortDate } from "@/lib/format";
-import { can, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask } from "@/lib/queries";
+import { can, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask, useTaskEdit } from "@/lib/queries";
 import { Attachments } from "./attachments";
 import { AvatarStack, ColumnGlyph, LoadError, PriorityIcon, Skeleton, UserAvatar } from "./common";
+import { useConfirm } from "./confirm";
 import { copyText } from "./form";
 import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker, type ListChange } from "./pickers";
 import { PropertyButton } from "./property-button";
@@ -38,6 +39,7 @@ export function TaskPanel({ taskId, onClose, onOpen }: { taskId: string | undefi
     <Sheet open={Boolean(taskId)} onOpenChange={(open) => !open && onClose()}>
       <SheetContent
         showCloseButton={false}
+        back={false}
         // Fokus ke panelnya, bukan ke tombol pertama yang kebetulan "Salin link".
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -56,7 +58,10 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   const { data: task, error, refetch } = useTask(id);
   const { data: board } = useBoard(task?.projectId);
   const [confirming, setConfirming] = useState(false);
-  const update = useSend((input: UpdateTaskInput) => api.patch(`/tasks/${id}`, input), TASK_KEYS);
+  const edit = useTaskEdit();
+  /** `show`: yang langsung terlihat di semua layar sebelum server menjawab. */
+  const update = (input: UpdateTaskInput, show: Partial<TaskCard> = {}) =>
+    edit.mutate({ id, show, send: () => api.patch(`/tasks/${id}`, input) });
   // Panelnya ditutup sebelum data disegarkan, supaya tugas yang baru dihapus tidak sempat tampil sebagai galat.
   const remove = useSend(
     async () => {
@@ -136,7 +141,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 singleLine
                 maxLength={300}
                 className="text-xl font-semibold text-balance"
-                onSave={(title) => update.mutate({ title })}
+                onSave={(title) => update({ title }, { title })}
               />
               <AutosaveText
                 label="Penjelasan"
@@ -145,26 +150,26 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 maxLength={20_000}
                 placeholder={canEdit ? "Tambahkan penjelasan" : "Belum ada penjelasan"}
                 className="mt-3 min-h-16 text-base leading-relaxed md:text-sm"
-                onSave={(description) => update.mutate({ description })}
+                onSave={(description) => update({ description })}
               />
             </div>
             <div className="order-3 space-y-7 px-4 pt-6 pb-8 md:mt-7 md:p-0">
               {!task.parentId && <Subtasks task={task} board={board.columns} canEdit={canEdit} onOpen={onOpen} />}
+              {isStaff(me) && <TaskTime task={task} canEdit={canEdit} />}
               <Attachments
                 target={{ taskId: task.id }}
                 files={task.attachments}
                 canAdd={can(me, "comments.write") && !board.project.archived}
                 canDelete={(file) => !board.project.archived && (file.userId === me.id || can(me, "comments.moderate"))}
               />
-              <TaskLinks task={task} canEdit={canEdit} onOpen={onOpen} />
-              {isStaff(me) && <TaskTime task={task} canEdit={canEdit} />}
+              <TaskLinks task={task} calendar={board.calendar} canEdit={canEdit} onOpen={onOpen} />
               <Discussion task={task} archived={board.project.archived} />
             </div>
           </div>
 
           <dl className="order-2 mx-4 mt-3 grid shrink-0 gap-1 rounded-lg border p-3 md:m-0 md:w-64 md:content-start md:rounded-none md:border-0 md:border-l md:p-4">
             <Property name="Status">
-              <ColumnPicker columns={board.columns} value={task.columnId} onChange={(columnId) => update.mutate({ columnId })}>
+              <ColumnPicker columns={board.columns} value={task.columnId} onChange={(columnId) => update({ columnId }, { columnId, done: board.columns.find((c) => c.id === columnId)?.isDone ?? false })}>
                 <PropertyButton disabled={!canEdit}>
                   <ColumnGlyph icon={board.columns.find((c) => c.id === task.columnId)?.icon ?? "pause"} />
                   {board.columns.find((c) => c.id === task.columnId)?.name ?? "Backlog"}
@@ -172,7 +177,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
               </ColumnPicker>
             </Property>
             <Property name="Prioritas">
-              <PriorityPicker value={task.priority} onChange={(priority) => update.mutate({ priority })}>
+              <PriorityPicker value={task.priority} onChange={(priority) => update({ priority }, { priority })}>
                 <PropertyButton disabled={!canEdit} empty={task.priority === "none"}>
                   <PriorityIcon priority={task.priority} />
                   {PRIORITY_LABEL[task.priority]}
@@ -184,11 +189,19 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 task={task}
                 allowed={board.assignableIds}
                 disabled={!canEdit}
-                onChange={(assignees) => update.mutate({ assignees })}
+                onChange={(assigneeIds, assignees) => update({ assignees }, { assigneeIds })}
               />
             </Property>
             <Property name="Mulai">
-              <DatePicker value={task.startDate} max={task.dueDate} align="end" onChange={(startDate) => update.mutate({ startDate })}>
+              <DatePicker
+                value={task.startDate}
+                align="end"
+                onChange={(startDate) => {
+                  // Tenggat yang terlewati ikut mundur, daripada tanggalnya tidak bisa dipilih tanpa penjelasan.
+                  const dates = { startDate, ...(startDate && task.dueDate && task.dueDate < startDate ? { dueDate: startDate } : {}) };
+                  update(dates, dates);
+                }}
+              >
                 <PropertyButton disabled={!canEdit} empty={!task.startDate}>
                   <CalendarPlus />
                   {task.startDate ? shortDate(task.startDate) : "Belum diatur"}
@@ -196,7 +209,14 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
               </DatePicker>
             </Property>
             <Property name="Tenggat">
-              <DatePicker value={task.dueDate} min={task.startDate} align="end" onChange={(dueDate) => update.mutate({ dueDate })}>
+              <DatePicker
+                value={task.dueDate}
+                align="end"
+                onChange={(dueDate) => {
+                  const dates = { dueDate, ...(dueDate && task.startDate && task.startDate > dueDate ? { startDate: dueDate } : {}) };
+                  update(dates, dates);
+                }}
+              >
                 <PropertyButton disabled={!canEdit} empty={!task.dueDate}>
                   {task.dueDate ? (
                     <DueDate task={task} className="gap-2 text-[13px] [&_svg]:size-4" />
@@ -209,7 +229,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
               </DatePicker>
             </Property>
             <Property name="Label">
-              <LabelPicker value={task.labelIds} align="end" onChange={(_, labels) => update.mutate({ labels })}>
+              <LabelPicker value={task.labelIds} align="end" onChange={(labelIds, labels) => update({ labels }, { labelIds })}>
                 <PropertyButton disabled={!canEdit} empty={!task.labelIds.length} tall className={cn(task.labelIds.length > 0 && "flex-wrap gap-x-3 gap-y-1")}>
                   {task.labelIds.length ? (
                     <TaskLabels ids={task.labelIds} />
@@ -223,12 +243,12 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             </Property>
             {!task.parentId && (task.repeat || canEdit) && (
               <Property name="Berulang">
-                <RepeatField task={task} disabled={!canEdit} onChange={(repeat) => update.mutate({ repeat })} />
+                <RepeatField task={task} disabled={!canEdit} onChange={(repeat) => update({ repeat })} />
               </Property>
             )}
             {isStaff(me) && (
               <Property name="Perkiraan">
-                <EstimateField task={task} disabled={!canEdit} onChange={(estimateMin) => update.mutate({ estimateMin })} />
+                <EstimateField task={task} disabled={!canEdit} onChange={(estimateMin) => update({ estimateMin }, { estimateMin })} />
               </Property>
             )}
           </dl>
@@ -269,14 +289,14 @@ interface AssigneesProps {
   task: TaskCard;
   allowed: string[];
   disabled: boolean;
-  onChange: (change: ListChange) => void;
+  onChange: (ids: string[], change: ListChange) => void;
 }
 
 function Assignees({ task, allowed, disabled, onChange }: AssigneesProps) {
   const { data: people = [] } = usePeople();
   const chosen = people.filter((p) => task.assigneeIds.includes(p.id));
   return (
-    <AssigneePicker value={task.assigneeIds} allowed={allowed} onChange={(_, change) => onChange(change)} align="end">
+    <AssigneePicker value={task.assigneeIds} allowed={allowed} onChange={onChange} align="end">
       <PropertyButton disabled={disabled} empty={!chosen.length} tall={chosen.length > 0} className={cn(chosen.length > 1 && "flex-col items-start gap-1")}>
         {chosen.length ? (
           chosen.map((p) => (
@@ -464,9 +484,20 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
   const staff = isStaff(me);
   const nameOf = usePersonName();
   const [body, setBody] = useState("");
-  const [visibleToClient, setVisible] = useState(false);
+  const { data: people } = usePeople();
+  // Membalas klien berarti kliennya perlu bisa membaca. Selain itu bawaannya hanya untuk tim.
+  const lastAuthor = task.comments.at(-1)?.userId;
+  const answering = staff && people?.find((p) => p.id === lastAuthor)?.external === true;
+  const [picked, setVisible] = useState<boolean | null>(null);
+  const visibleToClient = picked ?? answering;
   const send = useSend((input: { body: string; visibleToClient: boolean }) => api.post(`/tasks/${task.id}/comments`, input), TASK_KEYS);
-  const remove = useSend((id: string) => api.delete(`/comments/${id}`), TASK_KEYS);
+  const remove = useSend((id: string) => api.delete(`/comments/${id}`), TASK_KEYS, "Komentar dihapus");
+  const confirm = useConfirm();
+  const askRemove = async (comment: Comment) => {
+    const short = comment.body.length > 80 ? `${comment.body.slice(0, 80)}…` : comment.body;
+    if (await confirm({ title: "Hapus komentar ini?", description: `“${short}” hilang untuk semua orang.`, action: "Hapus komentar", destructive: true }))
+      remove.mutate(comment.id);
+  };
 
   const entries = [
     ...task.activities.map((a) => ({ kind: "activity" as const, at: a.createdAt, item: a })),
@@ -476,12 +507,13 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
   const submit = () => {
     if (!body.trim()) return;
     setBody("");
+    setVisible(null);
     send.mutateAsync({ body, visibleToClient }).catch(() => setBody((now) => now || body));
   };
 
   return (
     <section>
-      <h3 className="text-[13px] font-semibold">{staff ? "Komentar & riwayat" : "Komentar"}</h3>
+      <h3 className="text-sm font-semibold sm:text-[13px]">{staff ? "Komentar & riwayat" : "Komentar"}</h3>
       <ul className="mt-3 space-y-3">
         {entries.map((entry) =>
           entry.kind === "activity" ? (
@@ -509,13 +541,13 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
                     size="icon-xs"
                     aria-label="Hapus komentar"
                     className="text-muted-foreground ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
-                    onClick={() => remove.mutate(entry.item.id)}
+                    onClick={() => void askRemove(entry.item)}
                   >
                     <Trash2 />
                   </Button>
                 )}
               </div>
-              <p className="mt-1.5 text-[13px] leading-relaxed break-words whitespace-pre-wrap">{entry.item.body}</p>
+              <p className="mt-1.5 text-sm leading-relaxed break-words sm:text-[13px] whitespace-pre-wrap">{entry.item.body}</p>
             </li>
           ),
         )}
@@ -549,7 +581,7 @@ function Discussion({ task, archived }: { task: TaskDetail; archived: boolean })
                 size="xs"
                 aria-pressed={visibleToClient}
                 className={visibleToClient ? "text-info" : "text-muted-foreground"}
-                onClick={() => setVisible((v) => !v)}
+                onClick={() => setVisible(!visibleToClient)}
               >
                 {visibleToClient ? <Eye /> : <Lock />}
                 {visibleToClient ? "Klien bisa membaca" : "Hanya tim"}

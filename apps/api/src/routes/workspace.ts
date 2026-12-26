@@ -23,6 +23,10 @@ export function workspaceRoutes(app: App, { appUrl }: AppOptions, signIn: SignIn
     const { token } = await accounts.createInvite(c.var.ctx, await body(c));
     return c.json({ url: `${appUrl}/undangan/${token}` });
   });
+  app.post("/api/invites/:id/renew", async (c) => {
+    const { token } = await accounts.renewInvite(c.var.ctx, c.req.param("id"));
+    return c.json({ url: `${appUrl}/undangan/${token}` });
+  });
   app.delete("/api/invites/:id", async (c) => {
     await accounts.cancelInvite(c.var.ctx, c.req.param("id"));
     return c.json(OK);

@@ -1,5 +1,6 @@
 import {
   addDays,
+  defaultMode,
   formatDuration,
   WORK_MODES,
   type Attendance,
@@ -7,13 +8,14 @@ import {
   type DayStatus,
   type Person,
   type WorkMode,
+  type WorkPlace,
 } from "@karsa/shared";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { CalendarDays, ChevronLeft, ChevronRight, Download, Pencil, Plus } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Download, Pencil, Plus, Settings2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { MonthNav } from "@/components/calendar-layout";
-import { CheckInCard } from "@/components/check-in";
+import { CheckInCard, placeLabel } from "@/components/check-in";
 import { EmptyState, LoadError, Skeleton, StatusBadge, UserAvatar } from "@/components/common";
 import { Field, Segmented, TabStrip } from "@/components/form";
 import { DatePicker } from "@/components/pickers";
@@ -23,12 +25,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { clock, longDate, mediumDate, MODE_LABEL, monthName, STATUS_LABEL, today } from "@/lib/format";
-import { can, useAttendanceMonth, useLeaves, useMe, useSend, useTeamDay, useTeamRecap } from "@/lib/queries";
+import { can, useAttendanceMonth, useHolidays, useLeaves, useMe, useSend, useSettings, useTeamDay, useTeamRecap } from "@/lib/queries";
 import { ATTENDANCE_TABS, type AttendanceTab } from "@/lib/tabs";
 import { AwayCalendar } from "./attendance/away";
 import { LeaveForm, Leaves } from "./attendance/leaves";
 
-const TAB_LABEL: Record<AttendanceTab, string> = { saya: "Saya", tim: "Tim", rekap: "Rekap", pengajuan: "Izin & cuti", kalender: "Kalender" };
+const TAB_LABEL: Record<AttendanceTab, string> = { saya: "Saya", tim: "Tim", rekap: "Rekap", pengajuan: "Izin & cuti", kalender: "Kalender izin" };
 
 /** Absensi sendiri diperbaiki orang lain, kecuali pemilik. */
 const useMayCorrect = () => {
@@ -37,6 +39,20 @@ const useMayCorrect = () => {
 };
 /** Rekap bulan lama juga memuat orang yang sekarang sudah keluar. */
 const Left = ({ person }: { person: Person }) => !person.active && <span className="text-muted-foreground font-normal"> (nonaktif)</span>;
+
+/** Catatan orangnya, atau alasan admin kalau jamnya pernah dibetulkan. */
+const noteOf = (record: Attendance) => (record.corrected ? `Diperbaiki${record.note ? `: ${record.note}` : ""}` : record.note);
+const detailsOf = (record: Attendance, place: WorkPlace | undefined) =>
+  [
+    placeLabel(record.mode, place),
+    record.distanceM !== null && `${record.distanceM} m dari kantor`,
+    record.lateMinutes > 0 && `terlambat ${formatDuration(record.lateMinutes)}`,
+    noteOf(record),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+/** Di ringkasan harian, "Hadir" tidak memuat yang terlambat, jadi ditulis apa adanya. */
+const COUNT_LABEL: Partial<Record<DayStatus, string>> = { hadir: "Tepat waktu" };
 
 interface Correcting {
   person: Pick<Person, "id" | "name">;
@@ -59,9 +75,16 @@ export function AttendancePage() {
   return (
     <>
       <PageHeader title="Absensi">
-        {me.tracked && (
+        {can(me, "attendance.settings") && (
+          <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground">
+            <Link to="/pengaturan" search={{ tab: "absensi" }} aria-label="Pengaturan absensi" title="Jam kerja, hari libur, dan jatah cuti">
+              <Settings2 />
+            </Link>
+          </Button>
+        )}
+        {(me.tracked || decides) && (
           <Button variant="outline" size="sm" onClick={() => setAsking(true)}>
-            <Plus /> Ajukan izin
+            <Plus /> {decides ? "Catat izin" : "Ajukan izin/cuti"}
           </Button>
         )}
       </PageHeader>
@@ -117,13 +140,16 @@ interface MonthViewProps {
 function MonthView({ person, onCorrect, initialMonth }: MonthViewProps) {
   const mayCorrect = useMayCorrect();
   const thisMonth = today().slice(0, 7);
+  const place = useSettings().data?.workPlace;
   const [month, setMonth] = useState(initialMonth ?? thisMonth);
   const { data, error, refetch } = useAttendanceMonth(month, person?.id);
   if (error && !data) return <LoadError error={error} retry={() => void refetch()} />;
   if (!data) return <Skeleton className="h-96 rounded-xl" />;
   const { recap } = data;
   // Hari yang belum tiba tidak perlu memenuhi daftar, kecuali sudah ada izin atau libur bernama.
-  const days = data.days.filter((d) => d.date <= today() || ["izin", "sakit", "cuti"].includes(d.status) || d.holiday).reverse();
+  const days = data.days
+    .filter((d) => d.status !== "kosong" && (d.date <= today() || ["izin", "sakit", "cuti"].includes(d.status) || d.holiday))
+    .reverse();
   const facts: [string, ReactNode][] = [
     ["Hadir", recap.hadir],
     ["Terlambat", recap.terlambat ? `${recap.terlambat}× · ${formatDuration(recap.lateMinutes)}` : 0],
@@ -150,8 +176,11 @@ function MonthView({ person, onCorrect, initialMonth }: MonthViewProps) {
           <li key={d.date} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-4 py-2 text-[13px] last:border-b-0">
             <span className={cn("w-24 shrink-0", d.status === "libur" && "text-muted-foreground")}>{mediumDate(d.date)}</span>
             {d.status !== "hadir" && <StatusBadge status={d.status} />}
-            <span className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
-              {d.holiday ?? (d.record && [MODE_LABEL[d.record.mode], d.record.note].filter(Boolean).join(" · "))}
+            {d.record && !d.record.checkOutAt && d.date < today() && (
+              <span className="bg-warn/14 text-warn rounded-md px-2 py-0.5 text-xs font-medium">Lupa pulang</span>
+            )}
+            <span className="text-muted-foreground min-w-0 flex-1 text-xs wrap-anywhere">
+              {d.holiday ?? (d.record && [placeLabel(d.record.mode, place), noteOf(d.record)].filter(Boolean).join(" · "))}
             </span>
             {d.record && (
               <span className="tabular-nums">
@@ -186,6 +215,8 @@ function TeamToday({ onCorrect }: TeamProps) {
   const now = today();
   const [date, setDate] = useState(now);
   const { data, error, refetch, isPlaceholderData } = useTeamDay(date);
+  const place = useSettings().data?.workPlace;
+  const holiday = useHolidays().data?.find((h) => h.date === date)?.name;
   const counts = new Map<DayStatus, number>();
   for (const r of data?.rows ?? []) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
   return (
@@ -205,7 +236,8 @@ function TeamToday({ onCorrect }: TeamProps) {
           </Button>
         </div>
         <p className="text-muted-foreground text-xs">
-          {[...counts].map(([status, n]) => `${STATUS_LABEL[status]} ${n}`).join(" · ")}
+          {holiday && <span className="text-foreground font-medium">{holiday} · </span>}
+          {[...counts].map(([status, n]) => `${COUNT_LABEL[status] ?? STATUS_LABEL[status]} ${n}`).join(" · ")}
         </p>
       </div>
       {error && !data && <LoadError error={error} retry={() => void refetch()} />}
@@ -223,20 +255,11 @@ function TeamToday({ onCorrect }: TeamProps) {
               <span className="text-muted-foreground block truncate text-xs">
                 {record && (
                   <span className="text-foreground sm:hidden">
-                    {clock(record.checkInAt)}–{record.checkOutAt ? clock(record.checkOutAt) : "…"} ·{" "}
+                    {clock(record.checkInAt)}–{record.checkOutAt ? clock(record.checkOutAt) : "…"}
+                    {detailsOf(record, place) && " · "}
                   </span>
                 )}
-                {record
-                  ? [
-                      MODE_LABEL[record.mode],
-                      record.distanceM !== null && `${record.distanceM} m dari kantor`,
-                      record.lateMinutes > 0 && `terlambat ${formatDuration(record.lateMinutes)}`,
-                      record.corrected && "diperbaiki admin",
-                      record.note,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
-                  : "Belum ada catatan"}
+                {record ? detailsOf(record, place) : (holiday ?? "Belum ada catatan")}
               </span>
             </span>
             {record && (
@@ -248,12 +271,16 @@ function TeamToday({ onCorrect }: TeamProps) {
               </span>
             )}
             <StatusBadge status={status} />
-            {onCorrect && (
+            {onCorrect && !mayCorrect(person) && (
+              <span className="text-muted-foreground w-8 text-center text-[11px] leading-tight" title="Absensimu sendiri diperbaiki admin lain atau pemilik">
+                kamu
+              </span>
+            )}
+            {onCorrect && mayCorrect(person) && (
               // Tanggalnya dari datanya, bukan dari pemilih: saat pindah hari, daftar lama masih tampil sebentar.
               <Button
                 variant="ghost"
                 size="icon-sm"
-                className={cn(!mayCorrect(person) && "invisible")}
                 aria-label={`Perbaiki absensi ${person.name}`}
                 onClick={() => onCorrect({ person, date: data.date, record })}
               >
@@ -348,7 +375,9 @@ const Num = ({ n, tone }: { n: number; tone?: string }) => (
 function CorrectionForm({ person, date, record, close }: Correcting & { close: () => void }) {
   const [checkIn, setIn] = useState(record ? clock(record.checkInAt) : "09:00");
   const [checkOut, setOut] = useState(record?.checkOutAt ? clock(record.checkOutAt) : "");
-  const [mode, setMode] = useState<WorkMode>(record?.mode ?? "kantor");
+  const place = useSettings().data?.workPlace;
+  const [picked, setMode] = useState<WorkMode | null>(record?.mode ?? null);
+  const mode = picked ?? defaultMode(place ?? "wfh");
   const [note, setNote] = useState("");
   const send = useSend((input: CorrectionInput) => api.put("/attendance", input), ["attendance"], "Absensi diperbaiki");
   return (
@@ -369,7 +398,9 @@ function CorrectionForm({ person, date, record, close }: Correcting & { close: (
           {(id) => <Input id={id} type="time" value={checkOut} onChange={(e) => setOut(e.target.value)} />}
         </Field>
       </div>
-      <Segmented label="Tempat kerja" value={mode} onChange={setMode} options={WORK_MODES.map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
+      {(place === "campuran" || mode !== defaultMode(place ?? "wfh")) && (
+        <Segmented label="Tempat kerja" value={mode} onChange={setMode} options={WORK_MODES.map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
+      )}
       <Field label="Alasan perbaikan">
         {(id) => <Input id={id} required maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Misalnya: lupa absen pulang" />}
       </Field>

@@ -21,6 +21,7 @@ import {
   requireManagedProject,
   requirePermission,
   requireProject,
+  workCalendar,
   type Ctx,
   type ProjectRow,
   type User,
@@ -51,7 +52,9 @@ const toColumn = (c: ColumnRow): Column => ({
   position: c.position,
 });
 
-function toProject(p: ProjectRow, totals: { total: number; done: number } | undefined, user: User): Project {
+type Totals = Pick<Project, "total" | "done" | "late">;
+
+function toProject(p: ProjectRow, totals: Totals | undefined, user: User): Project {
   const canPublish = can(user, "projects.manage");
   return {
     id: p.id,
@@ -66,22 +69,31 @@ function toProject(p: ProjectRow, totals: { total: number; done: number } | unde
     canPublish,
     total: totals?.total ?? 0,
     done: totals?.done ?? 0,
+    late: totals?.late ?? 0,
   };
 }
 
 /** Kemajuan dihitung dari tugas utama di papan; backlog dan subtugas tidak ikut. */
-async function progress(db: Db, projectId?: string) {
+async function progress(ctx: Ctx, projectId?: string) {
+  const { db } = ctx;
+  const today = localDate(ctx.now, (await getSettings(db)).timezone);
   const rows = await db
-    .select({ projectId: tasks.projectId, isDone: columns.isDone, n: count() })
+    .select({
+      projectId: tasks.projectId,
+      isDone: columns.isDone,
+      n: count(),
+      past: sql<number>`(count(*) filter (where ${tasks.dueDate} < ${today}))::int`,
+    })
     .from(tasks)
     .innerJoin(columns, eq(columns.id, tasks.columnId))
     .where(and(isNull(tasks.parentId), projectId ? eq(tasks.projectId, projectId) : undefined))
     .groupBy(tasks.projectId, columns.isDone);
-  const out = new Map<string, { total: number; done: number }>();
+  const out = new Map<string, Totals>();
   for (const row of rows) {
-    const entry = out.get(row.projectId) ?? { total: 0, done: 0 };
+    const entry = out.get(row.projectId) ?? { total: 0, done: 0, late: 0 };
     entry.total += row.n;
     if (row.isDone) entry.done += row.n;
+    else entry.late += row.past;
     out.set(row.projectId, entry);
   }
   return out;
@@ -91,7 +103,7 @@ export async function listProjects(ctx: Ctx): Promise<Project[]> {
   const [rows, scope, totals] = await Promise.all([
     ctx.db.select().from(projects).orderBy(asc(projects.createdAt)),
     projectScope(ctx.db, ctx.user),
-    progress(ctx.db),
+    progress(ctx),
   ]);
   return rows.filter((p) => !scope || scope.has(p.id)).map((p) => toProject(p, totals.get(p.id), ctx.user));
 }
@@ -103,13 +115,14 @@ export async function listColumns(db: Db, projectId: string): Promise<ColumnRow[
 export async function getBoard(ctx: Ctx, projectId: string): Promise<Board> {
   const project = await requireProject(ctx, projectId);
   const staff = isStaff(ctx.user);
-  const [cols, cards, totals, links, assignable] = await Promise.all([
+  const [cols, cards, totals, links, assignable, calendar] = await Promise.all([
     listColumns(ctx.db, projectId),
     loadCards(ctx, eq(tasks.projectId, projectId)),
-    progress(ctx.db, projectId),
+    progress(ctx, projectId),
     // Kaitan antar tugas urusan dalam tim, sama seperti di panel tugasnya.
     staff ? projectLinks(ctx.db, projectId) : [],
     staff ? assignableIds(ctx.db, projectId) : [],
+    workCalendar(ctx.db),
   ]);
   return {
     project: toProject(project, totals.get(projectId), ctx.user),
@@ -117,6 +130,7 @@ export async function getBoard(ctx: Ctx, projectId: string): Promise<Board> {
     tasks: cards,
     links,
     assignableIds: assignable,
+    calendar,
   };
 }
 
@@ -274,8 +288,9 @@ export async function publicTimeline(db: Db, token: string, now: Date): Promise<
     .from(projects)
     .where(and(eq(projects.publicToken, token), eq(projects.archived, false)));
   if (!project) throw new AppError(404, "Link ini sudah tidak aktif");
-  const [settings, cols, rows] = await Promise.all([
+  const [settings, calendar, cols, rows] = await Promise.all([
     getSettings(db),
+    workCalendar(db),
     listColumns(db, project.id),
     db
       .select()
@@ -302,5 +317,6 @@ export async function publicTimeline(db: Db, token: string, now: Date): Promise<
     done: items.filter((t) => t.done).length,
     columns: cols.map(toColumn),
     tasks: items,
+    calendar,
   };
 }

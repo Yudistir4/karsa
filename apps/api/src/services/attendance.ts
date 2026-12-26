@@ -149,13 +149,18 @@ export async function checkIn(ctx: Ctx, input: unknown): Promise<Attendance> {
   if (current?.date === date) throw new AppError(409, "Kamu sudah absen masuk hari ini");
   if (current) throw new AppError(409, "Absen pulang dulu untuk kerja yang dimulai kemarin");
 
+  const mixed = settings.workPlace === "campuran";
+  const mode = mixed ? data.mode : settings.workPlace === "kantor" ? "kantor" : "wfh";
   const distanceM = measure(settings, data);
-  if (data.mode === "kantor" && settings.officeLat !== null) {
+  if (mode === "kantor" && settings.officeLat !== null) {
     if (distanceM === null)
-      throw new AppError(400, "Lokasi belum terbaca. Izinkan lokasi di browser, atau pilih WFH / Luar kantor.");
+      throw new AppError(400, `Lokasi belum terbaca. Izinkan lokasi di browser${mixed ? ", atau pilih WFH / Luar kantor" : ""}.`);
     // Ketelitian GPS diberi kelonggaran, tapi maksimal 100 m supaya tidak bisa dipakai mengakali jarak.
     if (distanceM - Math.min(data.accuracyM ?? 0, 100) > settings.officeRadiusM)
-      throw new AppError(400, `Kamu ${distanceM} m dari kantor. Pilih WFH atau Luar kantor kalau memang tidak di kantor.`);
+      throw new AppError(
+        400,
+        `Kamu ${distanceM} m dari kantor. ${mixed ? "Pilih WFH atau Luar kantor kalau memang tidak di kantor." : "Absen hanya bisa dilakukan di kantor."}`,
+      );
   }
 
   const countLate = await canBeLate(ctx.db, settings, ctx.user.id, date);
@@ -164,7 +169,7 @@ export async function checkIn(ctx: Ctx, input: unknown): Promise<Attendance> {
     .values({
       userId: ctx.user.id,
       date,
-      mode: data.mode,
+      mode,
       checkInAt: ctx.now,
       lateMin: countLate ? lateMinutes(ctx.now, settings) : 0,
       inLat: data.lat ?? null,
@@ -343,7 +348,7 @@ export function csvCell(value: string | number): string {
 
 export async function recapCsv(ctx: Ctx, monthValue: string): Promise<string> {
   const { rows } = await teamRecap(ctx, monthValue);
-  const header = ["Nama", "Hadir", "Terlambat", "Izin", "Sakit", "Cuti", "Tanpa kabar", "Menit terlambat", "Jam kerja", "Lupa absen pulang"];
+  const header = ["Nama", "Hadir", "Terlambat", "Izin", "Sakit", "Cuti", "Tanpa kabar", "Menit terlambat", "Jam kerja (desimal)", "Lupa absen pulang"];
   const body = rows.map(({ person, recap: r }) => [
     person.name,
     r.hadir,

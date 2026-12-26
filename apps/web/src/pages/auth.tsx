@@ -88,6 +88,20 @@ export function SetupPage() {
         <Field label="Namamu">{(id) => <Input id={id} name="name" autoComplete="name" required maxLength={80} />}</Field>
         <Field label="Email">{(id) => <Input id={id} name="email" type="email" autoComplete="email" required />}</Field>
         <NewPassword />
+        <Field label="Timmu bekerja di mana?" hint="Untuk absensi. Bisa diganti kapan saja di Pengaturan.">
+          {(id) => (
+            <select
+              id={id}
+              name="workPlace"
+              defaultValue="wfh"
+              className="border-input focus-visible:border-ring focus-visible:ring-ring/50 dark:bg-input/30 h-9 w-full rounded-md border bg-transparent px-2.5 text-base shadow-xs outline-none focus-visible:ring-[3px] md:text-sm"
+            >
+              <option value="wfh">Remote, dari mana saja</option>
+              <option value="kantor">Di kantor</option>
+              <option value="campuran">Campuran, dipilih saat absen</option>
+            </select>
+          )}
+        </Field>
         <FormError error={send.error} />
         <Button type="submit" disabled={send.isPending}>
           Mulai

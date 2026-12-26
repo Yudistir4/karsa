@@ -304,18 +304,23 @@ export async function listLeaves(ctx: Ctx): Promise<Leave[]> {
   return toLeaves(ctx, rows);
 }
 
+/** Ajukan izin sendiri, atau catatkan untuk orang yang mengabari lewat jalur lain. */
 export async function requestLeave(ctx: Ctx, input: unknown): Promise<Leave> {
-  requireTracked(ctx);
-  const data = parse(leaveInput, input);
+  const { userId = ctx.user.id, ...data } = parse(leaveInput, input);
+  const forOther = userId !== ctx.user.id;
+  if (forOther) {
+    requirePermission(ctx, "leaves.decide");
+    if (!(await trackedPeople(ctx.db)).some((p) => p.id === userId)) throw notFound("Anggota");
+  } else requireTracked(ctx);
   const today = localDate(ctx.now, (await getSettings(ctx.db)).timezone);
   if (addDays(data.startDate, 92) < data.endDate) throw new AppError(400, "Maksimal 3 bulan sekali pengajuan");
   if (data.startDate < addDays(today, -MAX_BACKDATE_DAYS))
     throw new AppError(400, `Tanggal mulainya sudah lewat lebih dari ${MAX_BACKDATE_DAYS} hari`);
-  // Pemilik tidak punya atasan yang bisa menyetujui.
-  const own = ctx.user.role === OWNER;
+  // Yang dicatatkan oleh pemutusnya sudah pasti disetujui. Pemilik tidak punya atasan yang bisa menyetujui.
+  const approved = forOther || ctx.user.role === OWNER;
 
   const created = await ctx.db.transaction(async (tx) => {
-    await lockPerson(tx, ctx.user.id);
+    await lockPerson(tx, userId);
     const [type] = await tx.select().from(leaveTypes).where(eq(leaveTypes.id, data.leaveTypeId)).for("share");
     if (!type?.active) throw new AppError(400, "Jenis izin itu sudah tidak dipakai");
     const [clash] = await tx
@@ -323,7 +328,7 @@ export async function requestLeave(ctx: Ctx, input: unknown): Promise<Leave> {
       .from(leaves)
       .where(
         and(
-          eq(leaves.userId, ctx.user.id),
+          eq(leaves.userId, userId),
           inArray(leaves.status, ["pending", "approved"]),
           touching(data.startDate, data.endDate),
         ),
@@ -332,26 +337,24 @@ export async function requestLeave(ctx: Ctx, input: unknown): Promise<Leave> {
     if (clash) throw new AppError(409, "Sudah ada pengajuan di tanggal itu");
     const workdays = await workdayCounter(tx, data.startDate, data.endDate);
     if (!workdays(data.startDate, data.endDate)) throw new AppError(400, "Semua tanggal itu hari libur");
-    await checkQuota(tx, type, { ...data, userId: ctx.user.id }, ["pending", "approved"]);
+    await checkQuota(tx, type, { ...data, userId }, ["pending", "approved"]);
     const [row] = await tx
       .insert(leaves)
       .values({
         ...data,
         type: type.kind,
-        userId: ctx.user.id,
-        status: own ? "approved" : "pending",
-        decidedBy: own ? ctx.user.id : null,
+        userId,
+        status: approved ? "approved" : "pending",
+        decidedBy: approved ? ctx.user.id : null,
         createdAt: ctx.now,
       })
       .returning();
     return { leave: row!, typeName: type.name };
   });
 
-  if (!own)
-    await notify(ctx, await deciders(ctx.db), {
-      text: `mengajukan ${created.typeName.toLowerCase()} ${readableRange(data.startDate, data.endDate)}`,
-      link: LINK,
-    });
+  const what = `${created.typeName.toLowerCase()} ${readableRange(data.startDate, data.endDate)}`;
+  if (forOther) await notify(ctx, [userId], { text: `mencatat izin untukmu: ${what}`, link: LINK });
+  else if (!approved) await notify(ctx, await deciders(ctx.db), { text: `mengajukan ${what}`, link: LINK });
   publish({ type: "attendance" });
   return (await toLeaves(ctx, [created]))[0]!;
 }

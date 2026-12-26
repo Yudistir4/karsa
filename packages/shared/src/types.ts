@@ -1,4 +1,5 @@
-import type { DayStatus, LeaveType, PastWorkDays, Recap, WorkMode } from "./attendance.ts";
+import type { DayStatus, LeaveType, PastWorkDays, Recap, WorkMode, WorkPlace } from "./attendance.ts";
+import type { WorkCalendar } from "./calendar.ts";
 import type { ColumnIcon, LabelColor, Permission, Priority, TaskLinkType } from "./options.ts";
 import type { RepeatRule } from "./repeat.ts";
 
@@ -80,6 +81,7 @@ export interface Settings {
   workDays: number[];
   /** Hari kerja yang dulu berlaku, untuk menghitung tanggal yang sudah lewat. */
   pastWorkDays: PastWorkDays[];
+  workPlace: WorkPlace;
   officeLat: number | null;
   officeLng: number | null;
   officeRadiusM: number;
@@ -112,6 +114,8 @@ export interface Project {
   canPublish: boolean;
   total: number;
   done: number;
+  /** Tugas utama yang belum selesai dan tenggatnya sudah lewat. */
+  late: number;
 }
 
 export interface Column {
@@ -162,13 +166,14 @@ export interface Board {
   links: { from: string; to: string }[];
   /** Yang bisa ditugaskan di proyek ini. Kosong untuk klien. */
   assignableIds: string[];
+  calendar: WorkCalendar;
 }
 
 export interface TaskLink {
   id: string;
   /** Dibaca dari tugas yang dibuka: "blocked_by" = tugas ini menunggu `task`. */
   type: TaskLinkType;
-  task: { id: string; projectId: string; code: string; title: string; done: boolean };
+  task: { id: string; projectId: string; code: string; title: string; done: boolean; /** Tenggatnya, atau tanggal mulainya kalau tidak ada tenggat. */ endDate: string | null };
 }
 
 /** Isinya dibuka lewat /api/attachments/:id/file dan gambar kecilnya lewat /api/attachments/:id/thumb. */
@@ -365,11 +370,6 @@ export interface Leave {
   createdAt: string;
 }
 
-export interface Holiday {
-  date: string;
-  name: string;
-}
-
 /** Siapa yang tidak masuk, untuk dilihat semua anggota. Alasan dan jenis rincinya tidak ikut. */
 export interface AwayDay {
   userId: string;
@@ -404,6 +404,7 @@ export interface PublicTimeline {
     dueDate: string | null;
     done: boolean;
   }[];
+  calendar: WorkCalendar;
 }
 
 export interface SearchResult {

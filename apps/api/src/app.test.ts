@@ -3,6 +3,7 @@ import type {
   AttendanceMonth,
   AttendanceToday,
   Board,
+  Invite,
   Leave,
   Member,
   Notification,
@@ -65,6 +66,20 @@ describe("masuk", () => {
     await owner.ok("PATCH", `/api/members/${member.id}`, { active: false });
   });
 
+  it("link undangan baru mematikan yang lama, dengan akses yang sama", async () => {
+    const made = await owner.ok<{ url: string }>("POST", "/api/invites", { role: "member", email: "ulang@contoh.test", projectIds: [projectA] });
+    const { id } = (await owner.ok<Invite[]>("GET", "/api/invites")).find((i) => i.email === "ulang@contoh.test")!;
+    expect((await budi.fails("POST", `/api/invites/${id}/renew`))[0]).toBe(403);
+    const fresh = await owner.ok<{ url: string }>("POST", `/api/invites/${id}/renew`);
+    const path = (url: string) => `/api/invite/${url.split("/").at(-1)}`;
+    expect((await session().fails("GET", path(made.url)))[0]).toBe(404);
+    expect(await session().ok("GET", path(fresh.url))).toMatchObject({ email: "ulang@contoh.test" });
+    const left = (await owner.ok<Invite[]>("GET", "/api/invites")).filter((i) => i.email === "ulang@contoh.test");
+    expect(left.map((i) => i.role)).toEqual(["member"]);
+    await owner.ok("DELETE", `/api/invites/${left[0]!.id}`);
+    expect((await owner.fails("POST", `/api/invites/${left[0]!.id}/renew`))[0]).toBe(404);
+  });
+
   it("mengunci setelah 8 kali salah", async () => {
     const wrong = { email: "budi@contoh.test", password: "salah-salah" };
     for (let i = 0; i < 8; i++) expect((await session().fails("POST", "/api/auth/login", wrong))[0]).toBe(401);
@@ -84,6 +99,20 @@ describe("tugas", () => {
     expect((await owner.ok<TaskDetail>("GET", `/api/tasks/${id}`)).assigneeIds).toHaveLength(2);
     const inbox = await budi.ok<Notification[]>("GET", "/api/notifications");
     expect(inbox.some((n) => n.taskId === id)).toBe(true);
+    await owner.ok("PATCH", `/api/tasks/${id}`, { assignees: { add: [people.Andi!.id], remove: [people.Sari!.id] } });
+    const { activities } = await owner.ok<TaskDetail>("GET", `/api/tasks/${id}`);
+    expect(activities.map((a) => a.text)).toContain(`menugaskan ${people.Andi!.name} dan melepas Sari`);
+  });
+
+  it("menghitung tugas utama yang lewat tenggat per proyek", async () => {
+    const { id } = await owner.ok<{ id: string }>("POST", "/api/projects", { name: "Hitung telat" });
+    const { columns } = await board(owner, id);
+    const past = { dueDate: "2020-01-06" };
+    const late = await newTask(owner, id, { title: "Telat", ...past });
+    await newTask(owner, id, { title: "Selesai", ...past, columnId: columns.find((c) => c.isDone)!.id });
+    await newTask(owner, id, { title: "Subtugas", ...past, parentId: late });
+    await newTask(owner, id, { title: "Nanti", dueDate: "2099-12-20" });
+    expect((await board(owner, id)).project).toMatchObject({ total: 3, done: 1, late: 1 });
   });
 
   it("menolak orang yang tidak punya akses jadi penanggung jawab", async () => {
@@ -216,6 +245,18 @@ describe("absensi", () => {
     expect(far[1]).toContain("dari kantor");
     expect(await budi.ok<Attendance>("POST", "/api/attendance/in", { lat: -6.2004, lng: 106.8 })).toMatchObject({ distanceM: 44 });
     await owner.ok("PATCH", "/api/settings", { officeLat: null, officeLng: null });
+  });
+
+  it("tempat kerja tim yang seragam menentukan sendiri, apa pun yang dikirim", async () => {
+    test.clock = new Date("2026-12-24T01:50:00Z");
+    expect((await budi.fails("PATCH", "/api/settings", { workPlace: "wfh" }))[0]).toBe(403);
+    // Titik kantor yang masih tersimpan tidak menghalangi tim yang sudah remote.
+    await owner.ok("PATCH", "/api/settings", { workPlace: "wfh", officeLat: -6.2, officeLng: 106.8 });
+    expect(await sari.ok<Attendance>("POST", "/api/attendance/in", { mode: "kantor" })).toMatchObject({ mode: "wfh" });
+    await owner.ok("PATCH", "/api/settings", { workPlace: "kantor" });
+    const far = await owner.fails("POST", "/api/attendance/in", { mode: "wfh", lat: -6.3, lng: 106.8 });
+    expect(far[1]).toContain("Absen hanya bisa dilakukan di kantor");
+    await owner.ok("PATCH", "/api/settings", { workPlace: "campuran", officeLat: null, officeLng: null });
   });
 
   it("izin perlu disetujui admin lalu masuk hitungan", async () => {

@@ -9,6 +9,7 @@ import {
   tokenInput,
   updateMeInput,
   updateMemberInput,
+  NATIONAL_HOLIDAYS,
   type ApiToken,
   type AppState,
   type Invite,
@@ -39,10 +40,11 @@ import {
 import type { Db } from "../db.ts";
 import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
-import { hashSecret, newSecret } from "../lib/ids.ts";
+import { hashSecret, newReadableSecret, newSecret } from "../lib/ids.ts";
 import { hashPassword, verifyPassword } from "../lib/password.ts";
 import {
   apiTokens,
+  holidays,
   invites,
   notifications,
   projectMembers,
@@ -181,7 +183,7 @@ export async function setup(db: Db, input: unknown, now: Date, setupCode?: strin
     // Baris id=1 hanya bisa dibuat sekali, jadi dua orang tidak bisa sama-sama jadi pemilik.
     const created = await tx
       .insert(settings)
-      .values({ id: 1, workspaceName: data.workspaceName })
+      .values({ id: 1, workspaceName: data.workspaceName, workPlace: data.workPlace })
       .onConflictDoNothing()
       .returning({ id: settings.id });
     if (!created.length) throw alreadyDone();
@@ -189,6 +191,9 @@ export async function setup(db: Db, input: unknown, now: Date, setupCode?: strin
       .insert(users)
       .values({ name: data.name, email: data.email, passwordHash, role: OWNER, createdAt: now })
       .returning({ id: users.id });
+    // Tanggal merah langsung terisi. Cuti bersama tidak, karena tiap kantor berbeda.
+    const official = Object.values(NATIONAL_HOLIDAYS).flat().filter((h) => !h.joint);
+    await tx.insert(holidays).values(official.map(({ date, name }) => ({ date, name })));
     return user!.id;
   });
   return createSession(db, userId, now);
@@ -399,6 +404,22 @@ export async function createInvite(ctx: Ctx, input: unknown): Promise<{ token: s
 }
 
 /**
+ * Link lama tidak bisa ditampilkan lagi, karena yang tersimpan hanya sidik jarinya. Jadi dibuatkan yang baru dengan akses
+ * yang sama, dan yang lama tidak berlaku. Syaratnya sama dengan mengundang dari awal.
+ */
+export async function renewInvite(ctx: Ctx, id: string): Promise<{ token: string }> {
+  requirePermission(ctx, "members.manage");
+  const made = await ctx.db.transaction(async (tx) => {
+    const [old] = await tx.delete(invites).where(and(eq(invites.id, id), gt(invites.expiresAt, ctx.now))).returning();
+    if (!old) throw notFound("Undangan");
+    const { role, allProjects, projectIds } = old;
+    return createInvite({ ...ctx, db: tx }, { email: old.email ?? "", role, allProjects, projectIds });
+  });
+  publish({ type: "workspace" });
+  return made;
+}
+
+/**
  * Undangan hanya berlaku selama pembuatnya masih bisa memberi akses sebesar itu. Jadi kalau perannya diperkuat, atau
  * pembuatnya diturunkan atau dinonaktifkan, undangan lamanya tidak bisa dipakai untuk mendapat lebih.
  */
@@ -515,7 +536,7 @@ export async function resetPassword(ctx: Ctx, id: string): Promise<{ password: s
 }
 
 export async function setTemporaryPassword(db: Db, userId: string): Promise<string> {
-  const password = newSecret().slice(0, 12);
+  const password = newReadableSecret();
   const passwordHash = await hashPassword(password);
   await db.transaction(async (tx) => {
     await tx.update(users).set({ passwordHash }).where(eq(users.id, userId));
@@ -613,6 +634,7 @@ const toSettings = (s: typeof settings.$inferSelect): Settings => ({
   lateToleranceMin: s.lateToleranceMin,
   workDays: s.workDays,
   pastWorkDays: s.pastWorkDays,
+  workPlace: s.workPlace,
   officeLat: s.officeLat,
   officeLng: s.officeLng,
   officeRadiusM: s.officeRadiusM,

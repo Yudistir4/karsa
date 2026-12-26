@@ -1,6 +1,8 @@
+import type { ApiToken } from "@karsa/shared";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { LoadError, Skeleton } from "@/components/common";
+import { useConfirm } from "@/components/confirm";
 import { CopyField, Section } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,11 +15,23 @@ export function Mcp() {
   const [name, setName] = useState("");
   const create = useSend((input: { name: string }) => api.post<{ token: string; url: string }>("/tokens", input), ["tokens"]);
   const remove = useSend((id: string) => api.delete(`/tokens/${id}`), ["tokens"], "Kunci dihapus");
+  const confirm = useConfirm();
+  const askRemove = async (token: ApiToken) => {
+    const yes = await confirm({
+      title: `Hapus kunci “${token.name}”?`,
+      description: "Asisten yang memakainya langsung terputus. Kuncinya tidak bisa dikembalikan, tapi bisa dibuat yang baru.",
+      action: "Hapus kunci",
+      destructive: true,
+    });
+    if (!yes) return;
+    // Kunci yang baru dibuat masih terpampang di atas. Setelah ada yang dihapus, jangan sampai orang menyalin kunci mati.
+    remove.mutate(token.id, { onSuccess: () => create.reset() });
+  };
   const made = create.data;
   return (
     <Section
-      title="Sambungkan asisten AI (MCP)"
-      description="Dengan kunci ini, asisten seperti Claude bisa membaca dan mengubah tugas memakai aksesmu. Kalau peranmu berubah, akses kuncinya ikut berubah. Absen masuk dan pulang sengaja tidak bisa dilakukan lewat asisten."
+      title="Sambungkan asisten AI"
+      description="Dengan kunci ini, asisten seperti Claude (lewat MCP) bisa membaca dan mengubah tugas memakai aksesmu. Kalau peranmu berubah, akses kuncinya ikut berubah. Absen masuk dan pulang sengaja tidak bisa dilakukan lewat asisten."
     >
       <form
         className="flex gap-2"
@@ -55,7 +69,7 @@ export function Mcp() {
                 size="icon-xs"
                 aria-label={`Hapus kunci ${t.name}`}
                 disabled={remove.isPending}
-                onClick={() => remove.mutate(t.id)}
+                onClick={() => void askRemove(t)}
               >
                 <Trash2 />
               </Button>

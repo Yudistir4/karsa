@@ -1,8 +1,8 @@
-import { EXTERNAL_PERMISSIONS, PERMISSIONS, type Permission } from "@karsa/shared";
+import { EXTERNAL_PERMISSIONS, PERMISSIONS, type Permission, type WorkCalendar } from "@karsa/shared";
 import { and, asc, eq, type SQL } from "drizzle-orm";
 import type { Db } from "./db.ts";
 import { AppError, forbidden, notFound } from "./lib/errors.ts";
-import { projectMembers, projects, roles, settings, users } from "./schema.ts";
+import { holidays, projectMembers, projects, roles, settings, users } from "./schema.ts";
 
 export type RoleRow = typeof roles.$inferSelect;
 export interface Access {
@@ -105,6 +105,15 @@ export async function getSettings(db: Db): Promise<SettingsRow> {
   const [row] = await db.select().from(settings).where(eq(settings.id, 1));
   if (!row) throw new AppError(409, "Aplikasi belum disiapkan");
   return row;
+}
+
+/** Hari kerja dan libur tim. Tidak rahasia: klien pun perlu tahu kapan timnya tutup. */
+export async function workCalendar(db: Db): Promise<WorkCalendar> {
+  const [{ workDays, pastWorkDays }, days] = await Promise.all([
+    getSettings(db),
+    db.select().from(holidays).orderBy(asc(holidays.date)),
+  ]);
+  return { workDays, pastWorkDays, holidays: days };
 }
 
 /** Orang aktif yang punya hak tertentu, misalnya untuk diberi tahu ada pengajuan cuti. */

@@ -1,9 +1,12 @@
 import { COLUMN_ICONS, type Column, type ColumnIcon, type Project, type UpdateColumnInput, type UpdateProjectInput } from "@karsa/shared";
 import { Link, useParams } from "@tanstack/react-router";
-import { ArrowDown, ArrowLeft, ArrowUp, ExternalLink, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
+import { CLIENT_LINK_NOTE, ClientLink } from "@/components/client-link";
 import { ColumnGlyph, EmptyState, LoadError, Skeleton } from "@/components/common";
-import { CopyField, Field, Section } from "@/components/form";
+import { Field, Section } from "@/components/form";
+import { useConfirm } from "@/components/confirm";
 import { ColorPicker } from "@/components/new-project";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
@@ -57,7 +60,9 @@ export function ProjectSettingsPage() {
             <Details key={board.project.id} project={board.project} />
             {!board.project.archived && (
               <>
-                <ClientLink project={board.project} />
+                <Section title="Link timeline untuk klien" description={CLIENT_LINK_NOTE}>
+                  <ClientLink project={board.project} />
+                </Section>
                 <Columns projectId={projectId} columns={board.columns} />
               </>
             )}
@@ -100,45 +105,27 @@ function Details({ project }: { project: Project }) {
   );
 }
 
-function ClientLink({ project }: { project: Project }) {
-  const update = useUpdate(project.id);
-  const url = project.publicToken && `${location.origin}/t/${project.publicToken}`;
-  return (
-    <Section
-      title="Link timeline untuk klien"
-      description="Siapa pun yang memegang link bisa melihat judul tugas, tanggal, dan kemajuannya tanpa login. Nama orang, komentar, penjelasan tugas, dan backlog tidak ditampilkan."
-    >
-      {project.canPublish ? (
-        <div className="flex items-center gap-3">
-          <Switch id="publik" checked={project.isPublic} disabled={update.isPending} onCheckedChange={(isPublic) => update.mutate({ isPublic })} />
-          <Label htmlFor="publik" className="font-normal">
-            {project.isPublic ? "Link aktif" : "Link mati"}
-          </Label>
-        </div>
-      ) : (
-        <p className="text-[13px]">
-          {project.isPublic ? "Link sedang aktif." : "Link sedang mati."}{" "}
-          <span className="text-muted-foreground">Peranmu tidak punya akses untuk menyalakan atau mematikannya.</span>
-        </p>
-      )}
-      {url && (
-        <>
-          <CopyField label="Link" value={url} />
-          <a href={url} target="_blank" rel="noreferrer" className="tap-area inline-flex items-center gap-1.5 justify-self-start text-[13px] underline underline-offset-4">
-            Lihat seperti klien <ExternalLink className="size-3.5" />
-          </a>
-          <p className="text-muted-foreground text-xs">Kalau dimatikan, link ini tidak berlaku lagi. Menyalakannya kembali membuat link baru.</p>
-        </>
-      )}
-    </Section>
-  );
-}
-
 function Columns({ projectId, columns }: { projectId: string; columns: Column[] }) {
   const [name, setName] = useState("");
   const add = useSend((input: { name: string }) => api.post(`/projects/${projectId}/columns`, input), ["project"]);
   const update = useSend(({ id, ...input }: UpdateColumnInput & { id: string }) => api.patch(`/columns/${id}`, input), TASK_KEYS);
   const remove = useSend((id: string) => api.delete(`/columns/${id}`), ["project"], "Kolom dihapus");
+  const confirm = useConfirm();
+  const { data: board } = useBoard(projectId);
+  const ask = async (column: Column) => {
+    const left = board?.tasks.filter((t) => t.columnId === column.id).length ?? 0;
+    if (left) {
+      toast.error(`${column.name} masih berisi ${left} tugas`, { description: "Pindahkan dulu ke kolom lain, lalu hapus kolomnya." });
+      return;
+    }
+    const sure = await confirm({
+      title: `Hapus kolom ${column.name}?`,
+      description: "Kolomnya sudah kosong, jadi tidak ada tugas yang ikut terhapus.",
+      action: "Hapus kolom",
+      destructive: true,
+    });
+    if (sure) remove.mutate(column.id);
+  };
   return (
     <Section title="Kolom papan" description="Tugas di kolom yang ditandai selesai dihitung sebagai kemajuan proyek.">
       <ul className="divide-y rounded-lg border">
@@ -185,7 +172,7 @@ function Columns({ projectId, columns }: { projectId: string; columns: Column[] 
               >
                 <ArrowDown />
               </Button>
-              <Button variant="ghost" size="icon-sm" aria-label={`Hapus ${c.name}`} disabled={columns.length === 1} onClick={() => remove.mutate(c.id)}>
+              <Button variant="ghost" size="icon-sm" aria-label={`Hapus ${c.name}`} disabled={columns.length === 1} onClick={() => void ask(c)}>
                 <Trash2 />
               </Button>
             </div>
@@ -210,6 +197,17 @@ function Columns({ projectId, columns }: { projectId: string; columns: Column[] 
 
 function Archive({ project }: { project: Project }) {
   const update = useUpdate(project.id, project.archived ? "Proyek diaktifkan lagi" : "Proyek diarsipkan");
+  const confirm = useConfirm();
+  const toggle = async () => {
+    const sure =
+      project.archived ||
+      (await confirm({
+        title: `Arsipkan ${project.name}?`,
+        description: "Isinya tetap tersimpan, tapi tidak bisa diubah, dan link kliennya tidak bisa dibuka sampai proyek ini diaktifkan lagi.",
+        action: "Arsipkan proyek",
+      }));
+    if (sure) update.mutate({ archived: !project.archived });
+  };
   return (
     <Section
       title="Arsip"
@@ -219,7 +217,7 @@ function Archive({ project }: { project: Project }) {
           : "Tugas dan kolom proyek yang diarsipkan tidak bisa diubah, tapi isinya tetap tersimpan dan bisa diaktifkan lagi."
       }
     >
-      <Button variant="outline" className="justify-self-start" disabled={update.isPending} onClick={() => update.mutate({ archived: !project.archived })}>
+      <Button variant="outline" className="justify-self-start" disabled={update.isPending} onClick={() => void toggle()}>
         {project.archived ? "Aktifkan lagi" : "Arsipkan proyek"}
       </Button>
     </Section>

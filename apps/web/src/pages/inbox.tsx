@@ -5,6 +5,7 @@ import { Bell, CheckCheck } from "lucide-react";
 import { EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
+import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { useNotifications, usePersonName, useSend } from "@/lib/queries";
@@ -14,10 +15,13 @@ export function InboxPage() {
   const nameOf = usePersonName();
   const navigate = useNavigate();
   const router = useRouter();
+  const panel = useTaskPanel();
   const markRead = useSend((id?: string) => api.post("/notifications/read", id ? { id } : {}), ["notifications"]);
   const open = (n: Notification) => {
     if (!n.read) markRead.mutate(n.id);
-    if (n.projectId) void navigate({ to: "/proyek/$projectId", params: { projectId: n.projectId }, search: n.taskId ? { tugas: n.taskId } : {} });
+    // Dibuka di atas daftar ini, supaya kabar berikutnya tinggal ditutup lalu diketuk.
+    if (n.taskId) panel.open(n.taskId);
+    else if (n.projectId) void navigate({ to: "/proyek/$projectId", params: { projectId: n.projectId } });
     else if (n.link) router.history.push(n.link);
   };
   return (
@@ -38,7 +42,7 @@ export function InboxPage() {
         <ul>
           {data?.map((n) => (
             <li key={n.id}>
-              <button type="button" onClick={() => open(n)} className="hover:bg-accent/60 flex w-full items-start gap-3 border-b px-4 py-3 text-left">
+              <button type="button" data-tugas={n.taskId ?? undefined} onClick={() => open(n)} className="hover:bg-accent/60 flex w-full items-start gap-3 border-b px-4 py-3 text-left">
                 <span className={cn("mt-2 size-2 shrink-0 rounded-full", n.read ? "bg-transparent" : "bg-info")}>
                   {!n.read && <span className="sr-only">Belum dibaca</span>}
                 </span>

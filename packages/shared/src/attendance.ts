@@ -3,6 +3,12 @@ import { localTime, monthDays, toMinutes, weekday } from "./time.ts";
 export const WORK_MODES = ["kantor", "wfh", "luar"] as const;
 export type WorkMode = (typeof WORK_MODES)[number];
 
+/** Tempat kerja tim. Kalau semuanya sama, tidak ada yang perlu memilih saat absen. */
+export const WORK_PLACES = ["wfh", "kantor", "campuran"] as const;
+export type WorkPlace = (typeof WORK_PLACES)[number];
+
+export const defaultMode = (place: WorkPlace): WorkMode => (place === "campuran" ? "kantor" : place);
+
 export const LEAVE_TYPES = ["izin", "sakit", "cuti"] as const;
 export type LeaveType = (typeof LEAVE_TYPES)[number];
 
@@ -62,8 +68,9 @@ function lateOf(record: DayRecord, rules: WorkRules): number {
 
 export function workedMinutes(record: DayRecord): number {
   if (!record.checkOutAt) return 0;
-  const ms = new Date(record.checkOutAt).getTime() - new Date(record.checkInAt).getTime();
-  return Math.max(0, Math.floor(ms / 60_000));
+  // Detiknya dibuang dari kedua jam, supaya lamanya cocok dengan jam yang tampil: 17.07 sampai 17.13 selalu 6 menit.
+  const minute = (at: string | Date) => Math.floor(new Date(at).getTime() / 60_000);
+  return Math.max(0, minute(record.checkOutAt) - minute(record.checkInAt));
 }
 
 export interface DayInput {

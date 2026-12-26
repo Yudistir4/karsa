@@ -26,6 +26,7 @@ import type {
   Settings,
   SettingsInput,
   StorageInfo,
+  TaskCard,
   TaskDetail,
   TeamBalances,
   TeamDay,
@@ -33,8 +34,8 @@ import type {
   TimeEntry,
   TimeReport,
 } from "@karsa/shared";
-import { keepPreviousData, QueryCache, QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { keepPreviousData, QueryCache, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "./api";
 import { shortDate } from "./format";
@@ -54,6 +55,49 @@ export const queryClient = new QueryClient({
   },
 });
 
+const read = <T>(queryKey: string[], path: string) => queryOptions({ queryKey, queryFn: () => api.get<T>(path) });
+const query = (path: string, values: Record<string, string>) => `${path}?${new URLSearchParams(values)}`;
+
+/** Data yang juga disiapkan sebelum halamannya dibuka, lihat router.tsx. */
+export const load = {
+  people: read<Person[]>(["people"], "/people"),
+  members: read<Member[]>(["members"], "/members"),
+  invites: read<Invite[]>(["invites"], "/invites"),
+  settings: read<Settings>(["settings"], "/settings"),
+  roles: read<Role[]>(["roles"], "/roles"),
+  notifyPrefs: read<NotifyPrefs>(["notify-prefs"], "/me/notify"),
+  labels: read<Label[]>(["labels"], "/labels"),
+  tokens: read<ApiToken[]>(["tokens"], "/tokens"),
+  projects: read<Project[]>(["projects"], "/projects"),
+  board: (id: string) => read<Board>(["project", id], `/projects/${id}`),
+  myTasks: read<MyTask[]>(["my-tasks"], "/my-tasks"),
+  activities: read<Activity[]>(["activities"], "/activities"),
+  notifications: read<Notification[]>(["notifications"], "/notifications"),
+  holidays: read<Holiday[]>(["holidays"], "/holidays"),
+  today: read<AttendanceToday>(["attendance", "today"], "/attendance/today"),
+  month: (month: string, userId?: string) =>
+    read<AttendanceMonth>(["attendance", "month", month, userId ?? "me"], query("/attendance/month", { month, ...(userId ? { userId } : {}) })),
+  teamDay: (date: string) => read<TeamDay>(["attendance", "team", date], query("/attendance/team", { date })),
+  recap: (month: string) => read<TeamRecap>(["attendance", "recap", month], query("/attendance/recap", { month })),
+  leaves: read<Leave[]>(["leaves"], "/leaves"),
+  leaveTypes: read<LeaveKind[]>(["leave-types"], "/leave-types"),
+  balances: (year: number) => read<LeaveBalance[]>(["leave-balances", String(year)], query("/leave-balances", { year: String(year) })),
+  away: (from: string, to: string) => read<AwayDay[]>(["away", from, to], query("/away", { from, to })),
+};
+
+/** Paling lama menahan perpindahan halaman demi menunggu isinya. Lebih dari ini, kerangkanya tampil dulu. */
+const PATIENCE = 300;
+/** Ambil yang belum ada. Yang sudah pernah dimuat langsung dipakai, lalu disegarkan oleh halamannya sendiri. */
+export async function warm(...wanted: { queryKey: readonly unknown[] }[]): Promise<void> {
+  if (!queryClient.getQueryData<AppState>(["state"])?.me) return;
+  const missing = wanted.filter((q) => queryClient.getQueryData(q.queryKey) === undefined);
+  if (!missing.length) return;
+  await Promise.race([
+    Promise.all(missing.map((q) => queryClient.prefetchQuery(q as typeof load.people))),
+    new Promise((resolve) => setTimeout(resolve, PATIENCE)),
+  ]);
+}
+
 export const useAppState = () =>
   useQuery({ queryKey: ["state"], queryFn: () => api.get<AppState>("/state"), staleTime: Infinity });
 
@@ -67,33 +111,27 @@ export const can = (me: Me, permission: Permission) => me.permissions.includes(p
 /** Anggota tim, bukan orang luar. */
 export const isStaff = (me: Me) => !me.external;
 
-export const usePeople = () => useQuery({ queryKey: ["people"], queryFn: () => api.get<Person[]>("/people") });
+export const usePeople = () => useQuery(load.people);
 export function usePersonName() {
   const { data } = usePeople();
   return (id: string | null) => data?.find((p) => p.id === id)?.name ?? "Seseorang";
 }
-export const useMembers = () => useQuery({ queryKey: ["members"], queryFn: () => api.get<Member[]>("/members") });
-export const useInvites = (enabled: boolean) =>
-  useQuery({ queryKey: ["invites"], queryFn: () => api.get<Invite[]>("/invites"), enabled });
-export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: () => api.get<Settings>("/settings") });
-export const useRoles = () => useQuery({ queryKey: ["roles"], queryFn: () => api.get<Role[]>("/roles") });
-export const useNotifyPrefs = () =>
-  useQuery({ queryKey: ["notify-prefs"], queryFn: () => api.get<NotifyPrefs>("/me/notify") });
+export const useMembers = (enabled = true) => useQuery({ ...load.members, enabled });
+export const useInvites = (enabled: boolean) => useQuery({ ...load.invites, enabled });
+export const useSettings = (enabled = true) => useQuery({ ...load.settings, enabled });
+export const useRoles = () => useQuery(load.roles);
+export const useNotifyPrefs = () => useQuery(load.notifyPrefs);
 export const useStorageInfo = () => useQuery({ queryKey: ["storage"], queryFn: () => api.get<StorageInfo>("/storage") });
-export const useLabels = () => useQuery({ queryKey: ["labels"], queryFn: () => api.get<Label[]>("/labels") });
-export const useTokens = () => useQuery({ queryKey: ["tokens"], queryFn: () => api.get<ApiToken[]>("/tokens") });
+export const useLabels = () => useQuery(load.labels);
+export const useTokens = () => useQuery(load.tokens);
 
-export const useProjects = () => useQuery({ queryKey: ["projects"], queryFn: () => api.get<Project[]>("/projects") });
-export const useBoard = (id: string | undefined) =>
-  useQuery({ queryKey: ["project", id], queryFn: () => api.get<Board>(`/projects/${id}`), enabled: Boolean(id) });
+export const useProjects = () => useQuery(load.projects);
+export const useBoard = (id: string | undefined) => useQuery({ ...load.board(id ?? ""), enabled: Boolean(id) });
 export const useTask = (id: string | undefined) =>
   useQuery({ queryKey: ["task", id], queryFn: () => api.get<TaskDetail>(`/tasks/${id}`), enabled: Boolean(id) });
-export const useMyTasks = (enabled = true) =>
-  useQuery({ queryKey: ["my-tasks"], queryFn: () => api.get<MyTask[]>("/my-tasks"), enabled });
-export const useActivities = () =>
-  useQuery({ queryKey: ["activities"], queryFn: () => api.get<Activity[]>("/activities") });
-export const useNotifications = () =>
-  useQuery({ queryKey: ["notifications"], queryFn: () => api.get<Notification[]>("/notifications") });
+export const useMyTasks = (enabled = true) => useQuery({ ...load.myTasks, enabled });
+export const useActivities = () => useQuery(load.activities);
+export const useNotifications = () => useQuery(load.notifications);
 export const useSearchResults = (q: string) =>
   useQuery({
     queryKey: ["search", q],
@@ -109,51 +147,26 @@ export const usePublicTimeline = (token: string) =>
   });
 
 export const useToday = (enabled = true) =>
-  useQuery({
-    queryKey: ["attendance", "today"],
-    queryFn: () => api.get<AttendanceToday>("/attendance/today"),
-    enabled,
-    // Tab yang dibiarkan terbuka semalaman harus ikut ganti hari.
-    refetchInterval: 5 * 60_000,
-  });
+  // Tab yang dibiarkan terbuka semalaman harus ikut ganti hari.
+  useQuery({ ...load.today, enabled, refetchInterval: 5 * 60_000 });
 export const useAttendanceMonth = (month: string, userId?: string) =>
-  useQuery({
-    queryKey: ["attendance", "month", month, userId ?? "me"],
-    queryFn: () => api.get<AttendanceMonth>(`/attendance/month?month=${month}${userId ? `&userId=${userId}` : ""}`),
-    placeholderData: keepPreviousData,
-  });
+  useQuery({ ...load.month(month, userId), placeholderData: keepPreviousData });
 export const useTeamDay = (date: string, enabled = true) =>
+  useQuery({ ...load.teamDay(date), enabled, placeholderData: keepPreviousData });
+export const useTeamRecap = (month: string) => useQuery({ ...load.recap(month), placeholderData: keepPreviousData });
+export const useLeaves = (enabled = true) => useQuery({ ...load.leaves, enabled });
+export const useLeaveTypes = () => useQuery(load.leaveTypes);
+export const useLeaveBalances = (year: number, enabled = true) => useQuery({ ...load.balances(year), enabled });
+export const useTeamBalances = (year: number, enabled = true) =>
   useQuery({
-    queryKey: ["attendance", "team", date],
-    queryFn: () => api.get<TeamDay>(`/attendance/team?date=${date}`),
     enabled,
-    placeholderData: keepPreviousData,
-  });
-export const useTeamRecap = (month: string) =>
-  useQuery({
-    queryKey: ["attendance", "recap", month],
-    queryFn: () => api.get<TeamRecap>(`/attendance/recap?month=${month}`),
-    placeholderData: keepPreviousData,
-  });
-export const useLeaves = (enabled = true) =>
-  useQuery({ queryKey: ["leaves"], queryFn: () => api.get<Leave[]>("/leaves"), enabled });
-export const useLeaveTypes = () =>
-  useQuery({ queryKey: ["leave-types"], queryFn: () => api.get<LeaveKind[]>("/leave-types") });
-export const useLeaveBalances = (year: number) =>
-  useQuery({ queryKey: ["leave-balances", year], queryFn: () => api.get<LeaveBalance[]>(`/leave-balances?year=${year}`) });
-export const useTeamBalances = (year: number) =>
-  useQuery({
     queryKey: ["leave-balances", "team", year],
     queryFn: () => api.get<TeamBalances>(`/leave-balances/team?year=${year}`),
     placeholderData: keepPreviousData,
   });
-export const useAway = (from: string, to: string) =>
-  useQuery({
-    queryKey: ["away", from, to],
-    queryFn: () => api.get<AwayDay[]>(`/away?from=${from}&to=${to}`),
-    placeholderData: keepPreviousData,
-  });
-export const useHolidays = () => useQuery({ queryKey: ["holidays"], queryFn: () => api.get<Holiday[]>("/holidays") });
+export const useAway = (from: string, to: string, enabled = true) =>
+  useQuery({ ...load.away(from, to), enabled, placeholderData: keepPreviousData });
+export const useHolidays = (enabled = true) => useQuery({ ...load.holidays, enabled });
 
 /** Penghitung waktu yang sedang jalan milik sendiri, kalau ada. */
 export const useTimer = (enabled = true) =>
@@ -192,10 +205,59 @@ export function useSend<V, R = unknown>(send: (input: V) => Promise<R>, refresh:
 }
 
 export const useSaveSettings = () =>
-  useSend((input: SettingsInput) => api.patch("/settings", input), ["settings", "state", "attendance"], "Pengaturan disimpan");
+  useSend((input: SettingsInput) => api.patch("/settings", input), ["settings", "state", "attendance", "project"], "Pengaturan disimpan");
+
+export function usePeopleNames(): Map<string, string> | undefined {
+  const { data } = usePeople();
+  return useMemo(() => data && new Map(data.map((p) => [p.id, p.name])), [data]);
+}
+
+/** Hari libur ikut menentukan jumlah hari izin, sisa jatah, rekap, dan tanda di garis waktu. */
+export const HOLIDAY_KEYS = ["holidays", "attendance", "leaves", "leave-balances", "project"];
 
 /** Semua yang ikut berubah kalau sebuah tugas berubah. */
 export const TASK_KEYS = ["project", "task", "my-tasks", "projects", "activities", "time", "timer"];
+
+/** Kunci perubahan tugas yang hasilnya sudah tampak sebelum server menjawab. */
+const EDIT = ["ubah-tugas"];
+
+export interface TaskEdit {
+  id: string;
+  /** Yang langsung ditampilkan. */
+  show: Partial<TaskCard>;
+  send: () => Promise<unknown>;
+}
+
+function showTask(client: QueryClient, id: string, show: Partial<TaskCard>): void {
+  const patch = <T extends TaskCard>(list: T[]): T[] =>
+    list.some((t) => t.id === id) ? list.map((t) => (t.id === id ? { ...t, ...show } : t)) : list;
+  client.setQueriesData<Board>({ queryKey: ["project"] }, (old) => old && { ...old, tasks: patch(old.tasks) });
+  client.setQueriesData<TaskDetail>({ queryKey: ["task"] }, (old) => old && { ...old, ...(old.id === id ? show : {}), subtasks: patch(old.subtasks) });
+  client.setQueryData<MyTask[]>(["my-tasks"], (old) => old && patch(old));
+}
+
+/**
+ * Ubah tugas dan tampilkan hasilnya saat itu juga di semua layar; server menyusul. Dikirim berurutan, dan data baru
+ * diambil setelah yang terakhir selesai, supaya jawaban lama tidak sempat mengembalikan yang baru saja digeser.
+ */
+export function useTaskEdit() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: EDIT,
+    scope: { id: "ubah-tugas" },
+    mutationFn: ({ send }: TaskEdit) => send(),
+    onMutate: async ({ id, show }) => {
+      await Promise.all([["project"], ["task"], ["my-tasks"]].map((queryKey) => client.cancelQueries({ queryKey })));
+      showTask(client, id, show);
+    },
+    onSuccess: announceNext,
+    onError: (err) => toast.error(err.message),
+    onSettled: () => {
+      if (client.isMutating({ mutationKey: EDIT }) > 1) return;
+      return Promise.all(TASK_KEYS.map((key) => client.invalidateQueries({ queryKey: [key] })));
+    },
+  });
+}
 
 const REFRESH: Record<string, string[]> = {
   project: TASK_KEYS,
@@ -223,7 +285,9 @@ export function useLiveUpdates() {
       for (const key of keys) stale.add(key);
       refreshing ??= window.setTimeout(() => {
         refreshing = undefined;
-        for (const key of stale) void client.invalidateQueries({ queryKey: [key] });
+        // Selama ada perubahan sendiri yang belum sampai ke server, data tugas disegarkan setelah itu selesai.
+        const busy = client.isMutating({ mutationKey: EDIT }) > 0;
+        for (const key of stale) if (!busy || !TASK_KEYS.includes(key)) void client.invalidateQueries({ queryKey: [key] });
         stale.clear();
       }, 200 + Math.random() * 600);
     };

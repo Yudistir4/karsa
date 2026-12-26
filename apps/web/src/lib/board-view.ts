@@ -1,4 +1,4 @@
-import { addDays, diffDays, type Priority, type TaskCard } from "@karsa/shared";
+import { addDays, type Priority, type TaskCard } from "@karsa/shared";
 
 export const LAYOUTS = ["papan", "daftar", "kalender", "gantt"] as const;
 export type Layout = (typeof LAYOUTS)[number];
@@ -27,9 +27,6 @@ export const DEFAULT_VIEW: ViewOptions = {
 /** Penanda "belum ada penanggung jawab" di saringan. */
 export const NOBODY = "-";
 
-export const activeFilters = (v: ViewOptions) =>
-  v.assignees.length + v.priorities.length + v.labels.length + (v.due === "all" ? 0 : 1);
-
 const RANK: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
 
 export function visibleTasks(tasks: TaskCard[], view: ViewOptions, query: string, today: string): TaskCard[] {
@@ -54,47 +51,6 @@ export function visibleTasks(tasks: TaskCard[], view: ViewOptions, query: string
     return shown.sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.position - b.position);
   if (view.sort === "title") return shown.sort((a, b) => a.title.localeCompare(b.title, "id"));
   return shown.sort((a, b) => a.position - b.position);
-}
-
-export interface Dated {
-  startDate: string | null;
-  dueDate: string | null;
-}
-
-/** Rentang satu tugas. Kalau hanya punya satu tanggal, dianggap satu hari. */
-export function span(task: Dated): { start: string; end: string } | null {
-  const start = task.startDate ?? task.dueDate;
-  const end = task.dueDate ?? task.startDate;
-  return start && end ? { start, end } : null;
-}
-
-/** Rentang hari yang ditampilkan Gantt: semua tugas dan hari ini, dengan sedikit ruang di kanan-kiri. */
-export function ganttRange(tasks: Dated[], today: string, minDays: number): { start: string; days: number } {
-  let start = today;
-  let end = today;
-  for (const task of tasks) {
-    const s = span(task);
-    if (!s) continue;
-    if (s.start < start) start = s.start;
-    if (s.end > end) end = s.end;
-  }
-  start = addDays(start, -4);
-  return { start, days: Math.max(diffDays(start, end) + 10, minDays) };
-}
-
-/** Hasil menggeser balok: seluruhnya, ujung kiri, atau ujung kanan. */
-export function dragSpan(
-  original: { start: string; end: string },
-  part: "move" | "start" | "end",
-  days: number,
-): { start: string; end: string } {
-  if (part === "move") return { start: addDays(original.start, days), end: addDays(original.end, days) };
-  if (part === "start") {
-    const start = addDays(original.start, days);
-    return { start: start > original.end ? original.end : start, end: original.end };
-  }
-  const end = addDays(original.end, days);
-  return { start: original.start, end: end < original.start ? original.start : end };
 }
 
 /** Enam minggu kalender, mulai Senin. */

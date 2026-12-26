@@ -10,8 +10,8 @@ import { useNewTask } from "@/components/new-task";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
 import { useTaskPanel } from "@/hooks/use-task-panel";
-import { ago, dayMonth, today } from "@/lib/format";
-import { can, isStaff, useActivities, useMe, useMyTasks, usePersonName, useProjects } from "@/lib/queries";
+import { ago, dayMonth, STATUS_LABEL, today } from "@/lib/format";
+import { can, isStaff, useActivities, useAway, useHolidays, useMe, useMyTasks, usePersonName, useProjects } from "@/lib/queries";
 
 export function HomePage() {
   const me = useMe();
@@ -32,8 +32,9 @@ export function HomePage() {
         <div className="mx-auto max-w-6xl p-4 sm:p-6">
           <div className={cn("grid items-start gap-6", staff && "lg:grid-cols-[1fr_21rem]")}>
             {staff && (
-              <div className="lg:col-start-2 lg:row-start-1">
+              <div className="min-w-0 lg:col-start-2 lg:row-start-1">
                 <CheckInCard />
+                <AwayToday />
               </div>
             )}
             <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-span-2 lg:row-start-1">
@@ -52,6 +53,21 @@ export function HomePage() {
   );
 }
 
+/** Siapa yang tidak bisa diharapkan hari ini, sebelum orang menunggu jawabannya. */
+function AwayToday() {
+  const now = today();
+  const nameOf = usePersonName();
+  const away = useAway(now, now).data?.filter((a) => !a.pending) ?? [];
+  const holiday = useHolidays().data?.find((h) => h.date === now)?.name;
+  if (holiday) return <p className="text-muted-foreground mt-3 px-1 text-[13px]">Hari ini libur: {holiday}</p>;
+  if (!away.length) return null;
+  return (
+    <p className="text-muted-foreground mt-3 px-1 text-[13px] text-pretty">
+      Tidak masuk hari ini: <span className="text-foreground">{away.map((a) => `${nameOf(a.userId)} (${STATUS_LABEL[a.type].toLowerCase()})`).join(", ")}</span>
+    </p>
+  );
+}
+
 function Upcoming() {
   const { data } = useMyTasks();
   const panel = useTaskPanel();
@@ -63,7 +79,7 @@ function Upcoming() {
   return (
     <section>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[15px] font-semibold">Tenggat terdekat</h2>
+        <h2 className="text-[15px] font-semibold">Tenggatmu</h2>
         <Link to="/tugas-saya" className="text-muted-foreground hover:text-foreground tap-area text-xs">
           Lihat semua
         </Link>
@@ -122,19 +138,32 @@ function Projects() {
         <ul className="mt-3 divide-y overflow-hidden rounded-xl border">
           {shown.map((p) => (
             <li key={p.id}>
-              <Link
-                to="/proyek/$projectId"
-                params={{ projectId: p.id }}
-                className="hover:bg-accent/60 focus-visible:bg-accent flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 outline-none sm:py-2"
-              >
+              <div className="hover:bg-accent/60 has-[a:focus-visible]:bg-accent relative flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:py-2">
                 <span className={cn("size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium sm:text-[13px]">{p.name}</span>
+                <Link
+                  to="/proyek/$projectId"
+                  params={{ projectId: p.id }}
+                  className="min-w-0 flex-1 truncate text-sm font-medium outline-none after:absolute after:inset-0 sm:text-[13px]"
+                >
+                  {p.name}
+                </Link>
                 <ProgressBar done={p.done} total={p.total} className="order-last basis-full max-sm:h-1 sm:order-none sm:basis-40" />
+                {p.late > 0 && (
+                  <Link
+                    to="/proyek/$projectId"
+                    params={{ projectId: p.id }}
+                    search={{ tenggat: "late" }}
+                    className="text-destructive tap-area relative z-1 shrink-0 text-xs underline-offset-4 hover:underline focus-visible:underline"
+                  >
+                    {p.late} <span className="sm:hidden">telat</span>
+                    <span className="max-sm:hidden">lewat tenggat</span>
+                  </Link>
+                )}
                 <span className="text-muted-foreground shrink-0 text-right text-xs sm:w-17">
                   {p.done} dari {p.total}
                   <span className="sm:sr-only"> selesai</span>
                 </span>
-              </Link>
+              </div>
             </li>
           ))}
         </ul>
@@ -151,7 +180,7 @@ function Recent() {
   const line = (a: Activity) => (
     <>
       <span className="font-medium">{nameOf(a.userId)}</span> <span className="text-muted-foreground">{a.text}</span>
-      <span className="block truncate">{a.taskTitle ?? projects.find((p) => p.id === a.projectId)?.name}</span>
+      <span className="line-clamp-2">{a.taskTitle ?? projects.find((p) => p.id === a.projectId)?.name}</span>
     </>
   );
   return (
