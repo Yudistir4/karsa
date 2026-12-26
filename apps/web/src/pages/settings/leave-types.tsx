@@ -22,7 +22,9 @@ export function LeaveTypes() {
   const me = useMe();
   const { data, error, refetch } = useLeaveTypes();
   const [editing, setEditing] = useState<LeaveKind | "new" | null>(null);
-  const toggle = useSend(({ id, active }: { id: string; active: boolean }) => api.patch(`/leave-types/${id}`, { active }), TYPE_KEYS);
+  const toggle = useSend(({ id, active }: { id: string; active: boolean }) => api.patch(`/leave-types/${id}`, { active }), TYPE_KEYS, undefined, (client, { id, active }) =>
+    client.setQueryData<LeaveKind[]>(["leave-types"], (old) => old?.map((t) => (t.id === id ? { ...t, active } : t))),
+  );
   return (
     <>
       <Section
@@ -50,7 +52,6 @@ export function LeaveTypes() {
                 <Switch
                   aria-label={`${t.name} bisa dipilih`}
                   checked={t.active}
-                  disabled={toggle.isPending}
                   onCheckedChange={(active) => toggle.mutate({ id: t.id, active })}
                 />
                 <Button variant="ghost" size="icon-sm" aria-label={`Ubah ${t.name}`} onClick={() => setEditing(t)}>

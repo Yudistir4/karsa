@@ -7,4 +7,8 @@
   var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  // Bilah jam di HP ikut warna aplikasinya, bukan warna pengaturan HP-nya.
+  document.querySelectorAll("meta[name=theme-color]").forEach(function (meta) {
+    meta.content = dark ? "#0c100e" : "#f4f6f4";
+  });
 })();

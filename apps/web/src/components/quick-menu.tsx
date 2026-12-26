@@ -10,6 +10,7 @@ import {
   Copy,
   Ellipsis,
   ExternalLink,
+  FolderInput,
   Link2,
   PanelRight,
   Pencil,
@@ -49,18 +50,18 @@ import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
 import { PRIORITY_LABEL, shortDate, today, weekdayName } from "@/lib/format";
 import { below, MOD, modKey, type Point } from "@/lib/keys";
-import { can, findBlock, findTask, isStaff, load, useBoard, useLabels, useMe, usePeople, useProjects, useSend, useTask, useTimer } from "@/lib/queries";
+import { can, findBlock, findTask, isStaff, load, useBoard, useLabels, useMe, usePeople, useProjects, useTask, useTimer } from "@/lib/queries";
 import { focusNextAfter, taskElements } from "@/lib/task-focus";
 import { BlockDialog, planDraft, type BlockDraft } from "./block-dialog";
 import { ColumnGlyph, DOT, PriorityIcon, Skeleton, UserAvatar } from "./common";
 import { copyText } from "./form";
 import { useNewTask } from "./new-task";
-import { AssigneeList, ColumnList, DateList, LabelList, PickerAt, PriorityList } from "./pickers";
-import { TIMER_KEYS, useStopTimer } from "./time";
+import { AssigneeList, ColumnList, DateList, LabelList, PickerAt, PriorityList, ProjectList } from "./pickers";
+import { useStartTimer, useStopTimer } from "./time";
 import { TrashDialog } from "./trash";
 
 /** Isian yang bisa dibuka langsung dengan satu huruf. */
-const PARTS = { s: "status", p: "prioritas", o: "orang", t: "tenggat", l: "label" } as const;
+const PARTS = { s: "status", p: "prioritas", o: "orang", t: "tenggat", l: "label", y: "proyek" } as const;
 type Part = (typeof PARTS)[keyof typeof PARTS];
 type Spot =
   | { kind: "tugas"; id: string; /** Dibuka dari panel tugasnya, tempat isiannya sudah terlihat semua. */ inPanel?: boolean }
@@ -91,7 +92,7 @@ export function QuickMenuProvider({ children }: { children: ReactNode }) {
   const { projectId } = useParams({ strict: false });
   const { data: projects } = useProjects();
   const running = useTimer(isStaff(me)).data?.running;
-  const startTimer = useSend((taskId: string) => api.post("/timer", { taskId }), TIMER_KEYS);
+  const startTimer = useStartTimer();
   const stopTimer = useStopTimer();
 
   // Isinya tetap ada selagi menunya menutup, supaya tidak kosong di tengah animasi.
@@ -139,7 +140,7 @@ export function QuickMenuProvider({ children }: { children: ReactNode }) {
     const part = PARTS[key as keyof typeof PARTS] as Part | undefined;
     const staff = isStaff(me);
     const run: ((task: TaskCard) => unknown) | undefined = part
-      ? (task) => actions.canEdit(task) && setPicking({ id, part, at })
+      ? (task) => (part === "proyek" ? actions.otherProjects(task).length > 0 : actions.canEdit(task)) && setPicking({ id, part, at })
       : {
           enter: () => panel.open(id),
           delete: (task: TaskCard) => {
@@ -399,6 +400,7 @@ function TaskItems({ id, inPanel, timing, actions, press }: TaskItemsProps) {
   const { data: labels } = useLabels();
   if (!task) return <Skeleton className="m-1 h-32" />;
   const [canEdit, open] = [actions.canEdit(task), board?.project.archived !== true];
+  const others = actions.otherProjects(task);
   const list = { task, board, actions, press };
   return (
     <>
@@ -483,6 +485,15 @@ function TaskItems({ id, inPanel, timing, actions, press }: TaskItemsProps) {
             {Boolean(labels?.length) && <DropdownMenuSeparator />}
             <DropdownMenuItem onSelect={() => press("l")}>Label baru…</DropdownMenuItem>
           </Choices>
+          {others.length > 0 && (
+            <Choices {...list} letter="y" name="Pindah proyek" icon={<FolderInput />}>
+              {others.map((p) => (
+                <DropdownMenuItem key={p.id} onSelect={() => actions.transfer(task, p)}>
+                  <span className={cn("mx-1 size-2 rounded-full", DOT[p.color])} /> {p.name}
+                </DropdownMenuItem>
+              ))}
+            </Choices>
+          )}
         </>
       )}
       <DropdownMenuSeparator />
@@ -599,6 +610,16 @@ function TaskPicker({ id, part, at, actions, close }: { id: string; part: Part; 
       {part === "prioritas" && <PriorityList value={task.priority} onPick={once((next) => setPriority(actions, task, next))} />}
       {part === "orang" && <AssigneeList value={task.assigneeIds} allowed={board.assignableIds} onChange={(assigneeIds, assignees) => actions.change(task, { assignees }, { assigneeIds })} />}
       {part === "label" && <LabelList value={task.labelIds} onChange={(labelIds, labels) => actions.change(task, { labels }, { labelIds })} />}
+      {part === "proyek" && (
+        <ProjectList
+          projects={actions.otherProjects(task)}
+          value=""
+          onPick={once((next) => {
+            const to = actions.otherProjects(task).find((p) => p.id === next);
+            if (to) actions.transfer(task, to);
+          })}
+        />
+      )}
       {part === "tenggat" && (
         <>
           <div className="flex gap-1 border-b p-1.5">
@@ -614,7 +635,7 @@ function TaskPicker({ id, part, at, actions, close }: { id: string; part: Part; 
     </PickerAt>
   );
 }
-const PART_NAME: Record<Part, string> = { status: "Status", prioritas: "Prioritas", orang: "Orang", tenggat: "Tenggat", label: "Label" };
+const PART_NAME: Record<Part, string> = { status: "Status", prioritas: "Prioritas", orang: "Orang", tenggat: "Tenggat", label: "Label", proyek: "Pindahkan ke proyek" };
 
 function BlockItems({ block, mayPlan, edit, remove, done }: { block: WorkBlock; mayPlan: boolean; edit: () => void; remove: () => void; done: (taskId: string) => void }) {
   const panel = useTaskPanel();

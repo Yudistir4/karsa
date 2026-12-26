@@ -53,6 +53,8 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
+      // Halaman yang pernah dibuka langsung tampil lagi, lalu disegarkan. Tanpa ini isinya dibuang setelah lima menit.
+      gcTime: 60 * 60_000,
       retry: (count, err) => count < 2 && !(err instanceof ApiError && err.status >= 400 && err.status < 500),
     },
   },
@@ -93,21 +95,54 @@ export const load = {
   away: (from: string, to: string) => read<AwayDay[]>(["away", from, to], query("/away", { from, to })),
 };
 
+const SIGNED_IN = "karsa-masuk";
+/** Siapa yang memakai perangkat ini. Sebelum server menjawab, dikira-kira dari yang terakhir masuk di sini. */
+export function signedInAs(): "tim" | "klien" | null {
+  const state = queryClient.getQueryData<AppState>(["state"]);
+  if (state) return state.me ? (state.me.external ? "klien" : "tim") : null;
+  const last = localStorage.getItem(SIGNED_IN);
+  return last === "tim" || last === "klien" ? last : null;
+}
+
 /** Paling lama menahan perpindahan halaman demi menunggu isinya. Lebih dari ini, kerangkanya tampil dulu. */
-const PATIENCE = 300;
+const PATIENCE = 100;
 /** Ambil yang belum ada. Yang sudah pernah dimuat langsung dipakai, lalu disegarkan oleh halamannya sendiri. */
 export async function warm(...wanted: { queryKey: readonly unknown[] }[]): Promise<void> {
-  if (!queryClient.getQueryData<AppState>(["state"])?.me) return;
+  if (!signedInAs()) return;
   const missing = wanted.filter((q) => queryClient.getQueryData(q.queryKey) === undefined);
   if (!missing.length) return;
+  // Baru dibuka: isinya diminta bersamaan dengan pertanyaan siapa yang masuk, bukan bergantian. Servernya bisa jauh.
+  if (!queryClient.getQueryData(["state"])) {
+    for (const q of missing) void queryClient.prefetchQuery(q as typeof load.people);
+    return;
+  }
   await Promise.race([
     Promise.all(missing.map((q) => queryClient.prefetchQuery(q as typeof load.people))),
     new Promise((resolve) => setTimeout(resolve, PATIENCE)),
   ]);
 }
 
+/** Ambil isi halaman yang paling sering dibuka selagi layar pertama dibaca, supaya pindah ke sana tidak menunggu. */
+export async function prepare(): Promise<void> {
+  const projects = await queryClient.ensureQueryData(load.projects).catch(() => []);
+  const boards = projects.filter((p) => !p.archived).slice(0, 8).map((p) => load.board(p.id));
+  const shared = [load.people, load.labels, load.notifications];
+  const team = signedInAs() === "tim" ? [load.allTasks, load.myTasks, load.settings] : [];
+  for (const q of [...shared, ...team, ...boards])
+    if (queryClient.getQueryData(q.queryKey) === undefined) await queryClient.prefetchQuery(q as typeof load.people);
+}
+
 export const useAppState = () =>
-  useQuery({ queryKey: ["state"], queryFn: () => api.get<AppState>("/state"), staleTime: Infinity });
+  useQuery({
+    queryKey: ["state"],
+    queryFn: async () => {
+      const state = await api.get<AppState>("/state");
+      if (state.me) localStorage.setItem(SIGNED_IN, state.me.external ? "klien" : "tim");
+      else localStorage.removeItem(SIGNED_IN);
+      return state;
+    },
+    staleTime: Infinity,
+  });
 
 /** Hanya dipakai di halaman yang sudah pasti login. */
 export function useMe(): Me {
@@ -215,11 +250,25 @@ function announceNext(result: unknown): void {
 /**
  * Kirim perubahan lalu segarkan data terkait. Pesan gagalnya langsung muncul sebagai notifikasi,
  * jadi pemanggil hanya mengurus kalau berhasil.
+ *
+ * `show` menampilkan hasilnya sebelum server menjawab, karena satu perjalanan ke server yang jauh sudah terasa lambat.
+ * Kalau ternyata ditolak, data dari server mengembalikannya.
  */
-export function useSend<V, R = unknown>(send: (input: V) => Promise<R>, refresh: string[], success?: string) {
+export function useSend<V, R = unknown>(
+  send: (input: V) => Promise<R>,
+  refresh: string[],
+  success?: string,
+  show?: (client: QueryClient, input: V) => void,
+) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: send,
+    ...(show && {
+      onMutate: async (input: V) => {
+        await Promise.all(refresh.map((key) => client.cancelQueries({ queryKey: [key] })));
+        show(client, input);
+      },
+    }),
     onSuccess: (result) => {
       if (success) toast.success(success);
       announceNext(result);
@@ -230,7 +279,9 @@ export function useSend<V, R = unknown>(send: (input: V) => Promise<R>, refresh:
 }
 
 export const useSaveSettings = () =>
-  useSend((input: SettingsInput) => api.patch("/settings", input), ["settings", "state", "attendance", "project", "all-tasks"], "Pengaturan disimpan");
+  useSend((input: SettingsInput) => api.patch("/settings", input), ["settings", "state", "attendance", "project", "all-tasks"], "Pengaturan disimpan", (client, input) =>
+    client.setQueryData<Settings>(["settings"], (old) => old && ({ ...old, ...input } as Settings)),
+  );
 
 export function usePeopleNames(): Map<string, string> | undefined {
   const { data } = usePeople();
@@ -249,20 +300,33 @@ const EDIT = ["ubah-tugas"];
 export interface TaskEdit {
   id: string;
   /** Yang langsung ditampilkan. null = tugasnya hilang beserta subtugasnya. */
-  show: Partial<TaskCard> | null;
+  show: Partial<MyTask> | null;
   send: () => Promise<unknown>;
 }
 
-function showTask(client: QueryClient, id: string, show: Partial<TaskCard> | null): void {
+function showTask(client: QueryClient, id: string, show: Partial<MyTask> | null): void {
   const patch = <T extends TaskCard>(list: T[]): T[] => {
     if (!list.some((t) => t.id === id)) return list;
     return show ? list.map((t) => (t.id === id ? { ...t, ...show } : t)) : list.filter((t) => t.id !== id && t.parentId !== id);
   };
-  client.setQueriesData<Board>({ queryKey: ["project"] }, (old) => old && { ...old, tasks: patch(old.tasks) });
+  client.setQueriesData<Board>({ queryKey: ["project"] }, (old) => {
+    // Yang pindah ke proyek lain hilang dari papan lamanya, beserta subtugasnya.
+    const stays = (t: TaskCard) => t.id !== id || (show?.projectId ?? old!.project.id) === old!.project.id;
+    const tasks = old && patch(old.tasks);
+    return old && { ...old, tasks: tasks!.every(stays) ? tasks! : tasks!.filter((t) => stays(t) && t.parentId !== id) };
+  });
   client.setQueriesData<TaskDetail>({ queryKey: ["task"] }, (old) => old && { ...old, ...(old.id === id ? show : {}), subtasks: patch(old.subtasks) });
   client.setQueryData<MyTask[]>(["my-tasks"], (old) => old && patch(old));
   client.setQueriesData<AllTasks>({ queryKey: ["all-tasks"] }, (old) => old && { ...old, tasks: patch(old.tasks) });
 }
+
+/** Ubah satu tugas yang sedang terbuka lengkap, misalnya komentarnya. */
+export const showDetail = (client: QueryClient, id: string, change: (task: TaskDetail) => Partial<TaskDetail>): void =>
+  void client.setQueryData<TaskDetail>(["task", id], (old) => old && { ...old, ...change(old) });
+/** Awalan id untuk yang sudah tampil tapi belum tersimpan. */
+const DRAFT = "baru-";
+export const draftId = () => `${DRAFT}${Date.now()}`;
+export const isDraft = (id: string) => id.startsWith(DRAFT);
 
 /** Kartu tugas dari data yang sudah pernah dimuat, dari layar mana pun. */
 export function findTask(client: QueryClient, id: string): TaskCard | undefined {

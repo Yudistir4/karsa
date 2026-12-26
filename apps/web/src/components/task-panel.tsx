@@ -1,23 +1,24 @@
-import { activityKind, HISTORY_LIMIT, mergeActivities, type Activity, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
+import { activityKind, HISTORY_LIMIT, mergeActivities, type Activity, type Column, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, MessageSquare, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { taskUrl } from "@/hooks/use-task-actions";
+import { taskUrl, useTaskActions } from "@/hooks/use-task-actions";
 import { api, ApiError } from "@/lib/api";
 import { ago, PRIORITY_LABEL, shortDate } from "@/lib/format";
 import { below, MOD } from "@/lib/keys";
 import { forgetTask, rememberTask } from "@/lib/remembered";
-import { can, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask, useTaskEdit } from "@/lib/queries";
+import { can, draftId, isDraft, isStaff, load, showDetail, TASK_KEYS, useMe, usePeople, usePersonName, useProjects, useSend, useTask, useTaskEdit } from "@/lib/queries";
 import { Attachments } from "./attachments";
-import { AvatarStack, ColumnGlyph, LoadError, PriorityIcon, Skeleton, UserAvatar } from "./common";
+import { AvatarStack, ColumnGlyph, DOT, LoadError, PriorityIcon, Skeleton, UserAvatar } from "./common";
 import { useConfirm } from "./confirm";
 import { calm } from "./flip";
 import { Fold, isLong, LongText } from "./fold";
 import { copyText, Segmented } from "./form";
-import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker, type ListChange } from "./pickers";
+import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker, ProjectPicker, type ListChange } from "./pickers";
 import { PropertyButton } from "./property-button";
 import { useQuickMenu } from "./quick-menu";
 import { RepeatField } from "./repeat-field";
@@ -53,7 +54,11 @@ export function TaskPanel({ taskId, onClose, onOpen }: { taskId: string | undefi
 function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; onOpen: (id: string) => void }) {
   const me = useMe();
   const { data: task, error, refetch } = useTask(id);
-  const { data: board } = useBoard(task?.projectId);
+  const projectId = task?.projectId;
+  // Saat dipindah ke proyek lain, isi panelnya tetap tampil selagi proyek barunya dimuat.
+  const { data: board } = useQuery({ ...load.board(projectId ?? ""), enabled: Boolean(projectId), placeholderData: keepPreviousData });
+  const { data: projects } = useProjects();
+  const actions = useTaskActions();
   const menu = useQuickMenu();
   const [tab, setTab] = useState<DiscussionTab>("komentar");
   const discussion = useRef<HTMLDivElement>(null);
@@ -180,7 +185,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             </div>
           </div>
 
-          <dl className="order-2 mx-4 mt-3 grid shrink-0 gap-1 rounded-lg border p-3 md:m-0 md:w-64 md:content-start md:rounded-none md:border-0 md:border-l md:p-4">
+          <dl className="order-2 mx-4 mt-3 grid shrink-0 gap-1 rounded-lg border p-3 md:m-0 md:w-64 md:content-start md:rounded-none md:border-0 md:border-l md:p-4 md:thin-scroll md:overflow-y-auto">
             <Property name="Status">
               <ColumnPicker columns={board.columns} value={task.columnId} onChange={(columnId) => update({ columnId }, { columnId, done: board.columns.find((c) => c.id === columnId)?.isDone ?? false })}>
                 <PropertyButton disabled={!canEdit} aria-keyshortcuts="S" title="Status (S)">
@@ -261,6 +266,26 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 </PropertyButton>
               </LabelPicker>
             </Property>
+            {isStaff(me) && (
+              <Property name="Proyek">
+                <ProjectPicker
+                  projects={projects?.filter((p) => !p.archived) ?? []}
+                  value={task.projectId}
+                  align="end"
+                  onChange={(next) => {
+                    const to = projects?.find((p) => p.id === next);
+                    if (to) actions.transfer(task, to);
+                  }}
+                >
+                  <PropertyButton disabled={!actions.otherProjects(task).length} aria-keyshortcuts="Y" title="Pindah ke proyek lain (Y)">
+                    <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+                      <span className={cn("size-2 rounded-full", DOT[projects?.find((p) => p.id === task.projectId)?.color ?? board.project.color])} />
+                    </span>
+                    <span className="truncate">{projects?.find((p) => p.id === task.projectId)?.name ?? board.project.name}</span>
+                  </PropertyButton>
+                </ProjectPicker>
+              </Property>
+            )}
             {!task.parentId && (task.repeat || canEdit) && (
               <Property name="Berulang">
                 <RepeatField task={task} disabled={!canEdit} onChange={(repeat) => update({ repeat })} />
@@ -424,11 +449,15 @@ function Subtasks({
 }) {
   const [adding, setAdding] = useState(false);
   const [title, setTitle] = useState("");
-  const create = useSend((input: TaskInput) => api.post(`/projects/${task.projectId}/tasks`, input), TASK_KEYS);
-  const toggle = useSend(
-    ({ id, columnId }: { id: string; columnId: string }) => api.patch(`/tasks/${id}`, { columnId }),
-    TASK_KEYS,
+  const create = useSend((input: TaskInput) => api.post(`/projects/${task.projectId}/tasks`, input), TASK_KEYS, undefined, (client, { title }) =>
+    showDetail(client, task.id, ({ subtasks, subtaskTotal }) => ({ subtasks: [...subtasks, draftSubtask(task, title)], subtaskTotal: subtaskTotal + 1 })),
   );
+  const edit = useTaskEdit();
+  const client = useQueryClient();
+  const toggle = (subtask: TaskCard, column: Pick<Column, "id" | "isDone">) => {
+    showDetail(client, task.id, ({ subtaskDone }) => ({ subtaskDone: subtaskDone + (column.isDone ? 1 : -1) }));
+    edit.mutate({ id: subtask.id, show: { columnId: column.id, done: column.isDone }, send: () => api.patch(`/tasks/${subtask.id}`, { columnId: column.id }) });
+  };
   const doneColumn = board.find((c) => c.isDone);
   const openColumn = board.find((c) => !c.isDone);
   if (!canEdit && !task.subtasks.length) return null;
@@ -455,14 +484,14 @@ function Subtasks({
             {shown.map((s) => {
               const target = s.done ? openColumn : doneColumn;
               return (
-                <li key={s.id} data-tugas={s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
+                <li key={s.id} data-tugas={isDraft(s.id) ? undefined : s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
                   <Checkbox
                     checked={s.done}
-                    disabled={!canEdit || !target}
+                    disabled={!canEdit || !target || isDraft(s.id)}
                     aria-label={`Selesai: ${s.title}`}
-                    onCheckedChange={() => target && toggle.mutate({ id: s.id, columnId: target.id })}
+                    onCheckedChange={() => target && toggle(s, target)}
                   />
-                  <button type="button" onClick={() => onOpen(s.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
+                  <button type="button" disabled={isDraft(s.id)} onClick={() => onOpen(s.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
                     <span className={cn("truncate text-[13px]", s.done && "text-muted-foreground line-through")}>{s.title}</span>
                   </button>
                   <DueDate task={s} />
@@ -508,6 +537,13 @@ function Subtasks({
     </section>
   );
 }
+
+/** Subtugas yang baru diketik, sebelum server memberinya nomor. */
+const draftSubtask = ({ projectId, columnId, id }: TaskDetail, title: string): TaskCard => ({
+  ...{ id: draftId(), projectId, columnId, parentId: id, title, code: "", position: 0, priority: "none", startDate: null, dueDate: null },
+  ...{ estimateMin: null, loggedMin: 0, assigneeIds: [], labelIds: [], subtaskTotal: 0, subtaskDone: 0, commentCount: 0, attachmentCount: 0 },
+  ...{ done: false, blocked: false, repeats: false, createdBy: "" },
+});
 
 type DiscussionTab = "komentar" | "riwayat";
 interface DiscussionProps {
@@ -613,8 +649,12 @@ function Comments({ task, archived }: { task: TaskDetail; archived: boolean }) {
   const answering = staff && people?.find((p) => p.id === lastAuthor)?.external === true;
   const [picked, setVisible] = useState<boolean | null>(null);
   const visibleToClient = picked ?? answering;
-  const send = useSend((input: { body: string; visibleToClient: boolean }) => api.post(`/tasks/${task.id}/comments`, input), TASK_KEYS);
-  const remove = useSend((id: string) => api.delete(`/comments/${id}`), TASK_KEYS, "Komentar dihapus");
+  const send = useSend((input: { body: string; visibleToClient: boolean }) => api.post(`/tasks/${task.id}/comments`, input), TASK_KEYS, undefined, (client, input) =>
+    showDetail(client, task.id, ({ comments }) => ({ comments: [...comments, { ...input, id: draftId(), userId: me.id, createdAt: new Date().toISOString() }] })),
+  );
+  const remove = useSend((id: string) => api.delete(`/comments/${id}`), TASK_KEYS, "Komentar dihapus", (client, id) =>
+    showDetail(client, task.id, ({ comments }) => ({ comments: comments.filter((c) => c.id !== id) })),
+  );
   const confirm = useConfirm();
   const askRemove = async (comment: Comment) => {
     const short = comment.body.length > 80 ? `${comment.body.slice(0, 80)}…` : comment.body;
@@ -645,7 +685,7 @@ function Comments({ task, archived }: { task: TaskDetail; archived: boolean }) {
                       <Eye className="size-3.5" aria-hidden /> Terlihat klien
                     </span>
                   )}
-                  {!archived && (comment.userId === me.id || can(me, "comments.moderate")) && (
+                  {!archived && !isDraft(comment.id) && (comment.userId === me.id || can(me, "comments.moderate")) && (
                     <Button
                       variant="ghost"
                       size="icon-xs"

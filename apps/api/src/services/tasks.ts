@@ -13,6 +13,7 @@ import {
   type TaskDetail,
 } from "@karsa/shared";
 import { and, asc, eq, getTableColumns, gte, ilike, inArray, isNotNull, isNull, lte, max, ne, or, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
   can,
   isStaff,
@@ -40,6 +41,7 @@ import {
   projects,
   taskAssignees,
   taskLabels,
+  taskOrigins,
   tasks,
   timeEntries,
   users,
@@ -276,10 +278,13 @@ export async function createTask(ctx: Ctx, projectId: string, input: unknown): P
 
   const created = await ctx.db.transaction(async (tx) => {
     if (data.parentId) {
+      // Dikunci, supaya subtugasnya tidak tertinggal kalau tugas utamanya sedang dipindah ke proyek lain.
+      await lockProject(tx, projectId);
       const [parent] = await tx
         .select()
         .from(tasks)
-        .where(and(eq(tasks.id, data.parentId), eq(tasks.projectId, projectId)));
+        .where(and(eq(tasks.id, data.parentId), eq(tasks.projectId, projectId)))
+        .for("key share");
       if (!parent) throw new AppError(400, "Tugas utamanya tidak ditemukan");
       if (parent.parentId) throw new AppError(400, "Subtugas tidak bisa punya subtugas lagi");
     }
@@ -344,9 +349,10 @@ export const lockProject = (tx: Db, projectId: string) =>
   tx.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId)).for("no key update");
 
 /** Baca ulang dan kunci barisnya, supaya dua orang yang mengubah tugas yang sama di saat bersamaan antre. */
-async function lockTask(tx: Db, taskId: string): Promise<TaskRow> {
+async function lockTask(tx: Db, taskId: string, projectId: string): Promise<TaskRow> {
   const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for("no key update");
   if (!task) throw notFound("Tugas");
+  if (task.projectId !== projectId) throw new AppError(409, "Tugas ini baru saja dipindah ke proyek lain. Coba sekali lagi.");
   return task;
 }
 
@@ -361,7 +367,7 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
 
   const saved = await ctx.db.transaction(async (tx) => {
     if (columnId !== undefined) await lockProject(tx, project.id);
-    const task = await lockTask(tx, taskId);
+    const task = await lockTask(tx, taskId, project.id);
     const log = (text: string) => logActivity(tx, ctx, { projectId: project.id, taskId, text });
     const dueDate = patch.dueDate === undefined ? task.dueDate : patch.dueDate;
     checkDates(patch.startDate === undefined ? task.startDate : patch.startDate, dueDate);
@@ -494,7 +500,7 @@ export async function moveTask(ctx: Ctx, taskId: string, input: unknown): Promis
   const { columnId, beforeId } = parse(moveTaskInput, input);
   const outcome = await ctx.db.transaction(async (tx) => {
     await lockProject(tx, project.id);
-    const task = await lockTask(tx, taskId);
+    const task = await lockTask(tx, taskId, project.id);
     return (await place(tx, ctx, task, columnId, beforeId)) ? finish(tx, ctx, project, task) : null;
   });
   publish({ type: "project", projectId: project.id });
@@ -604,6 +610,13 @@ export async function search(ctx: Ctx, query: string): Promise<SearchResult> {
   const scope = await projectScope(ctx.db, ctx.user);
   if (scope && !scope.size) return { projects: [], tasks: [] };
   const allowed = and(eq(projects.archived, false), scope ? inArray(projects.id, [...scope]) : undefined);
+  /** Yang dulu berkode ini, sebelum dipindah dari proyek lain. */
+  const former = alias(projects, "former");
+  const formerly = ctx.db
+    .select({ id: taskOrigins.taskId })
+    .from(taskOrigins)
+    .innerJoin(former, eq(former.id, taskOrigins.projectId))
+    .where(ilike(sql`${former.key} || '-' || ${taskOrigins.number}`, like));
   const [foundProjects, foundTasks] = await Promise.all([
     ctx.db
       .select({ id: projects.id, name: projects.name, key: projects.key })
@@ -617,7 +630,12 @@ export async function search(ctx: Ctx, query: string): Promise<SearchResult> {
       .where(
         and(
           allowed,
-          or(ilike(tasks.title, like), ilike(tasks.description, like), ilike(sql`${projects.key} || '-' || ${tasks.number}`, like)),
+          or(
+            ilike(tasks.title, like),
+            ilike(tasks.description, like),
+            ilike(sql`${projects.key} || '-' || ${tasks.number}`, like),
+            inArray(tasks.id, formerly),
+          ),
         ),
       )
       .orderBy(asc(tasks.title))

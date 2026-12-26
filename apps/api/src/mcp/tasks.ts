@@ -7,6 +7,7 @@ import * as files from "../services/attachments.ts";
 import * as feed from "../services/feed.ts";
 import * as relations from "../services/relations.ts";
 import * as tasks from "../services/tasks.ts";
+import { transferTask } from "../services/transfer.ts";
 import * as trash from "../services/trash.ts";
 import { day, explain, projectIdOf, projectRef, slim, taskIdOf, taskRef, type Toolbox } from "./toolbox.ts";
 
@@ -159,6 +160,17 @@ export function taskTools({ ctx, appUrl, storages, read, add, change }: Toolbox)
           throw new AppError(400, "beforeTaskId tidak berada di kolom itu");
         return tasks.moveTask(ctx, task.id, { columnId: to, beforeId: before?.id ?? null });
       },
+    );
+    change(
+      "transfer_task",
+      "Pindahkan tugas ke proyek lain beserta subtugas dan semua isinya. Kodenya ikut berganti. Yang tidak bisa membuka proyek tujuan dilepas dari tugasnya.",
+      {
+        taskId: taskRef,
+        projectId: projectRef,
+        columnId: z.string().nullable().optional().describe("kolom di proyek tujuan; null = backlog; tanpa ini, kolom yang artinya sama"),
+      },
+      async ({ taskId, projectId, columnId: target }) =>
+        transferTask(ctx, await taskIdOf(ctx, taskId), { projectId: await projectIdOf(ctx, projectId), columnId: target }),
     );
     change(
       "delete_task",

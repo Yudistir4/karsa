@@ -1,4 +1,4 @@
-import { COLUMN_ICONS, type Column, type ColumnIcon, type Project, type UpdateColumnInput, type UpdateProjectInput } from "@karsa/shared";
+import { COLUMN_ICONS, type Board, type Column, type ColumnIcon, type Project, type UpdateColumnInput, type UpdateProjectInput } from "@karsa/shared";
 import { Link, useParams } from "@tanstack/react-router";
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
@@ -112,7 +112,14 @@ function Details({ project }: { project: Project }) {
 function Columns({ projectId, columns }: { projectId: string; columns: Column[] }) {
   const [name, setName] = useState("");
   const add = useSend((input: { name: string }) => api.post(`/projects/${projectId}/columns`, input), ["project"]);
-  const update = useSend(({ id, ...input }: UpdateColumnInput & { id: string }) => api.patch(`/columns/${id}`, input), TASK_KEYS);
+  const update = useSend(({ id, ...input }: UpdateColumnInput & { id: string }) => api.patch(`/columns/${id}`, input), TASK_KEYS, undefined, (client, { id, index, ...input }) =>
+    client.setQueryData<Board>(["project", projectId], (old) => {
+      const column = old?.columns.find((c) => c.id === id);
+      if (!old || !column) return old;
+      const next = old.columns.map((c) => (c.id === id ? ({ ...c, ...input } as Column) : c));
+      return { ...old, columns: index === undefined ? next : next.filter((c) => c.id !== id).toSpliced(index, 0, { ...column, ...input } as Column) };
+    }),
+  );
   const remove = useSend((id: string) => api.delete(`/columns/${id}`), ["project"], "Kolom dihapus");
   const confirm = useConfirm();
   const { data: board } = useBoard(projectId);

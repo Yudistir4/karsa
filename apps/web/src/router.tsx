@@ -1,10 +1,11 @@
-import { isDate, type AppState } from "@karsa/shared";
+import { isDate } from "@karsa/shared";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet } from "@tanstack/react-router";
 import { useEffect, type ComponentType } from "react";
 import { EmptyState, LoadError } from "@/components/common";
 import { PageHeader, Shell } from "@/components/shell";
 import { today } from "@/lib/format";
-import { isStaff, load, queryClient, useAppState, useMe, warm } from "@/lib/queries";
+import { keepOnDevice } from "@/lib/pwa";
+import { isStaff, load, prepare, signedInAs, useAppState, useMe, warm } from "@/lib/queries";
 import { ALL_TASKS_TABS, ATTENDANCE_TABS, SETTINGS_TABS, type AllTasksTab, type AttendanceTab, type SettingsTab } from "@/lib/tabs";
 import { InvitePage, LoginPage, SetupPage } from "@/pages/auth";
 import { HomePage } from "@/pages/home";
@@ -37,13 +38,17 @@ function Gate() {
 function SignedIn() {
   // Setelah layar pertama tenang, kode halaman lain diambil juga, supaya pindah halaman tidak menunggu unduhan.
   useEffect(() => {
-    const timer = setTimeout(() => void Promise.allSettled(pages.map((page) => page.preload?.())), 1500);
+    keepOnDevice();
+    const timer = setTimeout(() => {
+      void Promise.allSettled(pages.map((page) => page.preload?.()));
+      void prepare();
+    }, 1500);
     return () => clearTimeout(timer);
   }, []);
   return <Shell />;
 }
 
-const staff = () => queryClient.getQueryData<AppState>(["state"])?.me?.external === false;
+const staff = () => signedInAs() === "tim";
 
 /** Halaman tim. Klien yang membukanya lewat link diberi tahu dan diantar pulang, bukan disuruh mencoba lagi. */
 const staffOnly = (Page: ComponentType) =>

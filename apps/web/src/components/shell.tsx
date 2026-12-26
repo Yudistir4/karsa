@@ -35,6 +35,7 @@ import { can, isStaff, useAppState, useLeaves, useLiveUpdates, useMe, useNotific
 import { useTheme } from "@/lib/theme";
 import { DOT, UserAvatar } from "./common";
 import { ConfirmProvider } from "./confirm";
+import { InstallButton, OfflineBar } from "./install";
 import { NewProjectDialog } from "./new-project";
 import { NewTaskProvider, useNewTask } from "./new-task";
 import { QuickMenuProvider } from "./quick-menu";
@@ -81,7 +82,7 @@ export function Shell() {
             >
               Langsung ke isi
             </a>
-            <div className="flex h-dvh flex-col md:flex-row">
+            <div className="flex h-dvh flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] md:flex-row">
               <aside
                 inert={hidden}
                 className={cn("hidden shrink-0 justify-end overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.2,0,0,1)] md:flex", hidden ? "w-2" : "w-58")}
@@ -91,6 +92,7 @@ export function Shell() {
                 </div>
               </aside>
               <main id="isi" className="flex min-h-0 min-w-0 flex-1 flex-col md:py-2 md:pr-2">
+                <OfflineBar />
                 <div className="lembar bg-background flex min-h-0 flex-1 flex-col overflow-hidden md:rounded-xl md:border">
                   <Outlet />
                 </div>
@@ -219,7 +221,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
 
   return (
     <div
-      className="flex min-h-0 w-full flex-col px-2 py-2"
+      className="short:thin-scroll flex min-h-0 w-full flex-col px-2 py-2 short:overflow-y-auto"
       onClick={(e) => (e.target as HTMLElement).closest("a") && onNavigate?.()}
     >
       <div className="flex items-center gap-1 pb-2">
@@ -318,7 +320,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
           </NewProjectDialog>
         )}
       </div>
-      <nav aria-label="Proyek" className="thin-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto">
+      <nav aria-label="Proyek" className="thin-scroll min-h-0 flex-1 space-y-0.5 overflow-y-auto short:flex-none short:overflow-visible">
         {shown.map(projectLink)}
         {!shown.length && <p className="text-muted-foreground px-2 py-1 text-xs">Belum ada proyek</p>}
         {archived.length > 0 && (
@@ -334,6 +336,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
 
       <div className="space-y-0.5 pt-2">
         {staff && <TimerPill />}
+        <InstallButton className={cn(item, "pointer-fine:hidden")} />
         {can(me, "members.manage") && (
           <Link to="/anggota" search={{ undang: true }} className={item}>
             <UserPlus className="size-4" /> Undang orang

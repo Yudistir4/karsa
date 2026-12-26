@@ -380,6 +380,27 @@ export const holidays = pgTable("holidays", {
   name: text("name").notNull(),
 });
 
+/** Keadaan sebuah tugas sebelum dipindah, secukupnya untuk mengembalikannya. */
+export interface OriginState {
+  columnId: string | null;
+  parentId: string | null;
+  position: number;
+  /** Yang dilepas karena tidak bisa membuka proyek tujuan. */
+  assigneeIds: string[];
+  /** Yang ditutup dari klien karena kliennya berbeda. */
+  commentIds: string[];
+  fileIds: string[];
+}
+/**
+ * Bekas tempat tugas yang dipindah ke proyek lain. Nomor lamanya tetap miliknya: kode yang telanjur ditulis orang
+ * masih menemukannya, dan kalau kembali ke sini nomornya sama lagi.
+ */
+export const taskOrigins = pgTable(
+  "task_origins",
+  { projectId: projectId(), taskId: taskId(), number: integer("number").notNull(), state: jsonb("state").$type<OriginState>().notNull() },
+  (t) => [primaryKey({ columns: [t.taskId, t.projectId] }), uniqueIndex("task_origins_number_idx").on(t.projectId, t.number)],
+);
+
 /** Baris-baris tabel lain, apa adanya, menurut nama tabelnya. */
 export type TrashRows = Record<string, Record<string, unknown>[]>;
 /** Tugas yang dihapus beserta semua yang ikut terhapus, supaya bisa dikembalikan. `id` = id tugasnya. */

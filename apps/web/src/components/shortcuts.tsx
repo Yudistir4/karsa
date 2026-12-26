@@ -19,6 +19,7 @@ const TASK_ROWS: Row[] = [
   [["O"], "Orang yang mengerjakan", "tasks.edit"],
   [["T"], "Tenggat", "tasks.edit"],
   [["L"], "Label", "tasks.edit"],
+  [["Y"], "Pindah ke proyek lain", "tasks.edit"],
   [["E"], "Tandai selesai, atau buka lagi", "tasks.edit"],
   [["J"], "Atur jam mengerjakannya"],
   [["M"], "Mulai atau hentikan hitungan waktu"],

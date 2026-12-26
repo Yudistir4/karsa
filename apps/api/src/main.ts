@@ -11,6 +11,7 @@ import { openDb } from "./db.ts";
 import { env } from "./env.ts";
 import { startJobs } from "./jobs/index.ts";
 import { openMailer } from "./lib/mail.ts";
+import { fromOldAddress } from "./lib/old-address.ts";
 import { openStorages } from "./lib/storage.ts";
 import { openWhatsApp } from "./lib/whatsapp.ts";
 import { settings } from "./schema.ts";
@@ -39,6 +40,7 @@ const stopJobs = startJobs(services);
 
 const dist = resolve(env.root, "apps/web/dist");
 if (existsSync(dist)) {
+  app.use("*", fromOldAddress(env.appUrl));
   app.use(
     "/assets/*",
     serveStatic({ root: dist, precompressed: true, onFound: (_, c) => c.header("Cache-Control", "public, max-age=31536000, immutable") }),

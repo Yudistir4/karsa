@@ -46,6 +46,15 @@ services:
       - traefik.http.routers.karsa-https.tls=true
       - traefik.http.routers.karsa-https.tls.certresolver=letsencrypt
       - traefik.http.routers.karsa-https.service=karsa
+      # Alamat sebelumnya, kalau pernah diganti. Tanpa itu isinya sama dengan DOMAIN.
+      - traefik.http.routers.karsa-lama-http.rule=Host(`${DOMAIN_LAMA}`)
+      - traefik.http.routers.karsa-lama-http.entrypoints=http
+      - traefik.http.routers.karsa-lama-http.middlewares=karsa-redirect
+      - traefik.http.routers.karsa-lama-https.rule=Host(`${DOMAIN_LAMA}`)
+      - traefik.http.routers.karsa-lama-https.entrypoints=https
+      - traefik.http.routers.karsa-lama-https.tls=true
+      - traefik.http.routers.karsa-lama-https.tls.certresolver=letsencrypt
+      - traefik.http.routers.karsa-lama-https.service=karsa
       - traefik.http.services.karsa.loadbalancer.server.port=8080
 
   karsa-db:

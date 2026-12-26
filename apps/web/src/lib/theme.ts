@@ -12,6 +12,7 @@ function toggle(): void {
   document.documentElement.classList.toggle("dark", next);
   document.documentElement.style.colorScheme = next ? "dark" : "light";
   localStorage.setItem("karsa-tema", next ? "dark" : "light");
+  for (const meta of document.querySelectorAll<HTMLMetaElement>("meta[name=theme-color]")) meta.content = next ? "#0c100e" : "#f4f6f4";
   for (const listener of listeners) listener();
 }
 export const useTheme = () => ({ dark: useSyncExternalStore(subscribe, isDark), toggle });

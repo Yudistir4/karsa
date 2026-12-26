@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Ctx } from "../context.ts";
 import { AppError, databaseCode, safeError } from "../lib/errors.ts";
 import type { AppOptions } from "../routes/env.ts";
-import { projects, tasks } from "../schema.ts";
+import { projects, taskOrigins, tasks } from "../schema.ts";
 
 type Register = <S extends z.ZodRawShape>(
   name: string,
@@ -75,9 +75,15 @@ export async function projectIdOf({ db }: Ctx, ref: string): Promise<string> {
 export async function taskIdOf(ctx: Ctx, ref: string): Promise<string> {
   const [, key, number] = /^([a-z][a-z0-9]{1,5})-(\d{1,7})$/i.exec(ref) ?? [];
   if (!key || !number) return ref;
-  const inProject = eq(tasks.projectId, await projectIdOf(ctx, key));
-  const [found] = await ctx.db.select({ id: tasks.id }).from(tasks).where(and(inProject, eq(tasks.number, Number(number))));
-  return found?.id ?? ref;
+  const projectId = await projectIdOf(ctx, key);
+  const [found] = await ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.number, Number(number))));
+  if (found) return found.id;
+  // Kode lama milik tugas yang sudah pindah proyek.
+  const [moved] = await ctx.db
+    .select({ id: taskOrigins.taskId })
+    .from(taskOrigins)
+    .where(and(eq(taskOrigins.projectId, projectId), eq(taskOrigins.number, Number(number))));
+  return moved?.id ?? ref;
 }
 
 /** Satu papan bisa berisi ratusan tugas. Yang kosong atau hanya dipakai layar tidak ditulis, supaya tidak memenuhi ingatan asistennya. */

@@ -43,6 +43,13 @@
       "when": 1798325779949,
       "tag": "0005_sampah",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798327688494,
+      "tag": "0006_pindah_proyek",
+      "breakpoints": true
     }
   ]
 }

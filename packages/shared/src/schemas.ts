@@ -213,6 +213,13 @@ export const moveTaskInput = z.object({
   /** Taruh tepat di atas tugas ini; null = paling bawah. */
   beforeId: id.nullable().default(null),
 });
+export const transferTaskInput = z.object({
+  projectId: id,
+  /** Tanpa ini, masuk ke kolom yang artinya sama. null = backlog. */
+  columnId: id.nullable().optional(),
+  /** Kembalikan persis seperti sebelum dipindah dari proyek itu. */
+  back: z.boolean().default(false),
+});
 export const commentInput = z.object({
   body: text(10_000, "Komentar"),
   /** true = klien boleh membaca. */
@@ -289,6 +296,7 @@ export type UpdateColumnInput = z.input<typeof updateColumnInput>;
 export type TaskInput = z.input<typeof taskInput>;
 export type UpdateTaskInput = z.input<typeof updateTaskInput>;
 export type MoveTaskInput = z.input<typeof moveTaskInput>;
+export type TransferTaskInput = z.input<typeof transferTaskInput>;
 export type LabelInput = z.input<typeof labelInput>;
 export type CheckInInput = z.input<typeof checkInInput>;
 export type CheckOutInput = z.input<typeof checkOutInput>;

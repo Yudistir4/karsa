@@ -1,4 +1,4 @@
-import type { Board, Column, TaskCard, TaskDetail, UpdateTaskInput } from "@karsa/shared";
+import type { Board, Column, Person, Project, TaskCard, TaskDetail, TaskTransferred, UpdateTaskInput } from "@karsa/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { toast } from "sonner";
@@ -57,6 +57,36 @@ export function useTaskActions() {
       mutate({ id, show: null, send });
     },
     [mutate, panel.taskId, panel.close, me.id],
+  );
+
+  const transfer = useCallback(
+    (task: TaskCard, to: Project) => {
+      const from = projects?.find((p) => p.id === task.projectId);
+      if (!from || from.id === to.id) return;
+      const place = (project: Project) => ({ projectId: project.id, projectName: project.name, projectColor: project.color });
+      const back = () =>
+        mutate({ id: task.id, show: { ...task, ...place(from) }, send: () => api.post(`/tasks/${task.id}/transfer`, { projectId: from.id, back: true }) });
+      const id = `proyek-${task.id}`;
+      const title = `Dipindah ke ${to.name}`;
+      const retract = toastUndo(title, back, { id, description: task.title });
+      const send = async () => {
+        try {
+          const { released, hidden } = await api.post<TaskTransferred>(`/tasks/${task.id}/transfer`, { projectId: to.id });
+          const people = client.getQueryData<Person[]>(["people"])?.filter((p) => released.includes(p.id));
+          const notes = [
+            people?.length && `${people.map((p) => p.name).join(" dan ")} dilepas, karena tidak bisa membuka proyek itu.`,
+            hidden && "Komentar dan lampiran yang tadinya terbuka untuk klien sekarang hanya terbaca tim, karena kliennya berbeda.",
+          ].filter(Boolean);
+          // Tombol Urungkan di kabarnya tetap ada; hanya penjelasannya yang bertambah.
+          if (notes.length) toast(title, { id, description: `${task.title}. ${notes.join(" ")}` });
+        } catch (err) {
+          retract();
+          throw err;
+        }
+      };
+      mutate({ id: task.id, show: { ...place(to), ...(task.parentId && { parentId: null }) }, send });
+    },
+    [client, mutate, projects],
   );
 
   const copy = useSend(
@@ -121,6 +151,9 @@ export function useTaskActions() {
         toast.error("Peranmu hanya bisa menghapus tugas buatanmu sendiri");
       },
       copy: (task: TaskCard) => copy.mutate(task),
+      /** Proyek lain yang bisa dituju. */
+      otherProjects: (task: Pick<TaskCard, "projectId">) => (canEdit(task) ? (projects?.filter((p) => !p.archived && p.id !== task.projectId) ?? []) : []),
+      transfer,
     };
-  }, [client, mutate, me, projects, change, remove, reschedule, copy.mutate]);
+  }, [client, mutate, me, projects, change, remove, reschedule, transfer, copy.mutate]);
 }

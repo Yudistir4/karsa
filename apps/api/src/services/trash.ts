@@ -12,8 +12,10 @@ import {
   comments,
   labels,
   notifications,
+  projects,
   taskAssignees,
   taskLabels,
+  taskOrigins,
   taskRelations,
   tasks,
   timeEntries,
@@ -80,14 +82,14 @@ export async function deleteTask(ctx: Ctx, taskId: string): Promise<void> {
     throw forbidden("Peranmu hanya bisa menghapus tugas buatanmu sendiri");
   const rows = await ctx.db.transaction(async (tx) => {
     // Dikunci dari tugas utamanya dulu. Komentar atau subtugas yang sedang dibuat menunggu di sini, jadi tidak ada yang hilang tanpa tersalin.
-    const [alive] = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, taskId)).for("update");
+    const [alive] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, taskId), eq(tasks.projectId, project.id))).for("update");
     if (!alive) throw notFound("Tugas");
     const children = await tx.select({ id: tasks.id }).from(tasks).where(eq(tasks.parentId, taskId)).orderBy(asc(tasks.id)).for("update");
     const ids = [taskId, ...children.map((t) => t.id)];
     if (!can(ctx.user, "time.team")) await requireOwnTime(tx, ctx.user.id, ids);
 
     const saved: TrashRows = { [getTableName(tasks)]: await copy(tx, tasks, inArray(tasks.id, ids)) };
-    for (const table of [taskAssignees, taskLabels, comments, activities, notifications, timeEntries, workBlocks])
+    for (const table of [taskAssignees, taskLabels, comments, activities, notifications, timeEntries, workBlocks, taskOrigins])
       saved[getTableName(table)] = await copy(tx, table, inArray(table.taskId, ids));
     saved[getTableName(taskRelations)] = await copy(tx, taskRelations, or(inArray(taskRelations.fromId, ids), inArray(taskRelations.toId, ids)));
     const files = await tx.select({ id: attachments.id, task_id: attachments.taskId }).from(attachments).where(inArray(attachments.taskId, ids));
@@ -127,7 +129,7 @@ export async function restoreTask(ctx: Ctx, taskId: string): Promise<{ id: strin
     if (!item) throw missing();
     const saved = item.rows;
     const of = (table: PgTable): Row[] => saved[getTableName(table)] ?? [];
-    const exists = async (table: typeof labels | typeof tasks, ids: unknown[]) => {
+    const exists = async (table: typeof labels | typeof tasks | typeof projects, ids: unknown[]) => {
       const rows = ids.length ? await tx.select({ id: table.id }).from(table).where(inArray(table.id, ids as string[])) : [];
       return new Set<unknown>(rows.map((r) => r.id));
     };
@@ -153,6 +155,8 @@ export async function restoreTask(ctx: Ctx, taskId: string): Promise<{ id: strin
     await putBack(tx, taskAssignees, of(taskAssignees).filter((r) => people.has(r.user_id)));
     await putBack(tx, taskLabels, of(taskLabels).filter((r) => tags.has(r.label_id)));
     for (const table of [comments, activities, notifications, workBlocks]) await putBack(tx, table, of(table));
+    const places = await exists(projects, of(taskOrigins).map((r) => r.project_id));
+    await putBack(tx, taskOrigins, of(taskOrigins).filter((r) => places.has(r.project_id)));
     await putBack(tx, timeEntries, await closeTimers(tx, of(timeEntries), item.deletedAt, ctx.now));
     for (const file of of(attachments))
       await tx

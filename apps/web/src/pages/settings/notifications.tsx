@@ -32,7 +32,9 @@ export function NotificationSettings() {
 }
 
 const useSavePrefs = (success?: string) =>
-  useSend((input: NotifyPrefsInput) => api.patch<NotifyPrefs>("/me/notify", input), ["notify-prefs"], success);
+  useSend((input: NotifyPrefsInput) => api.patch<NotifyPrefs>("/me/notify", input), ["notify-prefs"], success, (client, input) =>
+    client.setQueryData<NotifyPrefs>(["notify-prefs"], (old) => old && { ...old, ...input }),
+  );
 
 /** Pemilik bisa memasangnya sendiri, jadi ditunjukkan caranya. Yang lain cukup tahu harus minta ke siapa. */
 function NotReady({ what }: { what: string }) {

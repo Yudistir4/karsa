@@ -66,6 +66,23 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Tugas yang dihapus disimpan utuh sebagai satu baris** di tabel `trash`: tugasnya, subtugasnya, komentar, waktu, dan jadwalnya. Jadi semua layar dan laporan tidak perlu tahu ada tugas yang terhapus. Yang orang atau labelnya sudah tidak ada dikembalikan tanpa itu.
 - **Yang tidak boleh menghapus tugas orang lain** hanya melihat hapusannya sendiri di tempat sampah.
 
+### Pindah proyek
+
+- **Tugas pindah bersama semua isinya**: subtugas, komentar, waktu, lampiran, jadwal. Kolomnya dicari yang artinya sama di proyek tujuan, dan yang di backlog tetap di backlog.
+- **Kodenya ikut berganti, tapi kode lama tetap dikenali** di pencarian dan MCP (tabel `task_origins`). Nomor lamanya tidak dipakai tugas lain, jadi kalau dikembalikan ia mendapat kode yang sama.
+- **Tidak ada yang jadi terlihat oleh orang baru tanpa disadari.** Yang tidak bisa membuka proyek tujuan dilepas dari tugasnya, dan komentar atau lampiran yang tadinya terbuka untuk klien ditutup kalau kliennya berbeda.
+
+### Terasa cepat walau servernya jauh
+
+- **Perubahan tampil dulu, baru dikirim.** `useTaskEdit` untuk tugas, dan isian `show` di `useSend` untuk yang lain. Kalau server menolak, data dari server mengembalikannya.
+- **Saat dibuka, isi halaman diminta bersamaan dengan pertanyaan siapa yang masuk** (`warm`), dengan menebak dari yang terakhir masuk di perangkat itu. Halaman lain yang sering dibuka diambil diam-diam setelahnya (`prepare`).
+
+### Dipasang di HP
+
+- **Yang disimpan di perangkat hanya kerangka aplikasinya** (`src/sw.js`): kode, huruf, dan ikon. Isi tim tidak pernah disimpan, supaya tidak tertinggal di HP yang dipinjam atau hilang.
+- **Versi baru dipakai sendiri kalau aplikasinya baru dibuka.** Kalau sudah disentuh, muncul tawaran memuat ulang, karena bisa jadi sedang mengetik.
+- **Layar pendek punya varian sendiri** (`short:`), terutama untuk HP yang dimiringkan.
+
 ### Daftar yang memanjang
 
 - **Semua daftar yang bisa terus bertambah dibuka sebagian dulu** (`components/fold.tsx`), supaya yang di bawahnya tidak terdorong jauh. Yang belum diputuskan tidak pernah dilipat, dan yang baru ditambahkan selalu terlihat.
@@ -112,4 +129,5 @@ Angka saja sampai 8 dibaca jam, di atas itu menit. Orang yang mengetik "2" setel
 
 - **Satu proses server.** Kabar langsung (`lib/events.ts`), batas percobaan masuk, dan pekerjaan berkala menganggap hanya ada satu. Untuk lebih dari satu proses, ketiganya perlu dipindah ke Postgres.
 - **Zona waktu web tetap WIB** (`apps/web/src/lib/format.ts`).
-- Belum ada: mode offline, persetujuan izin bertingkat, dan hitungan gaji.
+- Tanpa internet, aplikasinya terbuka tapi isinya tidak bisa dimuat. Perubahan yang dibuat saat putus dikirim begitu tersambung, selama aplikasinya tidak ditutup.
+- Belum ada: persetujuan izin bertingkat dan hitungan gaji.

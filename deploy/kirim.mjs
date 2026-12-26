@@ -29,13 +29,18 @@ function remote(script, { quiet = false } = {}) {
   return res.stdout?.trim() ?? "";
 }
 
-const saved = remote(`[ ! -f ${TARGET}/.env ] || sed -n 's/^DOMAIN=//p' ${TARGET}/.env`, { quiet: true });
+const [saved = "", savedOld = ""] = remote(
+  `[ ! -f ${TARGET}/.env ] || { sed -n 's/^DOMAIN=//p' ${TARGET}/.env; sed -n 's/^DOMAIN_LAMA=//p' ${TARGET}/.env; }`,
+  { quiet: true },
+).split("\n");
 const DOMAIN = process.env.DOMAIN || saved;
-if (!/^[a-z0-9.-]+$/.test(DOMAIN)) {
+/** Alamat sebelumnya tetap dilayani, supaya link yang sudah dibagikan dan MCP yang sudah terhubung tidak putus. */
+const DOMAIN_LAMA = (saved && saved !== DOMAIN ? saved : savedOld) || DOMAIN;
+if (![DOMAIN, DOMAIN_LAMA].every((name) => /^[a-z0-9.-]+$/.test(name))) {
   console.error(DOMAIN ? `Alamat "${DOMAIN}" tidak bisa dipakai` : "Isi DOMAIN di deploy/tujuan.env dulu, misalnya karsa.contoh.com");
   process.exit(1);
 }
-console.log(`Alamat: https://${DOMAIN}`);
+console.log(`Alamat: https://${DOMAIN}${DOMAIN_LAMA === DOMAIN ? "" : `, dan alamat lama https://${DOMAIN_LAMA}`}`);
 
 pnpm("typecheck");
 pnpm("build");
@@ -80,7 +85,7 @@ fi
 
 rm -rf app; mv app.baru app
 cp app/deploy/docker-compose.yml docker-compose.yml
-echo 'DOMAIN=${DOMAIN}' > .env
+printf 'DOMAIN=%s\\nDOMAIN_LAMA=%s\\n' '${DOMAIN}' '${DOMAIN_LAMA}' > .env
 echo 'APP_URL=https://${DOMAIN}' > alamat.env
 [ -f pengaturan.env ] || cp app/deploy/pengaturan.contoh.env pengaturan.env
 if [ ! -f rahasia.env ]; then

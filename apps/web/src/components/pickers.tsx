@@ -1,4 +1,4 @@
-import { LABEL_COLORS, monthDays, PRIORITIES, readCalendar, type Column, type LabelColor, type Priority, type Workdays } from "@karsa/shared";
+import { LABEL_COLORS, monthDays, PRIORITIES, readCalendar, type Column, type LabelColor, type Priority, type Project, type Workdays } from "@karsa/shared";
 import { cn } from "cn";
 import { Check, Plus, X } from "lucide-react";
 import { defaultFilter } from "cmdk";
@@ -67,6 +67,26 @@ export function PriorityList({ value, onPick }: OneProps<Priority>) {
   );
 }
 
+export function ProjectList({ projects, value, onPick }: OneProps<string> & { projects: Project[] }) {
+  return (
+    <Command defaultValue={value} filter={byName}>
+      {projects.length > 7 && <CommandInput placeholder="Cari proyek" />}
+      <CommandList>
+        <CommandEmpty>Tidak ketemu</CommandEmpty>
+        <CommandGroup>
+          {projects.map((p) => (
+            <CommandItem key={p.id} value={p.id} keywords={[p.name]} onSelect={() => onPick(p.id)}>
+              <span className={cn("size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
+              <span className="truncate">{p.name}</span>
+              {value === p.id && <Check className="ml-auto" />}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+}
+
 /** Satu pilihan lalu tertutup. */
 function OnePicker<T>({
   value,
@@ -95,6 +115,9 @@ function OnePicker<T>({
 
 export const ColumnPicker = ({ columns, ...props }: PickerProps & { columns: Column[]; value: string | null; onChange: (id: string | null) => void }) => (
   <OnePicker className="w-52" list={(one) => <ColumnList columns={columns} {...one} />} {...props} />
+);
+export const ProjectPicker = ({ projects, ...props }: PickerProps & { projects: Project[]; value: string; onChange: (id: string) => void }) => (
+  <OnePicker className="w-60" list={(one) => <ProjectList projects={projects} {...one} />} {...props} />
 );
 export const PriorityPicker = (props: PickerProps & { value: Priority; onChange: (value: Priority) => void }) => (
   <OnePicker className="w-48" list={(one) => <PriorityList {...one} />} {...props} />

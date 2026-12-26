@@ -18,7 +18,9 @@ export function InboxPage() {
   const navigate = useNavigate();
   const router = useRouter();
   const panel = useTaskPanel();
-  const markRead = useSend((id?: string) => api.post("/notifications/read", id ? { id } : {}), ["notifications"]);
+  const markRead = useSend((id?: string) => api.post("/notifications/read", id ? { id } : {}), ["notifications"], undefined, (client, id) =>
+    client.setQueryData<Notification[]>(["notifications"], (old) => old?.map((n) => (!id || n.id === id ? { ...n, read: true } : n))),
+  );
   const open = (n: Notification) => {
     if (!n.read) markRead.mutate(n.id);
     // Dibuka di atas daftar ini, supaya kabar berikutnya tinggal ditutup lalu diketuk.

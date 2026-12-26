@@ -263,6 +263,17 @@ export interface TaskDetail extends TaskCard {
   activities: Activity[];
 }
 
+/** Hasil memindahkan tugas ke proyek lain. */
+export interface TaskTransferred {
+  id: string;
+  projectId: string;
+  code: string;
+  /** Yang dilepas karena tidak bisa membuka proyek tujuan. */
+  released: string[];
+  /** Banyaknya komentar dan lampiran yang ditutup dari klien, karena klien proyek tujuannya berbeda. */
+  hidden: number;
+}
+
 /** Tugas yang dihapus dan masih bisa dikembalikan. */
 export interface TrashedTask {
   id: string;

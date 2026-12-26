@@ -1,6 +1,7 @@
 import * as feed from "../services/feed.ts";
 import * as projects from "../services/projects.ts";
 import * as tasks from "../services/tasks.ts";
+import { transferTask } from "../services/transfer.ts";
 import * as trash from "../services/trash.ts";
 import { body, OK, type App } from "./env.ts";
 
@@ -52,6 +53,9 @@ export function projectRoutes(app: App): void {
   );
   app.post("/api/tasks/:id/move", async (c) =>
     c.json(await tasks.moveTask(c.var.ctx, c.req.param("id"), await body(c))),
+  );
+  app.post("/api/tasks/:id/transfer", async (c) =>
+    c.json(await transferTask(c.var.ctx, c.req.param("id"), await body(c))),
   );
   app.delete("/api/tasks/:id", async (c) => {
     await trash.deleteTask(c.var.ctx, c.req.param("id"));

@@ -3,6 +3,8 @@
 @import "@fontsource-variable/figtree";
 
 @custom-variant dark (&:is(.dark *));
+/* Layar pendek, terutama HP yang dimiringkan: menu samping bergulir utuh, bukan daftar proyeknya saja. */
+@custom-variant short (@media (max-height: 44rem));
 
 :root {
   --radius: 0.625rem;
@@ -245,6 +247,18 @@ html:active-view-transition-type(pindah-halaman) {
 }
 @utility kerangka {
   animation: kerangka 200ms 250ms ease-out backwards;
+}
+
+/* Panel setinggi layar tidak boleh tertutup jam di atas atau garis pulang di bawah layar HP. */
+[data-slot="sheet-content"] {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  &[data-side="left"] {
+    padding-left: env(safe-area-inset-left);
+  }
+  &[data-side="right"] {
+    padding-right: env(safe-area-inset-right);
+  }
 }
 
 /* Selama ada kotak terbuka, halaman di belakangnya tidak bisa ditekan. Kabar di pojok layar tetap bisa. */

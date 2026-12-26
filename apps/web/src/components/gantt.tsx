@@ -869,7 +869,7 @@ function LoadRow({ id, name, parts, crowded, zoom, today, titleOf, picked, onPic
   const cell = ZOOMS[zoom];
   return (
     <div className="group/row relative flex border-b" style={{ height: ROW }}>
-      <div className="bg-background group-hover/row:bg-accent sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b transition-colors">
+      <div className="bg-background group-hover/row:bg-accent @container sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b transition-colors">
         <button
           type="button"
           aria-pressed={picked}
@@ -882,7 +882,7 @@ function LoadRow({ id, name, parts, crowded, zoom, today, titleOf, picked, onPic
         >
           <UserAvatar id={id} name={name} className="size-5 text-[9px]" />
           <span className="min-w-0 flex-1 truncate text-xs sm:text-[13px]">{name}</span>
-          {crowded > 0 && <span className="text-destructive shrink-0 text-xs whitespace-nowrap max-sm:hidden">{crowded} hari bertumpuk</span>}
+          {crowded > 0 && <span className="text-destructive hidden shrink-0 text-xs whitespace-nowrap @min-[15rem]:inline">{crowded} hari bertumpuk</span>}
         </button>
       </div>
       <div className="relative flex-1">

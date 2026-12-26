@@ -121,6 +121,16 @@ describe("proyek", () => {
     expect(await fails("budi", "add_column", { projectId: project.key, name: "Telat" })).toBe("Proyek ini sudah diarsipkan");
   });
 
+  it("tugas yang salah tempat dipindah ke proyek lain, dan kode lamanya tetap dikenali", async () => {
+    const made = await ok<Pick<Board, "project" | "columns">>("budi", "create_project", { name: "Tujuan Pindah", key: "TUJ" });
+    const { code } = await ok<{ code: string }>("budi", "create_task", { projectId: "WK", title: "Salah tempat" });
+    const moved = await ok<{ code: string }>("budi", "transfer_task", { taskId: code, projectId: "TUJ" });
+    expect(moved.code).toBe("TUJ-1");
+    expect(await ok<TaskDetail>("budi", "get_task", { taskId: code })).toMatchObject({ code: "TUJ-1", projectId: made.project.id });
+    expect(await fails("sari", "transfer_task", { taskId: "TUJ-1", projectId: "WK" })).toBeTruthy();
+    await ok("budi", "delete_task", { taskId: "TUJ-1" });
+  });
+
   it("milik orang lain hanya bisa diubah pengelola", async () => {
     expect(await fails("budi", "update_project", { projectId: "WK", name: "Dibajak" })).toMatch(/Hanya pembuat proyek/);
   });

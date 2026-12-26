@@ -1,4 +1,4 @@
-import { formatDuration, parseDuration, type TaskDetail, type TimeEntry } from "@karsa/shared";
+import { formatDuration, parseDuration, type Project, type TaskDetail, type TimeEntry } from "@karsa/shared";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { CalendarDays, Pencil, Play, Plus, Square, Timer, Trash2 } from "lucide-react";
@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
 import { mediumDate, shortDate, today } from "@/lib/format";
-import { can, isStaff, TASK_KEYS, useBoard, useMe, usePersonName, useSend, useTaskTime, useTimer } from "@/lib/queries";
+import { can, draftId, findTask, isStaff, TASK_KEYS, useBoard, useMe, usePersonName, useSend, useTaskTime, useTimer } from "@/lib/queries";
 import { LoadError, Skeleton, UserAvatar } from "./common";
 import { Fold } from "./fold";
 import { Field } from "./form";
@@ -31,12 +31,27 @@ const MAX_ENTRY = 1440;
 const MAX_ESTIMATE = 60_000;
 const COLLAPSED = 3;
 
+interface Running {
+  running: TimeEntry | null;
+}
 export const useStopTimer = () =>
   useSend(async () => {
     const { stopped } = await api.post<{ stopped: TimeEntry | null }>("/timer/stop");
     if (stopped?.minutes) toast.success(`${formatDuration(stopped.minutes)} dicatat di ${stopped.taskCode}`);
     else toast("Belum sampai semenit, jadi tidak dicatat");
-  }, TIMER_KEYS);
+  }, TIMER_KEYS, undefined, (client) => client.setQueryData<Running>(["timer"], { running: null }));
+
+export function useStartTimer() {
+  const me = useMe();
+  return useSend((taskId: string) => api.post("/timer", { taskId }), TIMER_KEYS, undefined, (client, taskId) => {
+    const task = findTask(client, taskId);
+    const project = client.getQueryData<Project[]>(["projects"])?.find((p) => p.id === task?.projectId);
+    if (!task || !project) return;
+    const place = { taskId, taskCode: task.code, taskTitle: task.title, projectId: project.id, projectName: project.name, projectColor: project.color };
+    const running = { ...place, id: draftId(), userId: me.id, date: today(), minutes: null, startedAt: new Date().toISOString(), note: "" };
+    client.setQueryData<Running>(["timer"], { running });
+  });
+}
 
 /** Hanya teks ini yang digambar ulang tiap detik, bukan seluruh menu atau panelnya. */
 function Elapsed({ since }: { since: string }) {
@@ -93,7 +108,7 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
   const { data: entries, error, refetch } = useTaskTime(task.id);
   const running = useTimer().data?.running;
   const open = useBoard(task.projectId).data?.project.archived === false;
-  const start = useSend(() => api.post("/timer", { taskId: task.id }), TIMER_KEYS);
+  const start = useStartTimer();
   const stop = useStopTimer();
   const remove = useSend((id: string) => api.delete(`/time/${id}`), TIMER_KEYS, "Catatan waktu dihapus");
   const [editing, setEditing] = useState<string | null>(null);
@@ -116,7 +131,7 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
           </Button>
         ) : (
           open && (
-            <Button variant="outline" size="xs" className="h-7" disabled={start.isPending} onClick={() => start.mutate(undefined)}>
+            <Button variant="outline" size="xs" className="h-7" onClick={() => start.mutate(task.id)}>
               <Play /> Mulai hitung
             </Button>
           )

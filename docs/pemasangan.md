@@ -19,7 +19,12 @@ Setelan bawaannya memakai jaringan Docker `coolify`, entrypoint `http` dan `http
 
 Memasang versi baru cukup dengan `pnpm kirim` lagi. Database dicadangkan dulu, dan kalau versi barunya tidak sehat, versi lama dinyalakan lagi.
 
-Untuk pindah alamat, arahkan domain barunya ke server, ganti `DOMAIN` di `deploy/tujuan.env`, lalu `pnpm kirim`.
+## Pindah alamat
+
+1. Di pengatur DNS domainmu, buat catatan `A` untuk alamat barunya yang mengarah ke IP server. Tunggu sampai `nslookup` menjawab IP itu.
+2. Isi `DOMAIN` di `deploy/tujuan.env` dengan alamat baru, lalu `pnpm kirim`.
+
+Alamat lamanya tetap hidup: halamannya diantar ke alamat baru, sedangkan API dan MCP tetap dijawab di sana, jadi asisten yang sudah terhubung tidak putus. Yang diingat hanya satu alamat sebelumnya. Semua orang perlu masuk sekali lagi di alamat baru, dan yang sudah memasang aplikasinya di HP perlu memasang ulang dari sana.
 
 ## Pengaturan
 
