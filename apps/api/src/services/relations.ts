@@ -87,10 +87,10 @@ export async function listLinks(ctx: Ctx, taskId: string): Promise<TaskLink[]> {
 }
 
 /** Semua perubahan yang bergantung pada rantai "menunggu" antre di sini, supaya tidak ada yang memakai rantai yang basi. */
-const lockLinks = (tx: Db) => tx.execute(sql`select pg_advisory_xact_lock(20260104)`);
+export const lockLinks = (tx: Db) => tx.execute(sql`select pg_advisory_xact_lock(20260104)`);
 
 /** Bisakah `goal` dicapai dari `start` dengan mengikuti "menghalangi"? */
-async function leadsTo(db: Db, start: string, goal: string): Promise<boolean> {
+export async function leadsTo(db: Db, start: string, goal: string): Promise<boolean> {
   const seen = new Set([start]);
   for (let edge = [start]; edge.length; ) {
     const rows = await db

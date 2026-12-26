@@ -380,9 +380,27 @@ export const holidays = pgTable("holidays", {
   name: text("name").notNull(),
 });
 
+/** Baris-baris tabel lain, apa adanya, menurut nama tabelnya. */
+export type TrashRows = Record<string, Record<string, unknown>[]>;
+/** Tugas yang dihapus beserta semua yang ikut terhapus, supaya bisa dikembalikan. `id` = id tugasnya. */
+export const trash = pgTable(
+  "trash",
+  {
+    id: text("id").primaryKey(),
+    projectId: projectId(),
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    subtasks: integer("subtasks").notNull(),
+    rows: jsonb("rows").$type<TrashRows>().notNull(),
+    deletedBy: userId("deleted_by"),
+    deletedAt: at("deleted_at").notNull(),
+  },
+  (t) => [index("trash_project_idx").on(t.projectId, t.deletedAt)],
+);
+
 /**
- * Berkas menempel ke tugas atau ke pengajuan izin. Kalau keduanya null (induknya dihapus), penyapu terjadwal
- * menghapus isinya dari penyimpanan lalu barisnya.
+ * Berkas menempel ke tugas, ke pengajuan izin, atau ke tugas yang ada di tempat sampah. Kalau ketiganya null
+ * (induknya hilang selamanya), penyapu terjadwal menghapus isinya dari penyimpanan lalu barisnya.
  */
 export const attachments = pgTable(
   "attachments",
@@ -390,6 +408,7 @@ export const attachments = pgTable(
     id: id(),
     taskId: text("task_id").references(() => tasks.id, { onDelete: "set null" }),
     leaveId: text("leave_id").references(() => leaves.id, { onDelete: "set null" }),
+    trashId: text("trash_id").references(() => trash.id, { onDelete: "set null" }),
     userId: userId(),
     name: text("name").notNull(),
     mime: text("mime").notNull(),
@@ -409,6 +428,7 @@ export const attachments = pgTable(
   (t) => [
     index("attachments_task_idx").on(t.taskId),
     index("attachments_leave_idx").on(t.leaveId),
+    index("attachments_trash_idx").on(t.trashId),
     check("attachments_one_parent", sql`${t.taskId} is null or ${t.leaveId} is null`),
   ],
 );

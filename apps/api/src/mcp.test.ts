@@ -199,6 +199,10 @@ describe("tugas", () => {
     expect(await fails("budi", "delete_task", { taskId: hers.code })).toMatch(/buatanmu sendiri/);
     await ok("budi", "delete_task", { taskId: mine.code });
     expect(await fails("budi", "get_task", { taskId: mine.code })).toBe("Tugas tidak ditemukan");
+    const [deleted] = await ok<{ id: string; code: string }[]>("budi", "list_deleted_tasks", { projectId: "WK" });
+    expect(deleted?.code).toBe(mine.code);
+    await ok("budi", "restore_task", { taskId: deleted!.id });
+    expect((await ok<{ title: string }>("budi", "get_task", { taskId: mine.code })).title).toBe("Punya Budi");
   });
 
   it("komentar bisa dihapus lagi, dan kabarnya bisa ditandai terbaca", async () => {

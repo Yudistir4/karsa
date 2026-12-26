@@ -263,6 +263,17 @@ export interface TaskDetail extends TaskCard {
   activities: Activity[];
 }
 
+/** Tugas yang dihapus dan masih bisa dikembalikan. */
+export interface TrashedTask {
+  id: string;
+  code: string;
+  title: string;
+  /** Subtugas yang ikut terhapus dan ikut kembali. */
+  subtasks: number;
+  deletedBy: string;
+  deletedAt: string;
+}
+
 export interface MyTask extends TaskCard {
   projectName: string;
   projectColor: LabelColor;

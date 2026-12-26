@@ -2,6 +2,8 @@ import type { Activity } from "./types.ts";
 
 /** Batas riwayat yang dikirim untuk satu tugas. */
 export const HISTORY_LIMIT = 100;
+/** Berapa hari tugas yang dihapus masih bisa dikembalikan. */
+export const TRASH_DAYS = 30;
 
 /** Perubahan yang isinya menimpa perubahan sejenis sebelumnya, jadi yang terakhir sudah cukup mewakili. */
 const REPEATED = /^(menjadwalkan|mengatur tanggal mulai|mengatur tenggat|memindahkan ke|mengubah prioritas|mengganti judul|membuat tugas ini berulang|melampirkan)\b/;

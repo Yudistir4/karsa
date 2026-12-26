@@ -176,7 +176,7 @@ async function createUpload(
   const mime = cleanMime(data.mime);
   const row = await ctx.db.transaction(async (tx) => {
     await lockStorage(tx);
-    const deleted = and(isNull(attachments.taskId), isNull(attachments.leaveId));
+    const deleted = and(isNull(attachments.taskId), isNull(attachments.leaveId), isNull(attachments.trashId));
     const [open] = await tx
       .select({ permits: count(), unfinished: sql<number>`(count(*) filter (where not (${deleted})))::int` })
       .from(attachments)

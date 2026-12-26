@@ -1,6 +1,7 @@
 import * as feed from "../services/feed.ts";
 import * as projects from "../services/projects.ts";
 import * as tasks from "../services/tasks.ts";
+import * as trash from "../services/trash.ts";
 import { body, OK, type App } from "./env.ts";
 
 export function projectRoutes(app: App): void {
@@ -25,6 +26,11 @@ export function projectRoutes(app: App): void {
   app.post("/api/projects/:id/tasks", async (c) =>
     c.json(await tasks.createTask(c.var.ctx, c.req.param("id"), await body(c))),
   );
+  app.get("/api/projects/:id/trash", async (c) => c.json(await trash.listTrash(c.var.ctx, c.req.param("id"))));
+  app.delete("/api/projects/:id/trash", async (c) => {
+    await trash.emptyTrash(c.var.ctx, c.req.param("id"));
+    return c.json(OK);
+  });
   app.patch("/api/columns/:id", async (c) => {
     await projects.updateColumn(c.var.ctx, c.req.param("id"), await body(c));
     return c.json(OK);
@@ -48,9 +54,10 @@ export function projectRoutes(app: App): void {
     c.json(await tasks.moveTask(c.var.ctx, c.req.param("id"), await body(c))),
   );
   app.delete("/api/tasks/:id", async (c) => {
-    await tasks.deleteTask(c.var.ctx, c.req.param("id"));
+    await trash.deleteTask(c.var.ctx, c.req.param("id"));
     return c.json(OK);
   });
+  app.post("/api/tasks/:id/restore", async (c) => c.json(await trash.restoreTask(c.var.ctx, c.req.param("id"))));
   app.post("/api/tasks/:id/comments", async (c) =>
     c.json(await tasks.addComment(c.var.ctx, c.req.param("id"), await body(c))),
   );

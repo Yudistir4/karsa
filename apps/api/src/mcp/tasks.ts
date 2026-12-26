@@ -1,4 +1,4 @@
-import { PRIORITIES, REPEAT_UNITS, TASK_LINKS } from "@karsa/shared";
+import { PRIORITIES, REPEAT_UNITS, TASK_LINKS, TRASH_DAYS } from "@karsa/shared";
 import { z } from "zod";
 import { can, isStaff, requireEditableProject } from "../context.ts";
 import { AppError } from "../lib/errors.ts";
@@ -7,6 +7,7 @@ import * as files from "../services/attachments.ts";
 import * as feed from "../services/feed.ts";
 import * as relations from "../services/relations.ts";
 import * as tasks from "../services/tasks.ts";
+import * as trash from "../services/trash.ts";
 import { day, explain, projectIdOf, projectRef, slim, taskIdOf, taskRef, type Toolbox } from "./toolbox.ts";
 
 const MAX_LISTED = 200;
@@ -161,9 +162,18 @@ export function taskTools({ ctx, appUrl, storages, read, add, change }: Toolbox)
     );
     change(
       "delete_task",
-      "Hapus tugas beserta subtugas, komentar, lampiran, dan catatan waktunya. Tidak bisa dikembalikan. Kalau tugasnya sudah selesai, pindahkan saja ke kolom selesai.",
+      `Hapus tugas beserta subtugas, komentar, lampiran, dan catatan waktunya. Selama ${TRASH_DAYS} hari masih bisa dikembalikan dengan restore_task. Kalau tugasnya sudah selesai, pindahkan saja ke kolom selesai.`,
       { taskId: taskRef },
-      async ({ taskId }) => tasks.deleteTask(ctx, await taskIdOf(ctx, taskId)),
+      async ({ taskId }) => trash.deleteTask(ctx, await taskIdOf(ctx, taskId)),
+    );
+    read("list_deleted_tasks", "Tugas yang baru dihapus dari satu proyek dan masih bisa dikembalikan", { projectId: projectRef }, async ({ projectId }) =>
+      trash.listTrash(ctx, await projectIdOf(ctx, projectId)),
+    );
+    add(
+      "restore_task",
+      "Kembalikan tugas yang dihapus, lengkap dengan isinya",
+      { taskId: z.string().describe("id dari list_deleted_tasks, bukan kodenya") },
+      ({ taskId }) => trash.restoreTask(ctx, taskId),
     );
     add(
       "link_tasks",

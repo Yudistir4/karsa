@@ -356,6 +356,7 @@ describe("penyapu", () => {
     const kept = await upload(budi, "tetap");
     await owner.ok("DELETE", `/api/tasks/${doomed}`);
     expect((await budi.fails("GET", `/api/attachments/${orphan.id}/file`))[0]).toBe(404);
+    await owner.ok("DELETE", `/api/projects/${project}/trash`);
 
     await sweep();
     expect(existsSync(join(dir, key))).toBe(false);

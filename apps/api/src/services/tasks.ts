@@ -501,34 +501,6 @@ export async function moveTask(ctx: Ctx, taskId: string, input: unknown): Promis
   return tellOutcome(ctx, project, outcome);
 }
 
-/** Catatan waktu ikut hilang bersama tugasnya, jadi yang tidak boleh mengubah waktu orang lain juga tidak boleh membuangnya. */
-async function requireOwnTime(tx: Db, userId: string, taskId: string): Promise<void> {
-  const family = await tx
-    .select({ id: tasks.id })
-    .from(tasks)
-    .where(or(eq(tasks.id, taskId), eq(tasks.parentId, taskId)))
-    .for("update");
-  const [other] = await tx
-    .select({ id: timeEntries.id })
-    .from(timeEntries)
-    .where(and(inArray(timeEntries.taskId, family.map((t) => t.id)), ne(timeEntries.userId, userId)))
-    .limit(1);
-  if (other)
-    throw new AppError(409, "Ada catatan waktu orang lain di tugas ini. Pindahkan ke kolom selesai, atau minta pengelola menghapusnya.");
-}
-
-export async function deleteTask(ctx: Ctx, taskId: string): Promise<void> {
-  const { task, project } = await findEditableTask(ctx, taskId);
-  if (!can(ctx.user, "tasks.delete") && task.createdBy !== ctx.user.id)
-    throw forbidden("Peranmu hanya bisa menghapus tugas buatanmu sendiri");
-  await ctx.db.transaction(async (tx) => {
-    if (!can(ctx.user, "time.team")) await requireOwnTime(tx, ctx.user.id, taskId);
-    await tx.delete(tasks).where(eq(tasks.id, taskId));
-    await logActivity(tx, ctx, { projectId: project.id, text: `menghapus tugas ${project.key}-${task.number} ${task.title}` });
-  });
-  publish({ type: "project", projectId: project.id });
-}
-
 export async function addComment(ctx: Ctx, taskId: string, input: unknown): Promise<Comment> {
   const { task, project } = await findTask(ctx, taskId);
   requirePermission(ctx, "comments.write");

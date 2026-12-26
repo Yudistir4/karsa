@@ -11,7 +11,7 @@ export async function sweepFiles({ db, storages, now }: JobOptions): Promise<voi
     .where(
       and(
         lt(attachments.createdAt, new Date(now.getTime() - PERMIT_MS)),
-        or(isNull(attachments.readyAt), and(isNull(attachments.taskId), isNull(attachments.leaveId))),
+        or(isNull(attachments.readyAt), and(isNull(attachments.taskId), isNull(attachments.leaveId), isNull(attachments.trashId))),
       ),
     );
   let skipped = 0;

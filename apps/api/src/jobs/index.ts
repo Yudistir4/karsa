@@ -1,5 +1,6 @@
 import { safeError } from "../lib/errors.ts";
 import type { AppOptions } from "../routes/env.ts";
+import { purgeTrash } from "../services/trash.ts";
 import { sweepFiles } from "./files.ts";
 import { sendOutbox } from "./outbox.ts";
 import { remind } from "./reminders.ts";
@@ -13,6 +14,7 @@ const JOBS: { name: string; every: number; run: Job }[] = [
   { name: "pengingat harian", every: 1, run: remind },
   { name: "kirim pemberitahuan", every: 1, run: sendOutbox },
   { name: "penghitung waktu", every: 5, run: stopForgottenTimers },
+  { name: "tempat sampah", every: 60, run: ({ db, now }) => purgeTrash(db, now) },
   { name: "berkas yatim", every: 15, run: sweepFiles },
 ];
 
