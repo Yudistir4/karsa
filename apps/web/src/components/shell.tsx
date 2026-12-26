@@ -1,10 +1,9 @@
 import type { Permission } from "@karsa/shared";
-import { Link, Outlet, useParams } from "@tanstack/react-router";
+import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
   CalendarCheck,
   ChevronDown,
-  CircleCheckBig,
   House,
   Inbox,
   Keyboard,
@@ -12,21 +11,25 @@ import {
   Menu,
   Moon,
   PanelLeft,
+  Pin,
+  PinOff,
   Plus,
   Search,
   Settings,
+  SquarePen,
   Sun,
   Timer,
   UserPlus,
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { usePin } from "@/hooks/use-pin";
 import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { undoLast } from "@/lib/undo";
@@ -39,12 +42,15 @@ import { NewProjectDialog } from "./new-project";
 import { NewTaskProvider, useNewTask } from "./new-task";
 import { SearchDialog } from "./search-dialog";
 import { TaskPanel } from "./task-panel";
+import { TASK_PAGES } from "./task-scope";
 import { TimerBar, TimerPill } from "./time";
 
 interface SidebarState {
   toggle: () => void;
   openMenu: () => void;
   openHelp: () => void;
+  /** Tidak ada di halaman yang tampil di luar aplikasi, misalnya saat gagal dimuat. */
+  openSearch?: () => void;
 }
 const SidebarContext = createContext<SidebarState>({ toggle: () => {}, openMenu: () => {}, openHelp: () => {} });
 
@@ -54,15 +60,16 @@ export function Shell() {
   const [menu, setMenu] = useState(false);
   const [searching, setSearching] = useState(false);
   const [help, setHelp] = useState(false);
+  const [newProject, setNewProject] = useState(false);
   const panel = useTaskPanel();
-  const sidebar = useMemo(
-    () => ({ toggle: () => setHidden(!hidden), openMenu: () => setMenu(true), openHelp: () => setHelp(true) }),
-    [hidden, setHidden],
-  );
-  const openSearch = () => {
+  const openSearch = useCallback(() => {
     setMenu(false);
     setSearching(true);
-  };
+  }, []);
+  const sidebar = useMemo(
+    () => ({ toggle: () => setHidden(!hidden), openMenu: () => setMenu(true), openHelp: () => setHelp(true), openSearch }),
+    [hidden, setHidden, openSearch],
+  );
   return (
     <SidebarContext value={sidebar}>
       <ConfirmProvider>
@@ -99,7 +106,8 @@ export function Shell() {
             </SheetContent>
           </Sheet>
           <TaskPanel taskId={panel.taskId} onOpen={panel.open} onClose={panel.close} />
-          <SearchDialog open={searching} onOpenChange={setSearching} openHelp={() => setHelp(true)} />
+          <SearchDialog open={searching} onOpenChange={setSearching} openHelp={() => setHelp(true)} newProject={() => setNewProject(true)} />
+          <NewProjectDialog open={newProject} onOpenChange={setNewProject} />
         </NewTaskProvider>
       </ConfirmProvider>
     </SidebarContext>
@@ -174,15 +182,28 @@ function Shortcuts({ openSearch, help, setHelp }: { openSearch: () => void; help
   );
 }
 
-export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
-  const { toggle } = useContext(SidebarContext);
+interface HeaderProps {
+  title: ReactNode;
+  children?: ReactNode;
+  /** Halamannya punya pencarian sendiri. Dua kaca pembesar di layar HP cuma bikin bingung; pencarian umum tetap ada di Menu. */
+  ownSearch?: boolean;
+}
+export function PageHeader({ title, children, ownSearch }: HeaderProps) {
+  const { toggle, openSearch } = useContext(SidebarContext);
   return (
     <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-4 md:h-12 md:px-3 pointer-coarse:h-14">
       <Button variant="ghost" size="icon-sm" className="text-muted-foreground hidden md:inline-flex" aria-label="Buka atau tutup menu samping" onClick={toggle}>
         <PanelLeft />
       </Button>
       <h1 className="min-w-0 truncate text-[15px] font-semibold md:text-[13px]">{title}</h1>
-      <div className="ml-auto flex shrink-0 items-center gap-1.5">{children}</div>
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        {openSearch && !ownSearch && (
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground md:hidden" aria-label="Cari" onClick={openSearch}>
+            <Search />
+          </Button>
+        )}
+        {children}
+      </div>
     </header>
   );
 }
@@ -211,7 +232,15 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
   const { dark, toggle } = useTheme();
   const { openHelp } = useContext(SidebarContext);
   const staff = isStaff(me);
+  const newTask = useNewTask();
+  const { projectId } = useParams({ strict: false });
+  const pin = usePin();
   const shown = projects.filter((p) => !p.archived);
+  const makesTasks = can(me, "tasks.edit") && shown.length > 0;
+  const startTask = () => {
+    onNavigate?.();
+    newTask(projectId ? { projectId } : {});
+  };
   const archived = projects.filter((p) => p.archived);
   const [showArchived, setShowArchived] = useState(false);
 
@@ -224,10 +253,35 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
     }
   };
   const projectLink = (p: (typeof projects)[number]) => (
-    <Link key={p.id} to="/proyek/$projectId" params={{ projectId: p.id }} className={item} activeProps={activeItem}>
-      <span className={cn("mx-1 size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
-      <span className="truncate">{p.name}</span>
-    </Link>
+    <div key={p.id} className="group/proyek relative">
+      <Link to="/proyek/$projectId" params={{ projectId: p.id }} className={cn(item, "pr-8 pointer-coarse:pr-11")} activeProps={activeItem}>
+        <span className={cn("mx-1 size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
+        <span className="truncate">{p.name}</span>
+      </Link>
+      {!p.archived && (
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-pressed={p.pinned}
+          aria-label={p.pinned ? `Lepas sematan ${p.name}` : `Sematkan ${p.name} di atas`}
+          title={p.pinned ? "Lepas sematan" : "Sematkan di atas"}
+          onClick={() => pin({ id: p.id, pinned: !p.pinned })}
+          className={cn(
+            "text-muted-foreground group/pin absolute inset-y-0 right-1 my-auto",
+            !p.pinned && "opacity-0 group-hover/proyek:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-45",
+          )}
+        >
+          {p.pinned ? (
+            <>
+              <Pin className="fill-current group-hover/pin:hidden" />
+              <PinOff className="hidden group-hover/pin:block" />
+            </>
+          ) : (
+            <Pin />
+          )}
+        </Button>
+      )}
+    </div>
   );
 
   return (
@@ -266,10 +320,31 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Cari (Ctrl+K)" title="Cari (Ctrl+K)" onClick={openSearch}>
-          <Search />
-        </Button>
+        {!onNavigate && (
+          <>
+            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Cari (Ctrl+K)" title="Cari (Ctrl+K)" onClick={openSearch}>
+              <Search />
+            </Button>
+            {makesTasks && (
+              <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Tugas baru (C)" title="Tugas baru (C)" onClick={startTask}>
+                <SquarePen />
+              </Button>
+            )}
+          </>
+        )}
       </div>
+      {onNavigate && (
+        <div className="grid auto-cols-fr grid-flow-col gap-2 pb-3">
+          <Button variant="outline" size="sm" onClick={openSearch}>
+            <Search /> Cari
+          </Button>
+          {makesTasks && (
+            <Button variant="outline" size="sm" onClick={startTask}>
+              <SquarePen /> Tugas baru
+            </Button>
+          )}
+        </div>
+      )}
 
       <nav aria-label="Utama" className="space-y-0.5">
         <Link to="/" className={item} activeProps={activeItem} activeOptions={{ exact: true }}>
@@ -281,9 +356,11 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
         </Link>
         {staff && (
           <>
-            <Link to="/tugas-saya" className={item} activeProps={activeItem}>
-              <CircleCheckBig className="size-4" /> Tugas saya
-            </Link>
+            {TASK_PAGES.map(({ to, name, Icon }) => (
+              <Link key={to} to={to} className={item} activeProps={activeItem}>
+                <Icon className="size-4" /> {name}
+              </Link>
+            ))}
             <Link to="/absensi" className={item} activeProps={activeItem}>
               <CalendarCheck className="size-4" /> Absensi
               {leaves > 0 && <Count n={leaves} what="izin menunggu keputusanmu" className="ml-auto" />}
@@ -363,8 +440,16 @@ function BottomNav() {
   const { openMenu } = useContext(SidebarContext);
   const tab = "text-muted-foreground relative flex flex-1 flex-col items-center gap-1 pt-2 pb-2.5 text-[11px] whitespace-nowrap";
   const active = { className: "text-brand font-medium" };
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  // Satu tempat untuk ketiga halaman tugas; pindah di antaranya lewat judul halamannya.
+  const onTasks = TASK_PAGES.some((p) => p.to === path);
   const link = (to: "/" | "/tugas-saya" | "/absensi" | "/kotak-masuk", Icon: LucideIcon, text: string, badge = 0) => (
-    <Link to={to} className={tab} activeProps={active} activeOptions={{ exact: to === "/" }}>
+    <Link
+      to={to}
+      className={cn(tab, to === "/tugas-saya" && onTasks && active.className)}
+      activeProps={active}
+      activeOptions={{ exact: to === "/" }}
+    >
       <Icon className="size-5" />
       {text}
       {badge > 0 && <Count n={badge} className="absolute top-1 left-1/2 ml-1.5" />}
@@ -373,7 +458,7 @@ function BottomNav() {
   return (
     <nav aria-label="Menu bawah" className="bg-sidebar flex shrink-0 border-t pb-[env(safe-area-inset-bottom)] md:hidden">
       {link("/", House, "Beranda")}
-      {isStaff(me) && link("/tugas-saya", CircleCheckBig, "Tugas saya")}
+      {isStaff(me) && link("/tugas-saya", TASK_PAGES[0].Icon, "Tugas")}
       {isStaff(me) && link("/absensi", CalendarCheck, "Absensi", leaves)}
       {link("/kotak-masuk", Inbox, "Kotak masuk", unread)}
       <button type="button" className={tab} onClick={openMenu}>

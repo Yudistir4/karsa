@@ -1,4 +1,6 @@
-import { addDays, diffDays } from "@karsa/shared";
+import { addDays, diffDays, findWaits, taskSpan as span, type DayLoad, type Overlap, type Span, type Workdays } from "@karsa/shared";
+
+export { findWaits, span, type Span };
 
 export interface GanttTask {
   id: string;
@@ -15,19 +17,11 @@ export interface GanttTask {
   subtaskTotal?: number;
   /** Dalam menit. Dipakai menebak lamanya saat tugas pertama kali dijadwalkan. */
   estimateMin?: number | null;
-}
-export interface Span {
-  start: string;
-  end: string;
+  /** Hanya diisi di layar yang memuat beberapa proyek. */
+  projectId?: string;
+  projectName?: string;
 }
 export type Dates = Pick<GanttTask, "startDate" | "dueDate">;
-
-/** Rentang satu tugas. Kalau hanya punya satu tanggal, dianggap satu hari. */
-export function span(task: Dates): Span | null {
-  const start = task.startDate ?? task.dueDate;
-  const end = task.dueDate ?? task.startDate;
-  return start && end ? { start, end } : null;
-}
 
 export type Part = "move" | "start" | "end" | "new";
 
@@ -63,30 +57,6 @@ export function ganttRange(tasks: Dates[], today: string): Span {
     if (s.end > end) end = s.end;
   }
   return { start: addDays(start, -7), end: addDays(end, 21) };
-}
-
-/** Apa yang ditunggu sebuah tugas, dan apakah jadwalnya mendahului yang ditunggu. */
-export interface Wait {
-  /** Judul semua tugas yang belum selesai. */
-  titles: string[];
-  /** Yang paling akhir selesai di antara yang didahului. */
-  clash: { title: string; end: string } | null;
-}
-
-/** Per tugas yang menunggu. `links` dibaca "from menghalangi to". */
-export function findWaits(tasks: GanttTask[], links: { from: string; to: string }[], spanOf: (task: GanttTask) => Span | null = span): Map<string, Wait> {
-  const byId = new Map(tasks.map((t) => [t.id, t]));
-  const out = new Map<string, Wait>();
-  for (const { from, to } of links) {
-    const [blocker, waiting] = [byId.get(from), byId.get(to)];
-    if (!blocker || !waiting || blocker.done || waiting.done) continue;
-    const wait = out.get(to) ?? { titles: [], clash: null };
-    wait.titles.push(blocker.title);
-    const [first, second] = [spanOf(blocker), spanOf(waiting)];
-    if (first && second && second.start < first.end && (!wait.clash || first.end > wait.clash.end)) wait.clash = { title: blocker.title, end: first.end };
-    out.set(to, wait);
-  }
-  return out;
 }
 
 /**
@@ -185,6 +155,39 @@ export function linkPath(from: Bar, to: Bar, rowHeight: number): string {
   return `M${points[0]}${corners.join("")}L${points.at(-1)}`;
 }
 export const arrowHead = ({ left, row }: Bar, rowHeight: number) => `M${left - 5},${(row + 0.5) * rowHeight - 3.5}l5,3.5l-5,3.5z`;
+
+/** Sepotong deret beban: beberapa hari berurutan dengan jumlah tugas yang sama. */
+export interface LoadPart extends Span {
+  taskIds: string[];
+  crowded: boolean;
+}
+export function loadParts(days: DayLoad[]): LoadPart[] {
+  const out: LoadPart[] = [];
+  for (const { date, taskIds, crowded } of days) {
+    const last = out.at(-1);
+    if (last && addDays(last.end, 1) === date && last.crowded === (crowded !== null) && last.taskIds.join() === taskIds.join()) last.end = date;
+    else out.push({ start: date, end: date, taskIds, crowded: crowded !== null });
+  }
+  return out;
+}
+
+/** Hari-hari sebuah tugas ikut bertumpuk, sebagai rentang. */
+export function crowdedSpans(id: string, overlaps: Overlap[]): Span[] {
+  const days = [...new Set(overlaps.flatMap((o) => o.days.filter((d) => d.taskIds.includes(id)).map((d) => d.date)))].sort();
+  const out: Span[] = [];
+  for (const day of days) {
+    const last = out.at(-1);
+    if (last && addDays(last.end, 1) === day) last.end = day;
+    else out.push({ start: day, end: day });
+  }
+  return out;
+}
+
+/** Jadwal baru untuk tugas yang mulai sebelum yang ditunggunya selesai: hari kerja sesudahnya, dengan lama yang sama. */
+export function afterBlocker(now: Span, blockerEnd: string, workdays: Workdays): Span {
+  const start = workdays.finish(addDays(blockerEnd, 1), 1);
+  return { start, end: workdays.finish(start, workdays.count(now.start, now.end)) };
+}
 
 /** Lama satu hari kerja saat menebak panjang tugas dari perkiraan waktunya. */
 const DAY_MINUTES = 8 * 60;

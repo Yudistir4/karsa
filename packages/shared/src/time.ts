@@ -40,6 +40,12 @@ export function toMinutes(time: string): number {
   return Number(h) * 60 + Number(m);
 }
 
+/** Senin di minggu yang sama. */
+export const weekStart = (date: string) => addDays(date, -((weekday(date) + 6) % 7));
+
+/** Kebalikan `toMinutes`. Tengah malam di ujung hari ditulis "24:00". */
+export const toClock = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+
 /** Ubah tanggal + jam setempat jadi waktu sebenarnya. */
 export function zonedToDate(date: string, time: string, timeZone: string): Date {
   const wanted = Date.parse(`${date}T${time}:00Z`);

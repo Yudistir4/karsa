@@ -30,7 +30,7 @@ import type { Db } from "../db.ts";
 import { AppError, notFound, parse } from "../lib/errors.ts";
 import { publish } from "../lib/events.ts";
 import { newSecret } from "../lib/ids.ts";
-import { columns, labels, projectMembers, projects, taskLabels, tasks } from "../schema.ts";
+import { columns, labels, projectMembers, projectPins, projects, taskLabels, tasks } from "../schema.ts";
 import { logActivity } from "./feed.ts";
 import { projectLinks } from "./relations.ts";
 import { assignableIds, finish, loadCards, lockProject, tellOutcome } from "./tasks.ts";
@@ -54,7 +54,7 @@ const toColumn = (c: ColumnRow): Column => ({
 
 type Totals = Pick<Project, "total" | "done" | "late">;
 
-function toProject(p: ProjectRow, totals: Totals | undefined, user: User): Project {
+function toProject(p: ProjectRow, totals: Totals | undefined, pins: Set<string>, user: User): Project {
   const canPublish = can(user, "projects.manage");
   return {
     id: p.id,
@@ -65,6 +65,7 @@ function toProject(p: ProjectRow, totals: Totals | undefined, user: User): Proje
     archived: p.archived,
     isPublic: p.publicToken !== null,
     publicToken: canPublish ? p.publicToken : null,
+    pinned: pins.has(p.id),
     canManage: canManageProject(user, p),
     canPublish,
     total: totals?.total ?? 0,
@@ -99,13 +100,31 @@ async function progress(ctx: Ctx, projectId?: string) {
   return out;
 }
 
+async function pinsOf({ db, user }: Ctx): Promise<Set<string>> {
+  const rows = await db.select({ id: projectPins.projectId }).from(projectPins).where(eq(projectPins.userId, user.id));
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Hanya mengubah urutan di menu orang itu sendiri. */
+export async function pinProject(ctx: Ctx, projectId: string, pinned: boolean): Promise<void> {
+  await requireProject(ctx, projectId);
+  const pin = { projectId, userId: ctx.user.id };
+  if (pinned) await ctx.db.insert(projectPins).values(pin).onConflictDoNothing();
+  else await ctx.db.delete(projectPins).where(and(eq(projectPins.projectId, projectId), eq(projectPins.userId, ctx.user.id)));
+}
+
+/** Yang disematkan di atas, lalu menurut kapan dibuatnya. */
 export async function listProjects(ctx: Ctx): Promise<Project[]> {
-  const [rows, scope, totals] = await Promise.all([
+  const [rows, scope, pins, totals] = await Promise.all([
     ctx.db.select().from(projects).orderBy(asc(projects.createdAt)),
     projectScope(ctx.db, ctx.user),
+    pinsOf(ctx),
     progress(ctx),
   ]);
-  return rows.filter((p) => !scope || scope.has(p.id)).map((p) => toProject(p, totals.get(p.id), ctx.user));
+  return rows
+    .filter((p) => !scope || scope.has(p.id))
+    .map((p) => toProject(p, totals.get(p.id), pins, ctx.user))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned));
 }
 
 export async function listColumns(db: Db, projectId: string): Promise<ColumnRow[]> {
@@ -115,17 +134,18 @@ export async function listColumns(db: Db, projectId: string): Promise<ColumnRow[
 export async function getBoard(ctx: Ctx, projectId: string): Promise<Board> {
   const project = await requireProject(ctx, projectId);
   const staff = isStaff(ctx.user);
-  const [cols, cards, totals, links, assignable, calendar] = await Promise.all([
+  const [cols, cards, totals, pins, links, assignable, calendar] = await Promise.all([
     listColumns(ctx.db, projectId),
     loadCards(ctx, eq(tasks.projectId, projectId)),
     progress(ctx, projectId),
+    pinsOf(ctx),
     // Kaitan antar tugas urusan dalam tim, sama seperti di panel tugasnya.
     staff ? projectLinks(ctx.db, projectId) : [],
     staff ? assignableIds(ctx.db, projectId) : [],
     workCalendar(ctx.db),
   ]);
   return {
-    project: toProject(project, totals.get(projectId), ctx.user),
+    project: toProject(project, totals.get(projectId), pins, ctx.user),
     columns: cols.map(toColumn),
     tasks: cards,
     links,

@@ -12,10 +12,11 @@ import {
   type WorkMode,
 } from "@karsa/shared";
 import { Building2, House, LogIn, LogOut, MapPin } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useNow } from "@/hooks/use-now";
 import { useStored } from "@/hooks/use-stored";
 import { api } from "@/lib/api";
 import { clock, MODE_LABEL, shortDate, STATUS_LABEL } from "@/lib/format";
@@ -25,15 +26,6 @@ import { Field, Segmented } from "./form";
 import { WeekCard } from "./week-card";
 
 const MODE_ICON = { kantor: Building2, wfh: House, luar: MapPin };
-
-function useNow() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 10_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
 
 function readPosition(): Promise<{ lat: number; lng: number; accuracyM: number }> {
   if (!window.isSecureContext || !navigator.geolocation)

@@ -11,6 +11,14 @@ export function projectRoutes(app: App): void {
     await projects.updateProject(c.var.ctx, c.req.param("id"), await body(c));
     return c.json(OK);
   });
+  app.put("/api/projects/:id/pin", async (c) => {
+    await projects.pinProject(c.var.ctx, c.req.param("id"), true);
+    return c.json(OK);
+  });
+  app.delete("/api/projects/:id/pin", async (c) => {
+    await projects.pinProject(c.var.ctx, c.req.param("id"), false);
+    return c.json(OK);
+  });
   app.post("/api/projects/:id/columns", async (c) =>
     c.json(await projects.createColumn(c.var.ctx, c.req.param("id"), await body(c))),
   );

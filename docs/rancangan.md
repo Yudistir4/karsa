@@ -46,6 +46,17 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Tugas yang selesai dan jadwalnya sudah lewat dilipat jadi satu baris** (`pastTasks`). Kalau tidak, semuanya menumpuk di atas yang sedang dikerjakan.
 - Di layar sentuh, menggeser jadwal perlu ditahan dulu. Usapan biasa tetap menggulir.
 
+### Semua tugas, tabrakan, dan jadwal per jam
+
+- **Tabrakan dihitung di satu tempat** (`packages/shared/src/clash.ts`), dipakai halaman Semua tugas, Gantt, dan alat MCP `find_clashes`. Ada tiga macam: bertumpuk di orang yang sama, bekerja saat sedang cuti, dan mulai sebelum yang ditunggu selesai.
+- **Dua tugas di hari yang sama belum tentu bertabrakan.** Kalau keduanya sudah punya jam dan jamnya tidak beradu, atau perkiraan waktunya masih muat 8 jam sehari, tidak dihitung. Kalau semuanya dihitung, tandanya muncul di mana-mana dan tidak dibaca lagi.
+- **Induk tidak dihitung** saat subtugasnya dipegang orang yang sama, karena pekerjaannya itu-itu juga.
+- **Tugas tanpa penanggung jawab** dianggap milik satu-satunya anggota kalau timnya cuma satu orang.
+- **Jadwal per jam adalah rencana, bukan catatan waktu.** Disimpan terpisah (`work_blocks`), tidak mengubah tanggal tugas, dan tidak masuk laporan waktu.
+- **Jadwal orang lain untuk proyek yang tidak bisa dibuka** tetap terlihat, tapi hanya "Terisi" tanpa nama tugasnya. Jadi orang tahu jamnya terpakai tanpa tahu untuk apa.
+- **Kotak yang sedang digeser tidak dihapus dari tempat asalnya** (`components/hour-grid.tsx`). Di layar sentuh, menghapusnya membuat browser membatalkan geserannya.
+- **Sematan proyek milik masing-masing orang**, tidak mengubah urutan menu orang lain.
+
 ### Daftar yang memanjang
 
 - **Semua daftar yang bisa terus bertambah dibuka sebagian dulu** (`components/fold.tsx`), supaya yang di bawahnya tidak terdorong jauh. Yang belum diputuskan tidak pernah dilipat, dan yang baru ditambahkan selalu terlihat.

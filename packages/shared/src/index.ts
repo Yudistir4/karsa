@@ -1,6 +1,7 @@
 export * from "./activity.ts";
 export * from "./attendance.ts";
 export * from "./calendar.ts";
+export * from "./clash.ts";
 export * from "./duration.ts";
 export * from "./national-holidays.ts";
 export * from "./options.ts";

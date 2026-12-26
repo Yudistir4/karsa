@@ -6,21 +6,32 @@ import { span, type Dates } from "@/lib/gantt";
 import { useTaskEdit } from "@/lib/queries";
 import { toastUndo } from "@/lib/undo";
 
-/** Ubah jadwal langsung dari Gantt atau kalender, dengan tombol untuk mengembalikannya. */
-export function useReschedule() {
+type Movable = Dates & { id: string; title: string };
+
+/** Ubah jadwal beberapa tugas sekaligus, dengan satu tombol untuk mengembalikan semuanya. */
+export function useRescheduleAll() {
   const { mutate } = useTaskEdit();
   return useCallback(
-    (task: Dates & { id: string; title: string }, dates: Dates) => {
-      const save = (next: Dates) =>
-        mutate({ id: task.id, show: next, send: () => api.patch(`/tasks/${task.id}`, next) }, { onError: () => toast.dismiss("jadwal") });
-      const before = { startDate: task.startDate, dueDate: task.dueDate };
-      const now = span(dates);
-      save(dates);
-      toastUndo(task.title, () => save(before), {
+    (moves: { task: Movable; dates: Dates }[]) => {
+      const save = (id: string, next: Dates) =>
+        mutate({ id, show: next, send: () => api.patch(`/tasks/${id}`, next) }, { onError: () => toast.dismiss("jadwal") });
+      const before = moves.map(({ task }) => ({ id: task.id, dates: { startDate: task.startDate, dueDate: task.dueDate } }));
+      for (const { task, dates } of moves) save(task.id, dates);
+      const [first] = moves;
+      if (!first) return;
+      const now = span(first.dates);
+      const one = moves.length === 1;
+      toastUndo(one ? first.task.title : `${moves.length} tugas dijadwalkan ulang`, () => before.forEach(({ id, dates }) => save(id, dates)), {
         id: "jadwal",
-        description: now ? `Dijadwalkan ${dateRange(now.start, now.end)}` : "Jadwalnya dikosongkan",
+        description: !one ? moves.map((m) => m.task.title).join(", ") : now ? `Dijadwalkan ${dateRange(now.start, now.end)}` : "Jadwalnya dikosongkan",
       });
     },
     [mutate],
   );
+}
+
+/** Ubah jadwal langsung dari Gantt atau kalender, dengan tombol untuk mengembalikannya. */
+export function useReschedule() {
+  const all = useRescheduleAll();
+  return useCallback((task: Movable, dates: Dates) => all([{ task, dates }]), [all]);
 }

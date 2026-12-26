@@ -3,3 +3,6 @@ export type AttendanceTab = (typeof ATTENDANCE_TABS)[number];
 
 export const SETTINGS_TABS = ["profil", "pemberitahuan", "mcp", "tim", "absensi", "peran"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+export const ALL_TASKS_TABS = ["daftar", "gantt", "tabrakan"] as const;
+export type AllTasksTab = (typeof ALL_TASKS_TABS)[number];

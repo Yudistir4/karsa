@@ -1,11 +1,11 @@
-import type { AppState } from "@karsa/shared";
+import { isDate, type AppState } from "@karsa/shared";
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet } from "@tanstack/react-router";
 import { useEffect, type ComponentType } from "react";
 import { EmptyState, LoadError } from "@/components/common";
 import { PageHeader, Shell } from "@/components/shell";
 import { today } from "@/lib/format";
 import { isStaff, load, queryClient, useAppState, useMe, warm } from "@/lib/queries";
-import { ATTENDANCE_TABS, SETTINGS_TABS, type AttendanceTab, type SettingsTab } from "@/lib/tabs";
+import { ALL_TASKS_TABS, ATTENDANCE_TABS, SETTINGS_TABS, type AllTasksTab, type AttendanceTab, type SettingsTab } from "@/lib/tabs";
 import { InvitePage, LoginPage, SetupPage } from "@/pages/auth";
 import { HomePage } from "@/pages/home";
 import { InboxPage } from "@/pages/inbox";
@@ -13,6 +13,8 @@ import { MyTasksPage } from "@/pages/my-tasks";
 
 // Halaman yang tidak dibuka setiap saat dimuat belakangan, supaya layar pertama cepat muncul.
 const ProjectPage = lazyRouteComponent(() => import("@/pages/project"), "ProjectPage");
+const AllTasksPage = lazyRouteComponent(() => import("@/pages/all-tasks"), "AllTasksPage");
+const SchedulePage = lazyRouteComponent(() => import("@/pages/schedule"), "SchedulePage");
 const ProjectSettingsPage = lazyRouteComponent(() => import("@/pages/project-settings"), "ProjectSettingsPage");
 const AttendancePage = lazyRouteComponent(() => import("@/pages/attendance"), "AttendancePage");
 const MembersPage = lazyRouteComponent(() => import("@/pages/members"), "MembersPage");
@@ -20,7 +22,7 @@ const SettingsPage = lazyRouteComponent(() => import("@/pages/settings"), "Setti
 const TimePage = lazyRouteComponent(() => import("@/pages/time"), "TimePage");
 const PublicTimelinePage = lazyRouteComponent(() => import("@/pages/public-timeline"), "PublicTimelinePage");
 
-const pages = [ProjectPage, ProjectSettingsPage, AttendancePage, MembersPage, SettingsPage, TimePage];
+const pages = [ProjectPage, AllTasksPage, SchedulePage, ProjectSettingsPage, AttendancePage, MembersPage, SettingsPage, TimePage];
 
 /** Menentukan layar mana yang muncul: siapkan tim, masuk, atau aplikasinya. */
 function Gate() {
@@ -85,7 +87,7 @@ const routeTree = root.addChildren([
       getParentRoute: () => app,
       path: "/",
       component: HomePage,
-      loader: () => (staff() ? warm(load.projects, load.people, load.activities, load.myTasks, load.today, thisMonth()) : warm(load.projects)),
+      loader: () => (staff() ? warm(load.projects, load.people, load.activities, load.myTasks, load.today, load.blocks(today(), today()), thisMonth()) : warm(load.projects)),
     }),
     createRoute({
       getParentRoute: () => app,
@@ -101,6 +103,24 @@ const routeTree = root.addChildren([
     }),
     createRoute({
       getParentRoute: () => app,
+      path: "/tugas",
+      component: staffOnly(AllTasksPage),
+      validateSearch: (s: Record<string, unknown>): { tab?: AllTasksTab } => withTab(oneOf(ALL_TASKS_TABS, s.tab)),
+      loader: () => staff() && warm(load.allTasks, load.projects, load.people, load.labels),
+    }),
+    createRoute({
+      getParentRoute: () => app,
+      path: "/jadwal",
+      component: staffOnly(SchedulePage),
+      validateSearch: (s: Record<string, unknown>): { tanggal?: string; orang?: string } => ({
+        ...(typeof s.tanggal === "string" && isDate(s.tanggal) ? { tanggal: s.tanggal } : {}),
+        ...(typeof s.orang === "string" ? { orang: s.orang } : {}),
+      }),
+      loaderDeps: ({ search }) => ({ day: search.tanggal }),
+      loader: ({ deps: { day = today() } }) => staff() && warm(load.blocks(day, day), load.allTasks, load.settings, load.people),
+    }),
+    createRoute({
+      getParentRoute: () => app,
       path: "/anggota",
       component: staffOnly(MembersPage),
       validateSearch: (s: Record<string, unknown>): { undang?: true; cari?: string } => ({
@@ -113,7 +133,10 @@ const routeTree = root.addChildren([
       getParentRoute: () => app,
       path: "/absensi",
       component: staffOnly(AttendancePage),
-      validateSearch: (s: Record<string, unknown>): { tab?: AttendanceTab } => withTab(oneOf(ATTENDANCE_TABS, s.tab)),
+      validateSearch: (s: Record<string, unknown>): { tab?: AttendanceTab; ajukan?: true } => ({
+        ...withTab(oneOf(ATTENDANCE_TABS, s.tab)),
+        ...(s.ajukan === true ? { ajukan: true } : {}),
+      }),
       loaderDeps: ({ search }) => ({ tab: search.tab }),
       loader: ({ deps: { tab } }) => {
         if (!staff()) return;

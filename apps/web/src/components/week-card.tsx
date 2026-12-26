@@ -1,4 +1,4 @@
-import { addDays, formatDuration, isWorkday, weekday, type AttendanceDay, type Settings } from "@karsa/shared";
+import { addDays, formatDuration, isWorkday, weekStart, type AttendanceDay, type Settings } from "@karsa/shared";
 import { cn } from "cn";
 import { clock, STATUS_LABEL, weekdayName } from "@/lib/format";
 import { useAttendanceMonth } from "@/lib/queries";
@@ -8,7 +8,7 @@ const REASON = ["izin", "sakit", "cuti", "libur"];
 
 /** Kartu absen minggu ini, seperti kartu kertas di mesin absen: satu lajur per hari, jam masuk di atas jam pulang. */
 export function WeekCard({ date, rules }: { date: string; rules: Settings }) {
-  const monday = addDays(date, -((weekday(date) + 6) % 7));
+  const monday = weekStart(date);
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
   // Minggu di ujung bulan terbagi ke dua bulan. Kalau bulannya sama, permintaannya juga cuma satu.
   const first = useAttendanceMonth(monday.slice(0, 7)).data;

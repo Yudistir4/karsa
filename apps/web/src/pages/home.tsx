@@ -1,4 +1,4 @@
-import { addDays, mergeActivities, type Activity } from "@karsa/shared";
+import { addDays, localTime, mergeActivities, type Activity } from "@karsa/shared";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Plus } from "lucide-react";
@@ -10,9 +10,10 @@ import { NewProjectDialog } from "@/components/new-project";
 import { useNewTask } from "@/components/new-task";
 import { PageHeader } from "@/components/shell";
 import { Button } from "@/components/ui/button";
+import { useNow } from "@/hooks/use-now";
 import { useTaskPanel } from "@/hooks/use-task-panel";
-import { ago, dayMonth, STATUS_LABEL, today } from "@/lib/format";
-import { can, isStaff, useActivities, useAway, useHolidays, useMe, useMyTasks, usePersonName, useProjects } from "@/lib/queries";
+import { ago, dayMonth, STATUS_LABEL, TIME_ZONE, today } from "@/lib/format";
+import { can, isStaff, useActivities, useAway, useBlocks, useHolidays, useMe, useMyTasks, usePersonName, useProjects } from "@/lib/queries";
 
 export function HomePage() {
   const me = useMe();
@@ -39,6 +40,7 @@ export function HomePage() {
               </div>
             )}
             <div className="min-w-0 space-y-8 lg:col-start-1 lg:row-span-2 lg:row-start-1">
+              {staff && <TodayPlan />}
               {staff && <Upcoming />}
               <Projects />
             </div>
@@ -66,6 +68,57 @@ function AwayToday() {
     <p className="text-muted-foreground mt-3 px-1 text-[13px] text-pretty">
       Tidak masuk hari ini: <span className="text-foreground">{away.map((a) => `${nameOf(a.userId)} (${STATUS_LABEL[a.type].toLowerCase()})`).join(", ")}</span>
     </p>
+  );
+}
+
+/** Hari ini mengerjakan apa, dari jam berapa sampai jam berapa. */
+function TodayPlan() {
+  const me = useMe();
+  const now = today();
+  const panel = useTaskPanel();
+  const time = localTime(useNow(), TIME_ZONE);
+  const { data } = useBlocks(now, now);
+  const mine = data?.filter((b) => b.userId === me.id && b.task);
+  return (
+    <section>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-[15px] font-semibold">Jadwal hari ini</h2>
+        <Link to="/jadwal" className="text-muted-foreground hover:text-foreground tap-area text-xs">
+          Atur jadwal
+        </Link>
+      </div>
+      {!mine && <Skeleton className="mt-3 h-12 rounded-xl" />}
+      {mine?.length === 0 && <p className="text-muted-foreground mt-0.5 text-[13px]">Belum ada jam yang diatur untuk hari ini</p>}
+      {mine && mine.length > 0 && (
+        <Fold items={mine} limit={8} noun="jadwal" className="mt-1 -ml-2">
+          {(shown) => (
+            <ol className="mt-3 divide-y overflow-hidden rounded-xl border">
+              {shown.map((b) => {
+                const [task, live, past] = [b.task!, b.start <= time && time < b.end, b.end <= time];
+                return (
+                  <li key={b.id}>
+                    <button
+                      type="button"
+                      data-tugas={task.id}
+                      onClick={() => panel.open(task.id)}
+                      aria-current={live ? "time" : undefined}
+                      className={cn("hover:bg-accent/60 focus-visible:bg-accent flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] outline-none", live && "bg-brand/8")}
+                    >
+                      <span className={cn("w-24 shrink-0 tabular-nums", live ? "text-brand font-medium" : "text-muted-foreground")}>
+                        {b.start}–{b.end}
+                      </span>
+                      <span className={cn("size-2 shrink-0 rounded-full", DOT[task.projectColor])} aria-hidden />
+                      <span className={cn("min-w-0 flex-1 truncate font-medium", past && "text-muted-foreground", task.done && "text-muted-foreground line-through")}>{task.title}</span>
+                      {live ? <span className="text-brand shrink-0 text-xs">Sekarang</span> : <span className="text-muted-foreground shrink-0 text-xs max-sm:hidden">{task.projectName}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </Fold>
+      )}
+    </section>
   );
 }
 

@@ -12,6 +12,7 @@ import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
 import { PRIORITY_LABEL, shortDate } from "@/lib/format";
 import { TASK_KEYS, useBoard, usePeople, useProjects, useSend } from "@/lib/queries";
+import { lastProject, rememberProject } from "@/lib/remembered";
 import { ColumnGlyph, PriorityIcon } from "./common";
 import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker } from "./pickers";
 
@@ -66,7 +67,7 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
   const { data: projects = [] } = useProjects();
   const { data: people = [] } = usePeople();
   const choices = projects.filter((p) => !p.archived);
-  const [pickedProject, setProject] = useState(defaults.projectId);
+  const [pickedProject, setProject] = useState(defaults.projectId ?? lastProject());
   // Bawaannya bisa menunjuk proyek yang sudah diarsipkan, misalnya saat dibuka dari halamannya.
   const projectId = choices.some((p) => p.id === pickedProject) ? pickedProject : choices[0]?.id;
   const { data: board } = useBoard(projectId);
@@ -89,6 +90,7 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
     setSending(true);
     try {
       const { id } = await api.post<{ id: string }>(`/projects/${projectId}/tasks`, input);
+      if (projectId) rememberProject(projectId);
       if (!more) close();
       toast.success("Tugas dibuat", { description: input.title, action: { label: "Lihat", onClick: () => panel.open(id) } });
     } finally {

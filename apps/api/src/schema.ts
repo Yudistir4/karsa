@@ -138,6 +138,13 @@ export const projectMembers = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.userId] })],
 );
 
+/** Proyek yang ditaruh seseorang di urutan atas menunya. */
+export const projectPins = pgTable(
+  "project_pins",
+  { projectId: projectId(), userId: userId() },
+  (t) => [primaryKey({ columns: [t.userId, t.projectId] })],
+);
+
 export const columns = pgTable(
   "columns",
   {
@@ -288,6 +295,21 @@ export const timeEntries = pgTable(
     // Satu orang hanya boleh punya satu penghitung yang jalan.
     uniqueIndex("time_entries_running_idx").on(t.userId).where(isNull(t.minutes)),
   ],
+);
+
+/** Rencana per jam: siapa mengerjakan apa, dari menit ke berapa sampai ke berapa di hari itu. */
+export const workBlocks = pgTable(
+  "work_blocks",
+  {
+    id: id(),
+    taskId: taskId(),
+    userId: userId(),
+    date: date("date", { mode: "string" }).notNull(),
+    startMin: integer("start_min").notNull(),
+    endMin: integer("end_min").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("work_blocks_date_idx").on(t.date, t.userId), index("work_blocks_task_idx").on(t.taskId)],
 );
 
 export const attendance = pgTable(

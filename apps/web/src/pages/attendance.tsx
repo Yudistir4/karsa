@@ -70,7 +70,8 @@ export function AttendancePage() {
   const tab = search.tab && tabs.includes(search.tab) ? search.tab : "saya";
   const pending = useLeaves().data?.filter((l) => l.status === "pending" && l.userId !== me.id).length ?? 0;
   const [correcting, setCorrecting] = useState<Correcting | null>(null);
-  const [asking, setAsking] = useState(false);
+  const asking = search.ajukan === true;
+  const setAsking = (open: boolean) => void navigate({ to: "/absensi", search: { ...(search.tab ? { tab: search.tab } : {}), ...(open ? { ajukan: true } : {}) }, replace: true });
   const onCorrect = can(me, "attendance.edit") ? setCorrecting : undefined;
   return (
     <>

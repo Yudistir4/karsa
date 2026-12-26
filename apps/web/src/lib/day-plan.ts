@@ -1,0 +1,91 @@
+import { hoursOverlap, toClock, toMinutes } from "@karsa/shared";
+
+/** Jam digeser per seperempat jam. */
+export const SNAP = 15;
+export const DAY_END = 1440;
+/** Lama sebuah jadwal baru kalau perkiraan waktunya belum diisi. */
+export const DEFAULT_LENGTH = 60;
+
+export interface Slot {
+  start: string;
+  end: string;
+}
+export const snap = (minutes: number) => Math.round(minutes / SNAP) * SNAP;
+export const minutesOf = ({ start, end }: Slot) => toMinutes(end) - toMinutes(start);
+const slot = (start: number, end: number): Slot => ({ start: toClock(start), end: toClock(end) });
+
+/** Jadwal setelah digeser `by` menit: seluruhnya, atau salah satu ujungnya. Tidak pernah keluar dari harinya. */
+export function dragSlot(from: Slot, part: "move" | "start" | "end", by: number): Slot {
+  const [start, end] = [toMinutes(from.start), toMinutes(from.end)];
+  if (part === "start") return slot(Math.max(0, Math.min(end - SNAP, snap(start + by))), end);
+  if (part === "end") return slot(start, Math.min(DAY_END, Math.max(start + SNAP, snap(end + by))));
+  const at = Math.max(0, Math.min(DAY_END - (end - start), snap(start + by)));
+  return slot(at, at + end - start);
+}
+
+/** Jadwal baru yang ditarik dari satu titik ke titik lain. */
+export function drawSlot(from: number, to: number): Slot {
+  const [first, last] = from <= to ? [from, to] : [to, from];
+  const start = Math.min(DAY_END - SNAP, Math.max(0, Math.floor(first / SNAP) * SNAP));
+  return slot(start, Math.min(DAY_END, Math.max(start + SNAP, Math.ceil(last / SNAP) * SNAP)));
+}
+/** Jadwal kalau titik itu diklik: satu jam, mulai di setengah jam terdekat sebelumnya. */
+export function clickSlot(at: number, length = DEFAULT_LENGTH): Slot {
+  const start = Math.max(0, Math.min(DAY_END - length, Math.floor(at / 30) * 30));
+  return slot(start, start + length);
+}
+
+export interface Lane {
+  lane: number;
+  /** Berapa lajur di kelompoknya. */
+  of: number;
+}
+/** Yang bertumpuk ditaruh bersebelahan. */
+export function lanes<T extends Slot>(blocks: T[]): Map<T, Lane> {
+  const sorted = blocks.toSorted((a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end));
+  const out = new Map<T, Lane>();
+  let group: T[] = [];
+  let ends: string[] = [];
+  const close = () => {
+    for (const b of group) out.get(b)!.of = ends.length;
+    group = [];
+    ends = [];
+  };
+  for (const block of sorted) {
+    if (ends.length && ends.every((end) => end <= block.start)) close();
+    const free = ends.findIndex((end) => end <= block.start);
+    const lane = free < 0 ? ends.length : free;
+    ends[lane] = block.end;
+    group.push(block);
+    out.set(block, { lane, of: 1 });
+  }
+  close();
+  return out;
+}
+
+/** Jam yang terisi. Yang bertumpuk dihitung sekali. */
+export function busyMinutes(blocks: Slot[]): number {
+  let total = 0;
+  let until = 0;
+  for (const b of blocks.toSorted((x, y) => x.start.localeCompare(y.start))) {
+    const [start, end] = [Math.max(until, toMinutes(b.start)), toMinutes(b.end)];
+    if (end > start) total += end - start;
+    until = Math.max(until, end);
+  }
+  return total;
+}
+
+/** Jam kosong pertama yang cukup, mulai `from`. Kalau sampai `to` tidak ada yang cukup, setelah jadwal terakhir. */
+export function freeSlot(blocks: Slot[], length: number, from: number, to: number): Slot {
+  const sorted = blocks.toSorted((a, b) => a.start.localeCompare(b.start));
+  let at = Math.ceil(from / SNAP) * SNAP;
+  for (const b of sorted) {
+    if (toMinutes(b.start) >= at + length) break;
+    at = Math.max(at, Math.ceil(toMinutes(b.end) / SNAP) * SNAP);
+  }
+  if (at + length > to) at = Math.max(at, ...sorted.map((b) => toMinutes(b.end)));
+  at = Math.min(at, DAY_END - length);
+  return slot(at, at + length);
+}
+
+export const overlapping = <T extends Slot>(blocks: T[], block: Slot): T[] => blocks.filter((b) => b !== block && hoursOverlap(b, block));

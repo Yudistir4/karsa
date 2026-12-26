@@ -42,6 +42,15 @@ export async function projectLinks(db: Db, projectId: string): Promise<{ from: s
     .where(and(eq(taskRelations.type, "blocks"), eq(tasks.projectId, projectId), eq(target.projectId, projectId)));
 }
 
+/** Kaitan "menghalangi" yang kedua tugasnya ada di `ids`, walau beda proyek. */
+export async function linksAmong(db: Db, ids: string[]): Promise<{ from: string; to: string }[]> {
+  if (ids.length < 2) return [];
+  return db
+    .select({ from: taskRelations.fromId, to: taskRelations.toId })
+    .from(taskRelations)
+    .where(and(eq(taskRelations.type, "blocks"), anyOf(taskRelations.fromId, ids), anyOf(taskRelations.toId, ids)));
+}
+
 /** Dibaca dari sisi `from`, lalu dari sisi `to`. */
 const SEEN_AS: Record<RelationType, [TaskLinkType, TaskLinkType]> = {
   blocks: ["blocks", "blocked_by"],

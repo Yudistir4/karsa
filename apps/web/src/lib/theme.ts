@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 
 /** Penerapan awalnya ada di public/theme.js, sebelum halaman tampil. */
-export function useTheme() {
-  const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
-  const toggle = () => {
-    const next = !dark;
-    document.documentElement.classList.toggle("dark", next);
-    document.documentElement.style.colorScheme = next ? "dark" : "light";
-    localStorage.setItem("karsa-tema", next ? "dark" : "light");
-    setDark(next);
-  };
-  return { dark, toggle };
+const listeners = new Set<() => void>();
+const isDark = () => document.documentElement.classList.contains("dark");
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+function toggle(): void {
+  const next = !isDark();
+  document.documentElement.classList.toggle("dark", next);
+  document.documentElement.style.colorScheme = next ? "dark" : "light";
+  localStorage.setItem("karsa-tema", next ? "dark" : "light");
+  for (const listener of listeners) listener();
 }
+export const useTheme = () => ({ dark: useSyncExternalStore(subscribe, isDark), toggle });

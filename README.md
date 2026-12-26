@@ -5,12 +5,14 @@ Manajemen proyek dan absensi untuk tim kecil, dipasang di server sendiri. Cara k
 *Self-hosted project management and attendance for small teams. The interface is in Indonesian.*
 
 - **Proyek**: papan, daftar, kalender, Gantt, dan backlog. Tugas bisa punya beberapa penanggung jawab, subtugas, lampiran, kaitan "menunggu tugas lain", dan pengulangan.
+- **Semua proyek sekaligus**: satu daftar dan satu Gantt untuk semua tugas, beban kerja tiap orang, dan jadwal mana saja yang bertabrakan.
+- **Jadwal per jam**: atur jam berapa sampai jam berapa mengerjakan tugas apa, untuk sehari atau seminggu, sendiri atau satu tim.
 - **Waktu**: penghitung waktu di tiap tugas, perkiraan, laporan per orang dan proyek, unduh CSV.
 - **Absensi**: masuk dan pulang untuk tim remote, di kantor, atau campuran, jenis izin dan jatah cuti yang bisa diatur, bukti izin, hari libur nasional, kalender siapa yang tidak masuk, rekap bulanan.
 - **Peran**: buat peran sendiri dan pilih aksesnya satu per satu.
 - **Klien**: melihat timeline lewat link tanpa login, atau lewat akun klien yang bisa berkomentar.
 - **Pemberitahuan** di aplikasi, dan kalau dipasang juga lewat email atau WhatsApp.
-- **MCP** supaya asisten AI bisa membuat proyek, mengisi dan mengatur tugas, mencatat waktu, dan membaca rekap.
+- **MCP** supaya asisten AI bisa membuat proyek, mengisi dan mengatur tugas, menyusun jadwal per jam, mencari jadwal yang bertabrakan, mencatat waktu, dan membaca rekap.
 
 ## Menjalankan di komputer sendiri
 

@@ -34,11 +34,19 @@ export function ColorPicker({ value, onChange }: { value: LabelColor; onChange: 
   );
 }
 
-export function NewProjectDialog({ children }: { children: ReactElement }) {
-  const [open, setOpen] = useState(false);
+interface DialogProps {
+  /** Tombol yang membukanya. Tidak diisi kalau dibuka dari tempat lain lewat `open`. */
+  children?: ReactElement;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
+export function NewProjectDialog({ children, open: opened, onOpenChange }: DialogProps) {
+  const [own, setOwn] = useState(false);
+  const open = opened ?? own;
+  const setOpen = onOpenChange ?? setOwn;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{children}</DialogTrigger>
+      {children && <DialogTrigger asChild>{children}</DialogTrigger>}
       <DialogContent className="sm:max-w-md">
         <NewProjectForm close={() => setOpen(false)} />
       </DialogContent>

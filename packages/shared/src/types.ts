@@ -108,6 +108,8 @@ export interface Project {
   archived: boolean;
   isPublic: boolean;
   publicToken: string | null;
+  /** Disematkan di urutan atas oleh yang meminta. */
+  pinned: boolean;
   /** Yang meminta boleh mengubah nama, kolom, dan mengarsipkan. */
   canManage: boolean;
   /** Yang meminta boleh menyalakan link klien. */
@@ -265,6 +267,27 @@ export interface MyTask extends TaskCard {
   projectName: string;
   projectColor: LabelColor;
   columnName: string | null;
+  columnIcon: ColumnIcon | null;
+}
+
+/** Tugas dari semua proyek yang bisa dibuka, beserta yang dibutuhkan untuk menilai jadwalnya. */
+export interface AllTasks {
+  tasks: MyTask[];
+  /** Pasangan "from menghalangi to", termasuk yang beda proyek. */
+  links: { from: string; to: string }[];
+  calendar: WorkCalendar;
+}
+
+/** Rencana mengerjakan sebuah tugas dari jam sekian sampai sekian. */
+export interface WorkBlock {
+  id: string;
+  userId: string;
+  date: string;
+  /** "HH:MM". `end` bisa "24:00". */
+  start: string;
+  end: string;
+  /** null = proyeknya tidak bisa dibuka yang meminta; yang terlihat hanya bahwa orangnya terisi. */
+  task: { id: string; code: string; title: string; done: boolean; projectId: string; projectName: string; projectColor: LabelColor } | null;
 }
 
 export interface Notification {

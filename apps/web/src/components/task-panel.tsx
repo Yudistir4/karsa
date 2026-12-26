@@ -16,8 +16,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { ago, PRIORITY_LABEL, shortDate } from "@/lib/format";
+import { forgetTask, rememberTask } from "@/lib/remembered";
 import { can, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask, useTaskEdit } from "@/lib/queries";
 import { Attachments } from "./attachments";
 import { AvatarStack, ColumnGlyph, LoadError, PriorityIcon, Skeleton, UserAvatar } from "./common";
@@ -30,6 +31,7 @@ import { PropertyButton } from "./property-button";
 import { RepeatField } from "./repeat-field";
 import { DueDate, TaskLabels } from "./task-card";
 import { TaskLinks } from "./task-links";
+import { TaskSchedule } from "./task-schedule";
 import { EstimateField, TaskTime } from "./time";
 
 export function TaskPanel({ taskId, onClose, onOpen }: { taskId: string | undefined; onClose: () => void; onOpen: (id: string) => void }) {
@@ -62,6 +64,13 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   const [confirming, setConfirming] = useState(false);
   const [tab, setTab] = useState<DiscussionTab>("komentar");
   const discussion = useRef<HTMLDivElement>(null);
+  // Untuk "Terakhir dibuka" di pencarian. Yang sudah dihapus tidak ditawarkan lagi.
+  const [code, title] = [task?.code, task?.title];
+  const gone = error instanceof ApiError && error.status === 404;
+  useEffect(() => {
+    if (gone) forgetTask(me.id, id);
+    else if (code && title) rememberTask(me.id, { id, code, title });
+  }, [me.id, id, code, title, gone]);
   const edit = useTaskEdit();
   /** `show`: yang langsung terlihat di semua layar sebelum server menjawab. */
   const update = (input: UpdateTaskInput, show: Partial<TaskCard> = {}) =>
@@ -70,6 +79,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   const remove = useSend(
     async () => {
       await api.delete(`/tasks/${id}`);
+      forgetTask(me.id, id);
       onClose();
     },
     TASK_KEYS,
@@ -175,6 +185,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             </div>
             <div className="order-3 space-y-7 px-4 pt-6 pb-8 md:mt-7 md:p-0">
               {!task.parentId && <Subtasks task={task} board={board.columns} canEdit={canEdit} onOpen={onOpen} />}
+              {isStaff(me) && <TaskSchedule task={task} />}
               {isStaff(me) && <TaskTime task={task} canEdit={canEdit} />}
               <Attachments
                 target={{ taskId: task.id }}

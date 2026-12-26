@@ -1,49 +1,44 @@
-import { addDays, PRIORITIES, type Board, type Priority } from "@karsa/shared";
+import { addDays, type Board } from "@karsa/shared";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
   Archive,
   CalendarDays,
   ChartGantt,
-  Check,
   Columns3,
   List,
-  ListFilter,
+  Pin,
   Plus,
-  Search,
   Settings2,
   SlidersHorizontal,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { startTransition, useEffect, useMemo, useState, ViewTransition } from "react";
 import { BoardLayout } from "@/components/board-layout";
 import { CalendarLayout } from "@/components/calendar-layout";
 import { ShareButton } from "@/components/client-link";
-import { DOT, EmptyState, LoadError, PriorityIcon, Skeleton, UserAvatar } from "@/components/common";
-import { Tabs } from "@/components/form";
+import { DOT, EmptyState, LoadError, Skeleton } from "@/components/common";
 import { Gantt } from "@/components/gantt";
 import { HolidayHint } from "@/components/holiday-hint";
 import { Fold } from "@/components/fold";
 import { FOLD_ROW, ListLayout, TaskRow } from "@/components/list-layout";
 import { useNewTask } from "@/components/new-task";
+import { filterChips, FilterChips, FilterMenu, NO_FILTER } from "@/components/task-filters";
 import { PageHeader } from "@/components/shell";
+import { ViewBar } from "@/components/view-bar";
 import { Button } from "@/components/ui/button";
-import { Command, CommandGroup, CommandItem, CommandList } from "@/components/ui/command";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { usePin } from "@/hooks/use-pin";
 import { useReschedule } from "@/hooks/use-reschedule";
 import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
-import { DEFAULT_VIEW, LAYOUTS, NOBODY, visibleTasks, type Layout, type SortBy, type ViewOptions } from "@/lib/board-view";
-import { PRIORITY_LABEL, today } from "@/lib/format";
-import { can, isStaff, TASK_KEYS, useAway, useBoard, useLabels, useMe, usePeople, usePeopleNames, usePersonName, useSend } from "@/lib/queries";
-
-/** Ditambah saringan "hanya yang menunggu", yang hanya ada untuk tim. */
-type View = ViewOptions & { blocked?: boolean };
+import { DEFAULT_VIEW, LAYOUTS, visibleTasks, type Layout, type SortBy, type ViewOptions } from "@/lib/board-view";
+import { today } from "@/lib/format";
+import { can, isStaff, TASK_KEYS, useAway, useBoard, useMe, usePeopleNames, useSend } from "@/lib/queries";
 
 export function ProjectPage() {
   const { projectId } = useParams({ from: "/app/proyek/$projectId" });
@@ -58,9 +53,10 @@ function ProjectView({ projectId }: { projectId: string }) {
   const navigate = useNavigate();
   const newTask = useNewTask();
   const panel = useTaskPanel();
+  const pin = usePin();
   const staff = isStaff(me);
   // Klien datang untuk membaca kemajuan, dan daftar lebih mudah dibaca daripada papan yang harus digeser.
-  const [view, setView] = useStored<View>(`karsa-tampilan-${projectId}`, staff ? DEFAULT_VIEW : { ...DEFAULT_VIEW, layout: "daftar" });
+  const [view, setView] = useStored<ViewOptions>(`karsa-tampilan-${projectId}`, staff ? DEFAULT_VIEW : { ...DEFAULT_VIEW, layout: "daftar" });
   // Dari Beranda bisa langsung ke tugas yang terlambat. Setelah dipakai, alamatnya dibersihkan supaya saringannya bisa dilepas.
   useEffect(() => {
     if (!tenggat) return;
@@ -68,10 +64,9 @@ function ProjectView({ projectId }: { projectId: string }) {
     void navigate({ to: ".", search: tab ? { tab } : {}, replace: true, viewTransition: false });
   }, [tenggat]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState("");
-  const [searching, setSearching] = useState(false);
   const now = today();
   const tasks = useMemo(
-    () => visibleTasks(board?.tasks ?? [], view, query, now).filter((t) => !view.blocked || t.blocked),
+    () => visibleTasks(board?.tasks ?? [], view, query, now),
     [board?.tasks, view, query, now],
   );
   if (error && !board)
@@ -98,6 +93,7 @@ function ProjectView({ projectId }: { projectId: string }) {
   return (
     <>
       <PageHeader
+        ownSearch
         title={
           project ? (
             <span className="flex items-center gap-2">
@@ -110,6 +106,19 @@ function ProjectView({ projectId }: { projectId: string }) {
         }
       >
         {project && !project.archived && (project.canPublish || project.isPublic) && staff && <ShareButton project={project} />}
+        {project && !project.archived && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-pressed={project.pinned}
+            aria-label={project.pinned ? "Lepas sematan" : "Sematkan di atas"}
+            title={project.pinned ? "Lepas sematan" : "Sematkan di urutan atas menu"}
+            className={cn("max-sm:hidden", !project.pinned && "text-muted-foreground")}
+            onClick={() => pin({ id: projectId, pinned: !project.pinned })}
+          >
+            <Pin className={cn(project.pinned && "fill-current")} />
+          </Button>
+        )}
         {(project?.canManage || project?.canPublish) && (
           <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground">
             <Link to="/proyek/$projectId/pengaturan" params={{ projectId }} aria-label="Pengaturan proyek" title="Pengaturan proyek">
@@ -131,64 +140,29 @@ function ProjectView({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      <div className="flex shrink-0 items-center gap-1.5 border-b px-2 py-1.5 sm:px-3">
-          <Tabs
-            box={cn("min-w-0", searching && "max-sm:hidden")}
-            label="Tampilan proyek"
-            value={backlog ? "backlog" : view.layout}
-            onChange={show}
-            options={[...LAYOUTS, ...(staff ? (["backlog"] as const) : [])].map((value) => {
-              const [Icon, text] = LAYOUT[value];
-              return {
-                value,
-                label: (
-                  <>
-                    <Icon className="hidden size-3.5 lg:block" /> {text}
-                  </>
-                ),
-              };
-            })}
-          />
-        <span className="text-muted-foreground hidden px-1 text-xs whitespace-nowrap tabular-nums xl:inline">
-          {board && `${shown.length - subtasks} tugas${subtasks ? ` · ${subtasks} subtugas` : ""}`}
-        </span>
-        <div className={cn("ml-auto flex shrink-0 items-center gap-0.5", searching && "max-sm:flex-1")}>
-          {searching ? (
-            <div className="flex min-w-0 items-center rounded-md border max-sm:flex-1">
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key !== "Escape") return;
-                  setQuery("");
-                  setSearching(false);
-                }}
-                placeholder="Cari di proyek ini"
-                aria-label="Cari di proyek ini"
-                className="h-7 w-32 min-w-0 flex-1 bg-transparent px-2 text-base outline-none sm:w-48 sm:text-[13px] pointer-coarse:h-9"
-              />
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label="Tutup pencarian"
-                onClick={() => {
-                  setQuery("");
-                  setSearching(false);
-                }}
-              >
-                <X />
-              </Button>
-            </div>
-          ) : (
-            <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Cari di proyek ini" onClick={() => setSearching(true)}>
-              <Search />
-            </Button>
-          )}
-          <FilterMenu view={view} onChange={setView} />
-          <DisplayMenu view={view} onChange={setView} />
-        </div>
-      </div>
+      <ViewBar
+        label="Tampilan proyek"
+        value={backlog ? "backlog" : view.layout}
+        onChange={show}
+        options={[...LAYOUTS, ...(staff ? (["backlog"] as const) : [])].map((value) => {
+          const [Icon, text] = LAYOUT[value];
+          return {
+            value,
+            label: (
+              <>
+                <Icon className="hidden size-3.5 lg:block" /> {text}
+              </>
+            ),
+          };
+        })}
+        summary={board && `${shown.length - subtasks} tugas${subtasks ? ` · ${subtasks} subtugas` : ""}`}
+        searchLabel="Cari di proyek ini"
+        query={query}
+        onQuery={setQuery}
+      >
+        <FilterMenu view={view} onChange={setView} />
+        <DisplayMenu view={view} onChange={setView} />
+      </ViewBar>
 
       <FilterChips view={view} onChange={setView} />
 
@@ -211,7 +185,6 @@ function ProjectView({ projectId }: { projectId: string }) {
                     onClick={() => {
                       setView({ ...view, ...NO_FILTER });
                       setQuery("");
-                      setSearching(false);
                     }}
                   >
                     Tampilkan semua tugas
@@ -322,138 +295,6 @@ function Backlog({ tasks, projectId, canEdit, onOpen }: { tasks: Board["tasks"];
   );
 }
 
-const NO_FILTER = { assignees: [], priorities: [], labels: [], due: "all", blocked: false } satisfies Partial<View>;
-const DUES = { late: "Lewat tenggat", week: "7 hari ke depan", none: "Tanpa tenggat" } as const;
-
-type Chip = { key: string; kind: "due" } | { key: string; kind: "blocked" } | { key: string; kind: "assignees"; id: string } | { key: string; kind: "labels"; id: string } | { key: string; kind: "priorities"; id: string };
-const filterChips = (view: View): Chip[] => [
-  ...(view.due === "all" ? [] : [{ key: "due", kind: "due" as const }]),
-  ...(view.blocked ? [{ key: "blocked", kind: "blocked" as const }] : []),
-  ...(["assignees", "priorities", "labels"] as const).flatMap((kind) => view[kind].map((id) => ({ key: `${kind}-${id}`, kind, id }))),
-];
-
-/** Saringan yang sedang aktif selalu terlihat, supaya tugas yang tersembunyi tidak dikira hilang. */
-function FilterChips({ view, onChange }: { view: View; onChange: (view: View) => void }) {
-  const nameOf = usePersonName();
-  const { data: labels = [] } = useLabels();
-  const chips = filterChips(view);
-  if (!chips.length) return null;
-  const text = (chip: Chip) => {
-    if (chip.kind === "due") return view.due === "all" ? "" : DUES[view.due];
-    if (chip.kind === "blocked") return "Menunggu tugas lain";
-    if (chip.kind === "assignees") return chip.id === NOBODY ? "Belum ada orangnya" : nameOf(chip.id);
-    if (chip.kind === "priorities") return PRIORITY_LABEL[chip.id as Priority];
-    return labels.find((l) => l.id === chip.id)?.name ?? "Label";
-  };
-  const drop = (chip: Chip) => {
-    if (chip.kind === "due") onChange({ ...view, due: "all" });
-    else if (chip.kind === "blocked") onChange({ ...view, blocked: false });
-    else onChange({ ...view, [chip.kind]: (view[chip.kind] as string[]).filter((id) => id !== chip.id) });
-  };
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 border-b px-3 py-1.5" role="group" aria-label="Saringan aktif">
-      {chips.map((chip) => (
-        <button
-          key={chip.key}
-          type="button"
-          aria-label={`Hapus saringan ${text(chip)}`}
-          onClick={() => drop(chip)}
-          className="bg-muted hover:bg-accent focus-visible:ring-ring/50 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs outline-none focus-visible:ring-[3px] pointer-coarse:h-9"
-        >
-          {text(chip)} <X className="text-muted-foreground size-3.5" />
-        </button>
-      ))}
-      <Button variant="ghost" size="sm" className="text-muted-foreground h-7 px-2 text-xs pointer-coarse:h-9" onClick={() => onChange({ ...view, ...NO_FILTER })}>
-        Hapus semua
-      </Button>
-    </div>
-  );
-}
-
-const toggled = <T,>(list: T[], value: T) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
-
-function FilterMenu({ view, onChange }: { view: View; onChange: (view: View) => void }) {
-  const me = useMe();
-  const { data: people = [] } = usePeople();
-  const { data: labels = [] } = useLabels();
-  const count = filterChips(view).length;
-  const tick = (on: boolean) => on && <Check className="ml-auto" />;
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className={cn("px-2 has-[>svg]:px-2", !count && "text-muted-foreground")} aria-label={count ? `Saring, ${count} aktif` : "Saring"}>
-          <ListFilter />
-          <span className="hidden sm:inline">Saring</span>
-          {count > 0 && <span className="text-xs tabular-nums">{count}</span>}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-60 p-0">
-        <Command>
-          <CommandList className="max-h-[60vh]">
-            <CommandGroup heading="Tenggat">
-              {(Object.keys(DUES) as (keyof typeof DUES)[]).map((value) => (
-                <CommandItem key={value} onSelect={() => onChange({ ...view, due: view.due === value ? "all" : value })}>
-                  {DUES[value]} {tick(view.due === value)}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            {isStaff(me) && (
-              <CommandGroup heading="Kaitan">
-                <CommandItem onSelect={() => onChange({ ...view, blocked: !view.blocked })}>
-                  Menunggu tugas lain {tick(view.blocked === true)}
-                </CommandItem>
-              </CommandGroup>
-            )}
-            <CommandGroup heading="Penanggung jawab">
-              <CommandItem value={NOBODY} onSelect={() => onChange({ ...view, assignees: toggled(view.assignees, NOBODY) })}>
-                Belum ada {tick(view.assignees.includes(NOBODY))}
-              </CommandItem>
-              {people
-                .filter((p) => p.active && !p.external)
-                .map((p) => (
-                  <CommandItem key={p.id} value={p.id} onSelect={() => onChange({ ...view, assignees: toggled(view.assignees, p.id) })}>
-                    <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />
-                    <span className="truncate">{p.name}</span> {tick(view.assignees.includes(p.id))}
-                  </CommandItem>
-                ))}
-            </CommandGroup>
-            <CommandGroup heading="Prioritas">
-              {[...PRIORITIES].reverse().map((p) => (
-                <CommandItem key={p} value={p} onSelect={() => onChange({ ...view, priorities: toggled(view.priorities, p) })}>
-                  <PriorityIcon priority={p} />
-                  {PRIORITY_LABEL[p]} {tick(view.priorities.includes(p))}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-            {labels.length > 0 && (
-              <CommandGroup heading="Label">
-                {labels.map((l) => (
-                  <CommandItem key={l.id} value={l.id} onSelect={() => onChange({ ...view, labels: toggled(view.labels, l.id) })}>
-                    <span className={cn("size-2 rounded-full", DOT[l.color])} />
-                    {l.name} {tick(view.labels.includes(l.id))}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            )}
-          </CommandList>
-        </Command>
-        {count > 0 && (
-          <div className="border-t p-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full"
-              onClick={() => onChange({ ...view, ...NO_FILTER })}
-            >
-              Hapus saringan
-            </Button>
-          </div>
-        )}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 const LAYOUT: Record<Layout | "backlog", [LucideIcon, string]> = {
   papan: [Columns3, "Papan"],
   daftar: [List, "Daftar"],
@@ -463,7 +304,7 @@ const LAYOUT: Record<Layout | "backlog", [LucideIcon, string]> = {
 };
 const SORTS: Record<SortBy, string> = { manual: "Urutan manual", priority: "Prioritas", due: "Tenggat", title: "Judul" };
 
-function DisplayMenu({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+function DisplayMenu({ view, onChange }: { view: ViewOptions; onChange: (view: ViewOptions) => void }) {
   return (
     <Popover>
       <PopoverTrigger asChild>

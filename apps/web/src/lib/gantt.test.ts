@@ -45,7 +45,7 @@ describe("tugas yang menunggu", () => {
   it("menyebut yang paling akhir selesai di antara yang didahului", () =>
     expect(findWaits([early, late, waiting], links).get("menunggu")).toEqual({
       titles: ["awal", "akhir"],
-      clash: { title: "akhir", end: "2027-01-04" },
+      clash: { id: "akhir", title: "akhir", end: "2027-01-04" },
     }));
   it("tidak bentrok kalau mulainya di hari yang sama dengan selesainya, atau yang ditunggu sudah beres", () => {
     expect(findWaits([early, { ...waiting, startDate: "2026-12-29" }], links).get("menunggu")?.clash).toBeNull();

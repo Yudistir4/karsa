@@ -4,14 +4,20 @@ export const LAYOUTS = ["papan", "daftar", "kalender", "gantt"] as const;
 export type Layout = (typeof LAYOUTS)[number];
 export type SortBy = "manual" | "priority" | "due" | "title";
 
-export interface ViewOptions {
-  layout: Layout;
-  subtasks: boolean;
-  sort: SortBy;
+export interface Filters {
   assignees: string[];
   priorities: Priority[];
   labels: string[];
   due: "all" | "late" | "week" | "none";
+  /** Hanya yang menunggu tugas lain. Tidak ada untuk klien. */
+  blocked?: boolean;
+  /** Hanya di layar yang memuat beberapa proyek. */
+  projects?: string[];
+}
+export interface ViewOptions extends Filters {
+  layout: Layout;
+  subtasks: boolean;
+  sort: SortBy;
 }
 
 export const DEFAULT_VIEW: ViewOptions = {
@@ -29,11 +35,13 @@ export const NOBODY = "-";
 
 const RANK: Record<Priority, number> = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
 
-export function visibleTasks(tasks: TaskCard[], view: ViewOptions, query: string, today: string): TaskCard[] {
+export function visibleTasks<T extends TaskCard>(tasks: T[], view: Filters & Pick<ViewOptions, "subtasks" | "sort">, query: string, today: string): T[] {
   const term = query.trim().toLowerCase();
   const weekEnd = addDays(today, 7);
   const shown = tasks.filter((t) => {
     if (t.parentId && !view.subtasks) return false;
+    if (view.blocked && !t.blocked) return false;
+    if (view.projects?.length && !view.projects.includes(t.projectId)) return false;
     if (term && !t.title.toLowerCase().includes(term) && !t.code.toLowerCase().includes(term)) return false;
     if (view.assignees.length) {
       const match = t.assigneeIds.some((id) => view.assignees.includes(id));

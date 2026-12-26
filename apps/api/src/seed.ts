@@ -1,10 +1,10 @@
 /** Mengisi data contoh untuk mencoba aplikasi. Hanya mau jalan di database yang masih kosong. */
-import { addDays, lateMinutes, localDate, weekday, zonedToDate, type Priority, type RepeatInput, type TaskInput, type WorkMode } from "@karsa/shared";
+import { addDays, lateMinutes, localDate, toMinutes, weekday, zonedToDate, type Priority, type RepeatInput, type TaskInput, type WorkMode } from "@karsa/shared";
 import { asc, eq } from "drizzle-orm";
 import { getSettings, loadUsers, type Ctx, type User } from "./context.ts";
 import { openDb } from "./db.ts";
 import { env } from "./env.ts";
-import { attendance, columns, holidays, leaves, timeEntries, users } from "./schema.ts";
+import { attendance, columns, holidays, leaves, timeEntries, users, workBlocks } from "./schema.ts";
 import * as accounts from "./services/accounts.ts";
 import * as projects from "./services/projects.ts";
 import * as relations from "./services/relations.ts";
@@ -185,10 +185,26 @@ await db.insert(timeEntries).values(
   })),
 );
 
+// Rencana per jam mulai hari ini. Dua jadwal Budi sengaja bertumpuk, supaya tandanya kelihatan.
+const planned: [User, string, number, string, string][] = [
+  [budi, menu, 0, "09:00", "11:30"],
+  [budi, order, 0, "11:00", "12:00"],
+  [budi, order, 1, "13:00", "15:30"],
+  [dewi, design, 0, "09:30", "12:00"],
+  [dewi, design, 1, "09:00", "11:00"],
+  [sari, design, 0, "13:00", "13:45"],
+  [owner, menu, 0, "10:00", "10:30"],
+  [owner, design, 0, "14:00", "15:00"],
+];
+await db.insert(workBlocks).values(
+  planned.map(([user, taskId, ahead, start, end]) => ({ userId: user.id, taskId, date: addDays(today, ahead), startMin: toMinutes(start), endMin: toMinutes(end), createdAt: now })),
+);
+
 const settings = await getSettings(db);
 const staff = [owner, sari, budi, dewi, rizky, maya];
 const holiday = [2, 3, 4, 5, 6].map((n) => addDays(today, -n)).find((d) => settings.workDays.includes(weekday(d)))!;
-await db.insert(holidays).values({ date: holiday, name: "Libur bersama (contoh)" });
+// Bisa jatuh di hari libur nasional yang sudah terisi sendiri.
+await db.insert(holidays).values({ date: holiday, name: "Libur bersama (contoh)" }).onConflictDoNothing();
 const nextWorkday = [1, 2, 3, 4].map((n) => addDays(today, n)).find((d) => settings.workDays.includes(weekday(d)))!;
 const sick = [7, 8, 9, 10].map((n) => addDays(today, -n)).find((d) => settings.workDays.includes(weekday(d)))!;
 await db.insert(leaves).values([

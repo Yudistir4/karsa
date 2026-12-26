@@ -1,4 +1,4 @@
-import { addDays, readCalendar, type LinkInput, type TaskDetail, type TaskLink, type TaskLinkType, type WorkCalendar } from "@karsa/shared";
+import { readCalendar, type LinkInput, type TaskDetail, type TaskLink, type TaskLinkType, type WorkCalendar } from "@karsa/shared";
 import { cn } from "cn";
 import { Circle, CircleCheck, Plus, X } from "lucide-react";
 import { useDeferredValue, useState } from "react";
@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useReschedule } from "@/hooks/use-reschedule";
 import { api } from "@/lib/api";
 import { dateRange, shortDate } from "@/lib/format";
-import { span, toDates } from "@/lib/gantt";
+import { afterBlocker, span, toDates } from "@/lib/gantt";
 import { TASK_KEYS, useBoard, useSearchResults, useSend } from "@/lib/queries";
 import { Fold } from "./fold";
 
@@ -86,8 +86,7 @@ function Clash({ task, calendar, canEdit }: Omit<Props, "onOpen">) {
     .reduce<TaskLink["task"] | null>((latest, l) => (latest && latest.endDate! >= l.task.endDate! ? latest : l.task), null);
   if (!now || task.done || !blocker || now.start >= blocker.endDate!) return null;
   const workdays = readCalendar(calendar);
-  const start = workdays.finish(addDays(blocker.endDate!, 1), 1);
-  const next = { start, end: workdays.finish(start, workdays.count(now.start, now.end)) };
+  const next = afterBlocker(now, blocker.endDate!, workdays);
   return (
     <div className="bg-destructive/8 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-3 py-2 text-[13px]">
       <p className="min-w-0 flex-1 basis-56 text-pretty">

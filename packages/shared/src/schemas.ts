@@ -174,6 +174,16 @@ export const taskFilterQuery = z.object({
 });
 export const linkInput = z.object({ type: z.enum(TASK_LINKS), taskId: id });
 
+/** Jam selesai boleh "24:00", yaitu tepat tengah malam. */
+const endTime = z.string().regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/, "Jam harus berbentuk 09:00");
+const END_FIRST = "Jam selesai harus setelah jam mulai";
+export const blockInput = z
+  .object({ taskId: id, date, start: time, end: endTime, /** Kosong = untuk diri sendiri. */ userId: id.optional() })
+  .refine((v) => v.end > v.start, END_FIRST);
+export const updateBlockInput = z
+  .object({ date: date.optional(), start: time.optional(), end: endTime.optional(), userId: id.optional() })
+  .refine((v) => !v.start || !v.end || v.end > v.start, END_FIRST);
+
 export const timerInput = z.object({ taskId: id });
 export const timeEntryInput = z.object({
   taskId: id,
@@ -266,6 +276,8 @@ export const tokenInput = z.object({ name: text(60, "Nama kunci") });
 export const monthQuery = z.object({ month, userId: id.optional() });
 export const dateQuery = z.object({ date: date.optional() });
 
+export type BlockInput = z.input<typeof blockInput>;
+export type UpdateBlockInput = z.input<typeof updateBlockInput>;
 export type SetupInput = z.input<typeof setupInput>;
 export type InviteInput = z.input<typeof inviteInput>;
 export type UpdateMemberInput = z.input<typeof updateMemberInput>;

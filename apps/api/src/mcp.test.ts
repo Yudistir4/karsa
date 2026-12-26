@@ -236,6 +236,29 @@ describe("waktu dan izin", () => {
     expect(await ok("budi", "list_leaves")).toEqual([]);
   });
 
+  it("jam pengerjaan disisihkan, dipindah, dan tabrakannya ketahuan", async () => {
+    const budi = (await test.people()).Budi!.id;
+    await ok("andi", "create_project", { name: "Jam", key: "JAM" });
+    await ok("andi", "create_tasks", {
+      projectId: "JAM",
+      tasks: ["Satu", "Dua"].map((title) => ({ title, startDate: "2027-04-05", dueDate: "2027-04-05", assigneeIds: [budi] })),
+    });
+    const overlaps = async () => (await ok<{ overlaps: { tasks: { code: string }[] }[] }>("budi", "find_clashes")).overlaps.map((o) => o.tasks.map((t) => t.code));
+    test.clock = new Date("2027-04-05T01:00:00Z");
+    expect(await overlaps()).toEqual([["JAM-1", "JAM-2"]]);
+    await ok("budi", "plan_hours", { taskId: "JAM-1", date: "2027-04-05", start: "09:00", end: "12:00" });
+    const second = await ok<{ id: string }>("andi", "plan_hours", { taskId: "JAM-2", date: "2027-04-05", start: "11:00", end: "14:00", userId: budi });
+    expect(await overlaps()).toHaveLength(1);
+    await ok("budi", "update_hours", { blockId: second.id, start: "13:00", end: "16:00" });
+    expect(await overlaps()).toEqual([]);
+    expect(await ok("sari", "list_schedule", { from: "2027-04-05", to: "2027-04-05" })).toMatchObject([
+      { start: "09:00", end: "12:00", task: null },
+      { start: "13:00", end: "16:00", task: null },
+    ]);
+    await ok("budi", "delete_hours", { blockId: second.id });
+    expect(await ok("budi", "list_schedule", { from: "2027-04-05", to: "2027-04-05", userId: budi })).toMatchObject([{ task: { code: "JAM-1" } }]);
+  });
+
   it("hari libur bisa ditambah dan dihapus", async () => {
     await ok("andi", "add_holiday", { date: "2027-03-01", endDate: "2027-03-02", name: "Rapat kerja" });
     await ok("andi", "delete_holiday", { date: "2027-03-02" });

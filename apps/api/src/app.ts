@@ -8,6 +8,7 @@ import { AppError, databaseCode, notFound, safeError } from "./lib/errors.ts";
 import { subscribe, type LiveEvent } from "./lib/events.ts";
 import { handleMcp } from "./mcp/index.ts";
 import { attendanceRoutes } from "./routes/attendance.ts";
+import { blockRoutes } from "./routes/blocks.ts";
 import { body, OK, type AppOptions, type Env } from "./routes/env.ts";
 import { fileRoutes, storageRoutes } from "./routes/files.ts";
 import { leaveRoutes } from "./routes/leaves.ts";
@@ -141,6 +142,7 @@ export function createApp(options: AppOptions) {
 
   workspaceRoutes(app, options, signIn);
   projectRoutes(app);
+  blockRoutes(app);
   linkRoutes(app);
   timeRoutes(app);
   fileRoutes(app, options);
@@ -186,7 +188,7 @@ export function createApp(options: AppOptions) {
           await stream.writeSSE({ event: "ubah", data: JSON.stringify({ type: "workspace" }) });
           break;
         }
-        if (event.type === "attendance" && !isStaff(current)) continue;
+        if ((event.type === "attendance" || event.type === "plan") && !isStaff(current)) continue;
         if (event.type === "project") {
           const scope = await projectScope(db, current);
           if (scope && !scope.has(event.projectId)) continue;

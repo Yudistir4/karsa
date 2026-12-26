@@ -1,5 +1,5 @@
 import type { RepeatUnit } from "./options.ts";
-import { addDays, diffDays, weekday } from "./time.ts";
+import { addDays, diffDays, weekday, weekStart } from "./time.ts";
 
 export interface RepeatRule {
   /** Setiap berapa hari, minggu, atau bulan. */
@@ -16,15 +16,14 @@ export interface RepeatRule {
 const DAY_NAMES = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 
 /** Senin dari minggu yang memuat tanggal ini. */
-const mondayOf = (date: string) => addDays(date, -((weekday(date) + 6) % 7));
 
 function step(rule: RepeatRule, from: string): string {
   if (rule.unit === "day") return addDays(from, rule.every);
   if (rule.unit === "week") {
     const days = rule.weekdays?.length ? rule.weekdays : [weekday(from)];
-    const monday = mondayOf(from);
+    const monday = weekStart(from);
     for (let next = addDays(from, 1); ; next = addDays(next, 1)) {
-      const weeks = diffDays(monday, mondayOf(next)) / 7;
+      const weeks = diffDays(monday, weekStart(next)) / 7;
       if (weeks % rule.every === 0 && days.includes(weekday(next))) return next;
     }
   }

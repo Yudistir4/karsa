@@ -1,0 +1,37 @@
+import { z } from "zod";
+import * as blocks from "../services/blocks.ts";
+import { day, taskIdOf, taskRef, type Toolbox } from "./toolbox.ts";
+
+const start = z.string().describe("HH:MM");
+const end = z.string().describe("HH:MM, boleh 24:00");
+const blockId = z.string().describe("id dari list_schedule");
+const userId = z.string().optional().describe("bawaannya pemilik kunci");
+
+/** Rencana per jam dan pemeriksaan tabrakannya. */
+export function scheduleTools({ ctx, read, add, change }: Toolbox): void {
+  read(
+    "list_schedule",
+    "Rencana per jam: siapa mengerjakan tugas apa dari jam berapa sampai jam berapa. task null berarti jamnya terisi oleh proyek yang tidak bisa dibuka pemilik kunci.",
+    { from: day, to: day, userId: z.string().optional() },
+    async ({ userId: who, ...range }) => (await blocks.listBlocks(ctx, range)).filter((b) => !who || b.userId === who),
+  );
+  add(
+    "plan_hours",
+    "Sisihkan jam untuk mengerjakan sebuah tugas di satu hari. Tanggal mulai dan tenggat tugasnya tidak ikut berubah. Lihat list_schedule dulu supaya jamnya tidak bertumpuk.",
+    { taskId: taskRef, date: day, start, end, userId },
+    async ({ taskId, ...input }) => blocks.createBlock(ctx, { ...input, taskId: await taskIdOf(ctx, taskId) }),
+  );
+  change(
+    "update_hours",
+    "Pindahkan atau ubah lamanya rencana jam. Hanya isian yang dikirim yang berubah.",
+    { blockId, date: day.optional(), start: start.optional(), end: end.optional(), userId: z.string().optional() },
+    ({ blockId: id, ...input }) => blocks.updateBlock(ctx, id, input),
+  );
+  change("delete_hours", "Hapus satu rencana jam. Tugasnya tidak ikut terhapus.", { blockId }, (input) => blocks.deleteBlock(ctx, input.blockId));
+  read(
+    "find_clashes",
+    "Jadwal yang bertabrakan mulai hari ini, dari semua proyek: orang yang tugasnya bertumpuk di hari yang sama (tidak dihitung kalau jam atau perkiraannya masih muat 8 jam sehari), tugas yang jatuh saat orangnya cuti, dan tugas yang mulai sebelum yang ditunggunya selesai.",
+    {},
+    () => blocks.clashes(ctx),
+  );
+}

@@ -1,4 +1,16 @@
-import { addDays, diffDays, readCalendar, type AwayDay, type Column, type WorkCalendar, type Workdays } from "@karsa/shared";
+import {
+  addDays,
+  dailyLoad,
+  diffDays,
+  joinOverlaps,
+  readCalendar,
+  type AwayDay,
+  type Column,
+  type LabelColor,
+  type PlannedHours,
+  type WorkCalendar,
+  type Workdays,
+} from "@karsa/shared";
 import { cn } from "cn";
 import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, Plus, TriangleAlert } from "lucide-react";
 import {
@@ -20,6 +32,7 @@ import { useStored } from "@/hooks/use-stored";
 import { dateRange, mediumDate, shortDate } from "@/lib/format";
 import {
   arrowHead,
+  crowdedSpans,
   daysIn,
   dragSpan,
   edgeSpeed,
@@ -27,6 +40,7 @@ import {
   ganttRange,
   guessDays,
   linkPath,
+  loadParts,
   PAST_LIMIT,
   pastTasks,
   rowOrder,
@@ -34,11 +48,12 @@ import {
   toDates,
   type Dates,
   type GanttTask,
+  type LoadPart,
   type Part,
   type RowOrder,
   type Span,
 } from "@/lib/gantt";
-import { AvatarStack, ColumnGlyph, EmptyState } from "./common";
+import { AvatarStack, ColumnGlyph, DOT, EmptyState, UserAvatar } from "./common";
 import { calm } from "./flip";
 import { Segmented } from "./form";
 import { DaysOff, GanttHeader, HEADER, HeaderRange, ZOOMS, type Zoom } from "./gantt-header";
@@ -55,6 +70,24 @@ const EDGE = 40;
 const EDGE_WAIT = 400;
 /** Jari harus ditahan selama ini di balok, supaya menggulir tidak dikira menggeser jadwal. */
 const HOLD = 280;
+/** Berapa orang yang deret bebannya langsung terlihat. */
+const PEOPLE = 5;
+
+type ColumnInfo = Pick<Column, "id" | "name" | "icon">;
+export interface GanttGroup {
+  id: string;
+  name: string;
+  color: LabelColor;
+}
+/** Yang dibutuhkan untuk menilai apakah pekerjaan seseorang bertumpuk. */
+export interface Crowd {
+  hours: PlannedHours[];
+  /** Pemilik tugas yang belum ada orangnya, kalau timnya hanya satu orang. */
+  alone: string | undefined;
+  /** Orang yang sedang disaring. */
+  picked: string[];
+  onPick: (userId: string) => void;
+}
 
 interface Props {
   tasks: GanttTask[];
@@ -62,7 +95,11 @@ interface Props {
   everyTask?: GanttTask[];
   /** Pasangan "from menghalangi to". Garisnya hanya digambar kalau kedua baloknya tampil. */
   links?: { from: string; to: string }[];
-  columns?: Column[];
+  columns?: ColumnInfo[];
+  /** Baris judul per proyek, untuk Gantt yang memuat beberapa proyek. */
+  groups?: GanttGroup[];
+  /** Kalau diisi, beban tiap orang tampil di atas dan hari yang bertumpuk ditandai. */
+  crowd?: Crowd;
   calendar: WorkCalendar;
   today: string;
   /** id orang ke namanya. Tidak diisi di halaman klien. */
@@ -102,7 +139,7 @@ export function Gantt(props: Props) {
   return <Chart {...props} />;
 }
 
-function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, today, people, away, onOpen, onChange, onCreate }: Props) {
+function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, crowd, calendar, today, people, away, onOpen, onChange, onCreate }: Props) {
   const workdays = useMemo(() => readCalendar(calendar), [calendar]);
   const [stored, setStored] = useStored<{ zoom: Zoom }>("karsa-skala-gantt", { zoom: window.innerWidth < 640 ? "minggu" : "hari" });
   const zoom = stored.zoom in ZOOMS ? stored.zoom : "hari";
@@ -419,11 +456,39 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
   const past = useMemo(() => pastTasks(tasks, today), [tasks, today]);
   const [showPast, setShowPast] = useState(false);
   const pastRows = past.size > PAST_LIMIT ? rows.dated.filter((id) => past.has(id)) : [];
-  const plain = (id: string): { id: string; group?: "lama" | "belum" } => ({ id });
+  const [closed, setClosed] = useState<string[]>([]);
+  const [showLoad, setShowLoad] = useStored<boolean>("karsa-beban-gantt", true);
+  const [everyone, setEveryone] = useState(false);
+
+  // Dihitung dari semua tugas, dan ikut berubah selagi baloknya digeser.
+  const preview = `${drag?.id}|${drag?.part}|${drag ? movedBy(drag) : ""}|${settled?.id}|${settled?.span.start}|${settled?.span.end}`;
+  const load = useMemo(() => {
+    if (!crowd) return null;
+    const days = dailyLoad(everyTask, { workdays, today, hours: crowd.hours, alone: crowd.alone, spanOf });
+    const overlaps = joinOverlaps(days, workdays);
+    const crowdedDays = (id: string) => overlaps.reduce((sum, o) => sum + (o.userId === id ? o.days.length : 0), 0);
+    const persons = [...days]
+      .filter(([, list]) => list.length)
+      .map(([id, list]) => ({ id, parts: loadParts(list), crowded: crowdedDays(id) }))
+      .sort((a, b) => b.crowded - a.crowded || (people?.get(a.id) ?? "").localeCompare(people?.get(b.id) ?? "", "id"));
+    return { overlaps, persons };
+  }, [everyTask, workdays, today, crowd?.hours, crowd?.alone, people, preview]); // eslint-disable-line react-hooks/exhaustive-deps
+  const persons = load ? (everyone || load.persons.length <= PEOPLE + 1 ? load.persons : load.persons.slice(0, PEOPLE)) : [];
+
+  type Heading = "beban" | "orang" | "lama" | "proyek" | "belum";
+  const plain = (id: string): { id: string; group?: Heading } => ({ id });
+  const current = pastRows.length ? rows.dated.filter((id) => !past.has(id)) : rows.dated;
   const list = [
+    ...(load?.persons.length ? [{ id: "beban", group: "beban" as const }] : []),
+    ...(showLoad ? persons : []).map(({ id }) => ({ id, group: "orang" as const })),
     ...(pastRows.length ? [{ id: "lama", group: "lama" as const }] : []),
     ...(showPast ? pastRows : []).map(plain),
-    ...(pastRows.length ? rows.dated.filter((id) => !past.has(id)) : rows.dated).map(plain),
+    ...(groups
+      ? groups.flatMap(({ id }) => {
+          const own = current.filter((t) => byId.get(t)?.projectId === id);
+          return own.length ? [{ id, group: "proyek" as const }, ...(closed.includes(id) ? [] : own.map(plain))] : [];
+        })
+      : current.map(plain)),
     ...(rows.undated.length ? [{ id: "belum", group: "belum" as const }] : []),
     ...rows.undated.map(plain),
   ];
@@ -444,11 +509,17 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
     })
     // Yang bermasalah digambar terakhir supaya tidak tertutup garis lain.
     .sort((a, b) => Number(a.early) - Number(b.early));
-  const clashing = tasks
-    .filter((t) => waits.get(t.id)?.clash)
-    .map((t) => t.id)
-    .sort((a, b) => spans.get(a)!.start.localeCompare(spans.get(b)!.start));
-  /** Bentrok yang terakhir didatangi. Baloknya disorot sebentar, bersama penjelasannya. */
+  /** Tempat-tempat yang jadwalnya bertabrakan: mendahului yang ditunggu, atau bertumpuk di orang yang sama. */
+  const stops = [
+    ...tasks.filter((t) => waits.get(t.id)?.clash).map((t) => ({ id: t.id, date: spans.get(t.id)!.start })),
+    ...(load?.overlaps ?? []).flatMap((o) => {
+      const id = o.taskIds.filter((t) => rowOf.has(t) && spans.get(t)).at(-1);
+      return id ? [{ id, date: o.start }] : [];
+    }),
+  ]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((s) => ({ ...s, key: `${s.id}|${s.date}` }));
+  /** Yang terakhir didatangi. Baloknya disorot sebentar, bersama penjelasannya. */
   const [visited, setVisited] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   useEffect(() => {
@@ -457,11 +528,11 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
     return () => clearTimeout(timer);
   }, [flash]);
   const nextClash = () => {
-    const id = clashing[(clashing.indexOf(visited ?? "") + 1) % clashing.length];
-    if (!id) return;
-    setVisited(id);
-    setFlash(id);
-    scrollToDay(spans.get(id)!.start, true, rowOf.get(id));
+    const stop = stops[(stops.findIndex((s) => s.key === visited) + 1) % stops.length];
+    if (!stop) return;
+    setVisited(stop.key);
+    setFlash(stop.id);
+    scrollToDay(stop.date, true, rowOf.get(stop.id));
   };
 
   const awayByDay = useMemo(() => {
@@ -548,19 +619,19 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
             <span className="max-sm:sr-only">belum dijadwalkan</span>
           </Button>
         )}
-        {clashing.length > 0 && (
+        {stops.length > 0 && (
           <Button
             variant="ghost"
             size="sm"
             className="text-destructive h-7 px-2 text-xs has-[>svg]:px-2 max-sm:has-[>svg]:px-1.5 pointer-coarse:h-10"
-            title="Mulai sebelum tugas yang ditunggunya selesai. Klik untuk mendatanginya satu per satu."
+            title={`${crowd ? "Bertumpuk di orang yang sama, atau mulai" : "Mulai"} sebelum tugas yang ditunggunya selesai. Klik untuk mendatanginya satu per satu.`}
             onClick={nextClash}
           >
-            <TriangleAlert /> {clashing.length}
+            <TriangleAlert /> {stops.length}
             <span className="max-sm:sr-only">jadwal bentrok</span>
           </Button>
         )}
-        <Legend away={zoom !== "bulan" && Boolean(away?.length)} />
+        <Legend away={zoom !== "bulan" && Boolean(away?.length)} crowd={Boolean(load?.overlaps.length)} />
       </div>
 
       <div
@@ -597,7 +668,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
 
           <div className="relative flex flex-1 flex-col">
             <div aria-hidden className="absolute inset-y-0 right-0 left-(--nama)">
-              <DaysOff start={start} days={days} zoom={zoom} workdays={workdays} covered={pastRows.length ? ROW : 0} />
+              <DaysOff start={start} days={days} zoom={zoom} workdays={workdays} covered={list[0]?.group ? ROW : 0} />
               <span className="bg-brand absolute inset-y-0 w-px" style={{ left: (todayAt + 0.5) * cell }} />
             </div>
             {label && <SpanLabel {...label} origin={todayAt * cell} scroller={scroller} name={name} />}
@@ -613,6 +684,65 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
             )}
 
             {list.map(({ id, group }) => {
+              if (group === "beban")
+                return (
+                  <div key="beban" className="relative flex border-b" style={{ height: ROW }}>
+                    <div className="bg-muted sticky left-0 z-10 -mb-px flex items-center gap-1 border-b text-xs" style={{ width: width || "100%" }}>
+                      <button
+                        type="button"
+                        aria-expanded={showLoad}
+                        onClick={() => setShowLoad(!showLoad)}
+                        className="focus-visible:ring-ring/50 flex h-full items-center gap-2 px-3 outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
+                      >
+                        <ChevronDown className={cn("text-muted-foreground size-3.5 transition-transform", !showLoad && "-rotate-90")} />
+                        <span className="font-medium">Beban kerja</span>
+                        <span className="text-muted-foreground max-sm:hidden">berapa tugas per orang tiap harinya</span>
+                      </button>
+                      {showLoad && load!.persons.length > PEOPLE + 1 && (
+                        <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => setEveryone(!everyone)}>
+                          {everyone ? "Lebih sedikit" : `Semua ${load!.persons.length} orang`}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              if (group === "orang") {
+                const person = load!.persons.find((p) => p.id === id)!;
+                return (
+                  <LoadRow
+                    key={`orang-${id}`}
+                    id={id}
+                    name={people?.get(id) ?? "Seseorang"}
+                    parts={person.parts}
+                    crowded={person.crowded}
+                    zoom={zoom}
+                    today={today}
+                    titleOf={(taskId) => (byId.get(taskId) ?? everyTask.find((t) => t.id === taskId))?.title ?? "Tugas lain"}
+                    picked={crowd!.picked.includes(id)}
+                    onPick={crowd!.onPick}
+                  />
+                );
+              }
+              if (group === "proyek") {
+                const project = groups!.find((g) => g.id === id)!;
+                const open = !closed.includes(id);
+                return (
+                  <div key={`proyek-${id}`} className="relative flex border-b" style={{ height: ROW }}>
+                    <button
+                      type="button"
+                      aria-expanded={open}
+                      onClick={() => setClosed(open ? [...closed, id] : closed.filter((x) => x !== id))}
+                      className="bg-muted focus-visible:ring-ring/50 sticky left-0 z-10 -mb-px flex items-center gap-2 border-b px-3 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
+                      style={{ width: width || "100%" }}
+                    >
+                      <ChevronDown className={cn("text-muted-foreground size-3.5 transition-transform", !open && "-rotate-90")} />
+                      <span className={cn("size-2 shrink-0 rounded-full", DOT[project.color])} aria-hidden />
+                      <span className="truncate font-medium">{project.name}</span>
+                      <span className="text-muted-foreground tabular-nums">{current.filter((t) => byId.get(t)?.projectId === id).length}</span>
+                    </button>
+                  </div>
+                );
+              }
               if (group === "lama")
                 return (
                   <div key="lama" className="relative flex border-b" style={{ height: ROW }}>
@@ -653,6 +783,11 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
               const left = own && held ? held.left : now ? x(now.start) : 0;
               const right = own && held ? held.right : now ? x(now.end) + cell : 0;
               const wait = waits.get(id);
+              const crowdedOn = load && now ? crowdedSpans(id, load.overlaps) : [];
+              const mates = crowdedOn.length ? [...new Set(load!.overlaps.flatMap((o) => o.days.flatMap((d) => (d.taskIds.includes(id) ? d.taskIds : []))))].filter((t) => t !== id) : [];
+              const titleOf = (taskId: string) => (byId.get(taskId) ?? everyTask.find((t) => t.id === taskId))?.title ?? "tugas lain";
+              // Di bawah judul proyeknya sudah jelas. Di kelompok lain, proyeknya ditandai dengan warna.
+              const loose = groups && (past.has(id) || rows.undated.includes(id)) ? groups.find((g) => g.id === task.projectId) : undefined;
               return (
                 <Row
                   key={id}
@@ -669,6 +804,9 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
                   ghostStart={ghost?.id === id ? ghost.start : null}
                   ghostEnd={ghost?.id === id ? ghost.end : null}
                   flash={flash === id}
+                  project={loose}
+                  crowded={crowdedOn.map((s) => `${s.start}~${s.end}`).join()}
+                  crowdNote={crowdedOn.length ? `Bertumpuk dengan ${listOf(mates.map(titleOf))} pada ${crowdedOn.slice(0, 2).map((s) => dateRange(s.start, s.end)).join(", ")}` : null}
                   waiting={wait ? listOf(wait.titles) : null}
                   clash={wait?.clash && now ? `Mulai ${shortDate(now.start)}, padahal ${wait.clash.title} baru selesai ${shortDate(wait.clash.end)}` : null}
                   today={today}
@@ -709,7 +847,65 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], calendar, t
   );
 }
 
-function Legend({ away }: { away: boolean }) {
+interface LoadRowProps {
+  id: string;
+  name: string;
+  parts: LoadPart[];
+  /** Berapa hari yang bertumpuk. */
+  crowded: number;
+  zoom: Zoom;
+  today: string;
+  titleOf: (taskId: string) => string;
+  picked: boolean;
+  onPick: (id: string) => void;
+}
+/** Berapa tugas yang dipegang satu orang tiap harinya. Angkanya merah saat tidak muat sehari. */
+function LoadRow({ id, name, parts, crowded, zoom, today, titleOf, picked, onPick }: LoadRowProps) {
+  const cell = ZOOMS[zoom];
+  return (
+    <div className="group/row relative flex border-b" style={{ height: ROW }}>
+      <div className="bg-background group-hover/row:bg-accent sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b transition-colors">
+        <button
+          type="button"
+          aria-pressed={picked}
+          title={picked ? "Tampilkan semua orang" : `Hanya tugas ${name}`}
+          onClick={() => onPick(id)}
+          className={cn(
+            "focus-visible:ring-ring/50 flex h-full min-w-0 flex-1 items-center gap-2 px-2.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-inset sm:px-3",
+            picked && "bg-accent",
+          )}
+        >
+          <UserAvatar id={id} name={name} className="size-5 text-[9px]" />
+          <span className="min-w-0 flex-1 truncate text-xs sm:text-[13px]">{name}</span>
+          {crowded > 0 && <span className="text-destructive shrink-0 text-xs whitespace-nowrap max-sm:hidden">{crowded} hari bertumpuk</span>}
+        </button>
+      </div>
+      <div className="relative flex-1">
+        <div className="absolute inset-y-0 left-(--nol)">
+          {parts.map((part) => {
+            const width = daysIn(part) * cell - 1;
+            const titles = part.taskIds.map(titleOf);
+            return (
+              <span
+                key={part.start}
+                title={`${dateRange(part.start, part.end)}: ${titles.join(", ")}`}
+                className={cn(
+                  "absolute top-2.5 flex h-5 items-center justify-center overflow-clip rounded-sm text-[11px] tabular-nums",
+                  part.crowded ? "bg-destructive/20 text-destructive font-semibold" : "bg-foreground/7 text-muted-foreground",
+                )}
+                style={{ left: diffDays(today, part.start) * cell, width }}
+              >
+                {width >= 14 && part.taskIds.length}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Legend({ away, crowd }: { away: boolean; crowd: boolean }) {
   const item = "text-muted-foreground inline-flex items-center gap-1.5 text-xs";
   return (
     <div className="ml-auto hidden items-center gap-4 lg:flex" aria-hidden>
@@ -719,6 +915,11 @@ function Legend({ away }: { away: boolean }) {
       <span className={item}>
         <span className="bg-destructive/20 size-3 rounded-[3px]" /> Hari libur
       </span>
+      {crowd && (
+        <span className={item}>
+          <span className="bg-destructive h-[3px] w-3 rounded-full" /> Bertumpuk
+        </span>
+      )}
       {away && (
         <span className={item}>
           <span className="bg-info h-0.5 w-3 rounded-full" /> Ada yang cuti
@@ -785,7 +986,12 @@ function SpanLabel({ row, below, left, right, text, origin, scroller, name }: Sp
 interface RowProps {
   task: GanttTask;
   child: boolean;
-  column: Column | undefined;
+  column: ColumnInfo | undefined;
+  /** Diisi kalau proyeknya tidak kelihatan dari judul kelompoknya. */
+  project: GanttGroup | undefined;
+  /** Hari yang bertumpuk, "dari~sampai" dipisah koma. */
+  crowded: string;
+  crowdNote: string | null;
   zoom: Zoom;
   start: string | null;
   end: string | null;
@@ -813,11 +1019,12 @@ interface RowProps {
 }
 
 const Row = memo(function Row(props: RowProps) {
-  const { task, child, column, zoom, start, end, left, width, part, off, ghostStart, ghostEnd, clash, workdays, canEdit, onOpen, onReveal, onSchedule } = props;
+  const { task, child, column, project, zoom, start, end, left, width, part, off, ghostStart, ghostEnd, clash, workdays, canEdit, onOpen, onReveal, onSchedule } = props;
   const cell = ZOOMS[zoom];
   const title = (
     <>
       {child && <CornerDownRight className="text-muted-foreground -mr-1 ml-1 size-3 shrink-0" aria-label="Subtugas" />}
+      {project && <span className={cn("size-2 shrink-0 rounded-full", DOT[project.color])} title={project.name} />}
       {column && <ColumnGlyph icon={column.icon} className="size-3.5" />}
       <span className={cn("line-clamp-2 min-w-0 flex-1 text-xs leading-tight sm:line-clamp-1 sm:text-[13px]", task.done && "text-muted-foreground")}>{task.title}</span>
       {clash ? (
@@ -892,7 +1099,7 @@ function offDayNote(start: string, end: string, workdays: Workdays): string | nu
   return null;
 }
 
-function BarView({ task, column, start, end, left, width, part, flash, waiting, clash, today, workdays, people, away, canEdit, onOpen }: RowProps & { start: string; end: string }) {
+function BarView({ task, column, crowded, crowdNote, zoom, start, end, left, width, part, flash, waiting, clash, today, workdays, people, away, canEdit, onOpen }: RowProps & { start: string; end: string }) {
   const [tip, setTip] = useState(false);
   const late = !task.done && end < today;
   const work = workdays.count(start, end);
@@ -902,7 +1109,7 @@ function BarView({ task, column, start, end, left, width, part, flash, waiting, 
   const missing = (away ?? []).filter((a) => !a.pending && task.assigneeIds?.includes(a.userId) && a.startDate <= end && a.endDate >= start);
   const tone = task.done ? "bg-ok/25" : late ? "bg-destructive/25" : "bg-info/28";
   const solid = task.done ? "bg-ok" : late ? "bg-destructive" : "bg-info";
-  const label = `${task.title}, ${dateRange(start, end)}, ${plural(work)}${task.done ? ", selesai" : late ? ", lewat tenggat" : ""}${clash ? `, bentrok: ${clash}` : task.blocked ? ", menunggu tugas lain selesai" : ""}`;
+  const label = `${task.title}, ${dateRange(start, end)}, ${plural(work)}${task.done ? ", selesai" : late ? ", lewat tenggat" : ""}${clash ? `, bentrok: ${clash}` : task.blocked ? ", menunggu tugas lain selesai" : ""}${crowdNote ? `, ${crowdNote}` : ""}`;
   // Balok sempit: pegangannya diletakkan di luar, supaya tengahnya tetap bisa dipakai memindah.
   const grip = width < 34 ? "w-3" : "w-2.5";
   return (
@@ -934,6 +1141,17 @@ function BarView({ task, column, start, end, left, width, part, flash, waiting, 
               </span>
             )}
           </div>
+          {crowded &&
+            crowded.split(",").map((range) => {
+              const [from = start, to = end] = range.split("~");
+              return (
+                <span
+                  key={range}
+                  className="bg-destructive pointer-events-none absolute bottom-0 h-[3px]"
+                  style={{ left: diffDays(start, from) * ZOOMS[zoom], width: (diffDays(from, to) + 1) * ZOOMS[zoom] - 2 }}
+                />
+              );
+            })}
           {canEdit && (
             <>
               <span data-part="start" className={cn("absolute inset-y-0 z-1 cursor-ew-resize", grip, width < 34 ? "-left-2" : "left-0")} />
@@ -955,6 +1173,7 @@ function BarView({ task, column, start, end, left, width, part, flash, waiting, 
         {people && task.assigneeIds && task.assigneeIds.length > 0 && <p>{task.assigneeIds.map((id) => people.get(id) ?? "Seseorang").join(", ")}</p>}
         {late && <p>Lewat {diffDays(end, today)} hari</p>}
         {clash ? <p className="font-medium">Bentrok: {clash}</p> : task.blocked && !task.done && <p>Menunggu {waiting ?? "tugas lain"} selesai</p>}
+        {crowdNote && <p className="font-medium">{crowdNote}</p>}
         {note && !task.done && <p>{note}</p>}
         {missing.map((a) => (
           <p key={`${a.userId}-${a.startDate}`}>

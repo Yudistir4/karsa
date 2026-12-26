@@ -4,6 +4,8 @@ export type LiveEvent =
   | { type: "projects" }
   | { type: "workspace" }
   | { type: "attendance" }
+  /** Jadwal per jam. */
+  | { type: "plan" }
   | { type: "inbox"; userId: string }
   /** Penghitung waktu milik satu orang mulai atau berhenti. */
   | { type: "timer"; userId: string };

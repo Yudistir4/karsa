@@ -595,7 +595,8 @@ async function withPlaces(ctx: Ctx, cards: TaskCard[]): Promise<MyTask[]> {
     ...t,
     projectName: projectById.get(t.projectId)!.name,
     projectColor: projectById.get(t.projectId)!.color,
-    columnName: t.columnId ? (columnById.get(t.columnId)?.name ?? null) : null,
+    columnName: columnById.get(t.columnId ?? "")?.name ?? null,
+    columnIcon: columnById.get(t.columnId ?? "")?.icon ?? null,
   }));
 }
 

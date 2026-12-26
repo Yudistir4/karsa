@@ -1,4 +1,4 @@
-import { addDays, diffDays, formatDuration, monthDays, weekday, type TimeEntry } from "@karsa/shared";
+import { addDays, diffDays, formatDuration, monthDays, weekStart, type TimeEntry } from "@karsa/shared";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { CalendarDays, Download } from "lucide-react";
@@ -31,7 +31,7 @@ const ALL = "semua";
 const MAX_GAP = 365;
 
 const weekOf = (date: string): Range => {
-  const monday = addDays(date, -((weekday(date) + 6) % 7));
+  const monday = weekStart(date);
   return { from: monday, to: addDays(monday, 6) };
 };
 const monthOf = (month: string): Range => ({ from: `${month}-01`, to: monthDays(month).at(-1)! });
