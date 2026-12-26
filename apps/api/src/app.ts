@@ -6,7 +6,7 @@ import { streamSSE } from "hono/streaming";
 import { isStaff, projectScope } from "./context.ts";
 import { AppError, databaseCode, notFound, safeError } from "./lib/errors.ts";
 import { subscribe, type LiveEvent } from "./lib/events.ts";
-import { handleMcp } from "./mcp.ts";
+import { handleMcp } from "./mcp/index.ts";
 import { attendanceRoutes } from "./routes/attendance.ts";
 import { body, OK, type AppOptions, type Env } from "./routes/env.ts";
 import { fileRoutes, storageRoutes } from "./routes/files.ts";
@@ -126,7 +126,7 @@ export function createApp(options: AppOptions) {
     return next();
   });
   app.use("/mcp", limitBody(MAX_BODY));
-  app.all("/mcp", (c) => handleMcp(c.var.ctx, c.req.raw));
+  app.all("/mcp", (c) => handleMcp(c.var.ctx, options, c.req.raw));
 
   // Semua alamat di bawah ini butuh login.
   app.use("/api/*", async (c, next) => {

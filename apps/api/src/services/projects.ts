@@ -146,7 +146,7 @@ function suggestKey(name: string, taken: Set<string>): string {
 
 export async function createProject(ctx: Ctx, input: unknown): Promise<{ id: string }> {
   requirePermission(ctx, "projects.create");
-  const data = parse(projectInput, input);
+  const { columns: wanted = DEFAULT_COLUMNS, ...data } = parse(projectInput, input);
   const id = await ctx.db.transaction(async (tx) => {
     // Antre, supaya dua proyek yang dibuat bersamaan tidak memilih kode yang sama.
     await tx.execute(sql`select pg_advisory_xact_lock(20260105)`);
@@ -157,7 +157,7 @@ export async function createProject(ctx: Ctx, input: unknown): Promise<{ id: str
       .values({ ...data, key: data.key ?? suggestKey(data.name, taken), createdBy: ctx.user.id })
       .returning({ id: projects.id });
     const projectId = project!.id;
-    await tx.insert(columns).values(DEFAULT_COLUMNS.map((c, position) => ({ ...c, projectId, position })));
+    await tx.insert(columns).values(wanted.map((c, position) => ({ ...c, projectId, position })));
     // Anggota yang aksesnya terbatas tetap bisa membuka proyek buatannya sendiri.
     if ((await projectScope(tx, ctx.user)) !== null)
       await tx.insert(projectMembers).values({ projectId, userId: ctx.user.id });

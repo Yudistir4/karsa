@@ -396,10 +396,12 @@ export async function decideLeave(ctx: Ctx, id: string, input: unknown): Promise
   publish({ type: "attendance" });
 }
 
-export async function cancelLeave(ctx: Ctx, id: string): Promise<void> {
+/** `ownOnly` = tolak izin orang lain, walaupun peminta berhak memutuskannya. */
+export async function cancelLeave(ctx: Ctx, id: string, { ownOnly = false } = {}): Promise<void> {
   requireStaff(ctx);
   const found = await findLeave(ctx.db, id);
   const own = found?.leave.userId === ctx.user.id;
+  if (!own && ownOnly) throw notFound("Pengajuan");
   // Untuk izinnya sendiri, yang berhak memutuskan pun mengikuti aturan pengaju. Hanya pemilik yang tidak punya atasan.
   const decider = can(ctx.user, "leaves.decide") && (!own || ctx.user.role === OWNER);
   if (!found || (!own && !decider)) throw notFound("Pengajuan");

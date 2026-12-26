@@ -5,7 +5,7 @@
 | Folder | Isi |
 | --- | --- |
 | `packages/shared` | Bentuk data, aturan isian, daftar akses, dan hitungan yang harus sama di server dan web (absensi, pengulangan, lama waktu). |
-| `apps/api` | Hono + Drizzle. Semua aturan ada di `src/services`. HTTP (`src/routes`) dan MCP (`mcp.ts`) hanya memanggilnya. |
+| `apps/api` | Hono + Drizzle. Semua aturan ada di `src/services`. HTTP (`src/routes`) dan MCP (`src/mcp`) hanya memanggilnya. |
 | `apps/api/src/jobs` | Pekerjaan berkala: kirim email/WhatsApp, pengingat, bersih-bersih berkas, penghitung waktu yang lupa dihentikan. |
 | `apps/web` | React + TanStack Router/Query + shadcn. |
 | `deploy` | Pemasangan di server: kirim, cadangan, pemulihan. |
@@ -63,6 +63,13 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Lokasi hanya diminta** saat absen di kantor dan hanya kalau titik kantor diisi. Lokasi dari browser bisa dipalsukan, jadi anggap sebagai pengingat, bukan bukti.
 - **Pulang lewat tengah malam** masih dihitung ke hari masuknya, sampai 16 jam. Setelah itu dianggap lupa absen pulang.
 - **MCP tidak bisa absen dan tidak bisa memutuskan izin**, supaya keduanya tetap dilakukan orangnya.
+
+### Asisten AI (MCP)
+
+- **Alat yang ditawarkan mengikuti akses pemilik kuncinya.** Yang tidak bisa dipakai tidak ikut ditawarkan, dan servicenya tetap memeriksa lagi.
+- **Mengatur orang, peran, kunci, kata sandi, dan pengaturan tim hanya lewat halaman web.** Teks di tugas atau komentar bisa memuat perintah untuk asistennya, jadi yang bisa mengubah siapa boleh apa tidak diberikan.
+- **Isian yang tidak dikenal ditolak**, bukan diabaikan. Salah nama isian yang diam-diam dilewati membuat asisten mengira pekerjaannya sudah jadi.
+- Proyek dan tugas boleh disebut dengan kodenya (`WK`, `WK-12`), karena itu yang terbaca orang di layar.
 
 ### Berkas
 

@@ -3,6 +3,7 @@ import {
   HISTORY_LIMIT,
   moveTaskInput,
   readableDate,
+  taskFilterQuery,
   taskInput,
   updateTaskInput,
   type Comment,
@@ -11,7 +12,7 @@ import {
   type TaskCard,
   type TaskDetail,
 } from "@karsa/shared";
-import { and, asc, eq, getTableColumns, ilike, inArray, isNotNull, isNull, max, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gte, ilike, inArray, isNotNull, isNull, lte, max, ne, or, sql, type SQL } from "drizzle-orm";
 import {
   can,
   isStaff,
@@ -267,8 +268,8 @@ export async function takeNumbers(db: Db, projectId: string, count = 1): Promise
   return row!.next - count;
 }
 
-export async function createTask(ctx: Ctx, projectId: string, input: unknown): Promise<{ id: string }> {
-  await requireEditableProject(ctx, projectId);
+export async function createTask(ctx: Ctx, projectId: string, input: unknown): Promise<{ id: string; code: string }> {
+  const { key } = await requireEditableProject(ctx, projectId);
   const data = parse(taskInput, input);
   checkDates(data.startDate, data.dueDate);
   const repeat = data.repeat ? cleanRepeat(data.repeat, { parentId: data.parentId ?? null, dueDate: data.dueDate ?? null }) : null;
@@ -329,7 +330,7 @@ export async function createTask(ctx: Ctx, projectId: string, input: unknown): P
     taskId: created.task.id,
     projectId,
   });
-  return { id: created.task.id };
+  return { id: created.task.id, code: `${key}-${created.task.number}` };
 }
 
 export interface TaskSaved {
@@ -578,22 +579,49 @@ export async function deleteComment(ctx: Ctx, commentId: string): Promise<void> 
 export async function myTasks(ctx: Ctx): Promise<MyTask[]> {
   requireStaff(ctx);
   const mine = ctx.db.select({ id: taskAssignees.taskId }).from(taskAssignees).where(eq(taskAssignees.userId, ctx.user.id));
-  const [cards, projectRows, columnRows, scope] = await Promise.all([
+  const [cards, scope] = await Promise.all([
     loadCards(ctx, and(inArray(tasks.id, mine), eq(projects.archived, false))),
-    ctx.db.select().from(projects),
-    ctx.db.select().from(columns),
     projectScope(ctx.db, ctx.user),
   ]);
+  return withPlaces(ctx, cards.filter((t) => !scope || scope.has(t.projectId)));
+}
+
+/** Di luar papannya, sebuah tugas perlu menyebut proyek dan kolomnya. */
+async function withPlaces(ctx: Ctx, cards: TaskCard[]): Promise<MyTask[]> {
+  const [projectRows, columnRows] = await Promise.all([ctx.db.select().from(projects), ctx.db.select().from(columns)]);
   const projectById = new Map(projectRows.map((p) => [p.id, p]));
   const columnById = new Map(columnRows.map((c) => [c.id, c]));
-  return cards
-    .filter((t) => !scope || scope.has(t.projectId))
-    .map((t) => ({
-      ...t,
-      projectName: projectById.get(t.projectId)!.name,
-      projectColor: projectById.get(t.projectId)!.color,
-      columnName: t.columnId ? (columnById.get(t.columnId)?.name ?? null) : null,
-    }));
+  return cards.map((t) => ({
+    ...t,
+    projectName: projectById.get(t.projectId)!.name,
+    projectColor: projectById.get(t.projectId)!.color,
+    columnName: t.columnId ? (columnById.get(t.columnId)?.name ?? null) : null,
+  }));
+}
+
+/** Tugas dari semua proyek yang bisa dibuka, yang tenggatnya paling dekat di atas. Proyek yang diarsipkan hanya ikut kalau disebut. */
+export async function listTasks(ctx: Ctx, input: unknown): Promise<MyTask[]> {
+  const { projectId, assigneeId, labelId, done, dueFrom, dueTo } = parse(taskFilterQuery, input);
+  if (projectId) await requireProject(ctx, projectId);
+  const scope = await projectScope(ctx.db, ctx.user);
+  if (scope && !scope.size) return [];
+  const { db } = ctx;
+  const cards = await loadCards(
+    ctx,
+    and(
+      projectId ? eq(tasks.projectId, projectId) : eq(projects.archived, false),
+      scope ? inArray(tasks.projectId, [...scope]) : undefined,
+      done === undefined ? undefined : sql`coalesce(${columns.isDone}, false) = ${done}`,
+      dueFrom ? gte(tasks.dueDate, dueFrom) : undefined,
+      dueTo ? lte(tasks.dueDate, dueTo) : undefined,
+      assigneeId
+        ? inArray(tasks.id, db.select({ id: taskAssignees.taskId }).from(taskAssignees).where(eq(taskAssignees.userId, assigneeId)))
+        : undefined,
+      labelId ? inArray(tasks.id, db.select({ id: taskLabels.taskId }).from(taskLabels).where(eq(taskLabels.labelId, labelId))) : undefined,
+    ),
+  );
+  const due = (t: TaskCard) => t.dueDate ?? "9999";
+  return withPlaces(ctx, cards.sort((a, b) => due(a).localeCompare(due(b))));
 }
 
 export async function search(ctx: Ctx, query: string): Promise<SearchResult> {

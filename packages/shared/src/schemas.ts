@@ -82,6 +82,11 @@ export const settingsInput = z.object({
   remindDue: z.boolean().optional(),
 });
 
+export const columnInput = z.object({
+  name: text(40, "Nama kolom"),
+  icon: z.enum(COLUMN_ICONS).default("todo"),
+  isDone: z.boolean().default(false),
+});
 export const projectInput = z.object({
   name: text(80, "Nama proyek"),
   key: z
@@ -92,6 +97,8 @@ export const projectInput = z.object({
     .optional(),
   description: z.string().trim().max(2000).default(""),
   color: z.enum(LABEL_COLORS).default("blue"),
+  /** Kosong = empat kolom bawaan. */
+  columns: z.array(columnInput).min(1, "Proyek butuh minimal satu kolom").max(20, "Maksimal 20 kolom").optional(),
 });
 export const updateProjectInput = z.object({
   name: text(80, "Nama proyek").optional(),
@@ -101,11 +108,6 @@ export const updateProjectInput = z.object({
   isPublic: z.boolean().optional(),
 });
 
-export const columnInput = z.object({
-  name: text(40, "Nama kolom"),
-  icon: z.enum(COLUMN_ICONS).default("todo"),
-  isDone: z.boolean().default(false),
-});
 export const updateColumnInput = z.object({
   name: text(40, "Nama kolom").optional(),
   icon: z.enum(COLUMN_ICONS).optional(),
@@ -160,6 +162,15 @@ export const updateTaskInput = z.object({
   labels: listChange.optional(),
   estimateMin: taskFields.estimateMin.optional(),
   repeat: taskFields.repeat.optional(),
+});
+/** Tenggat yang dicari termasuk kedua ujungnya. `done` kosong = yang selesai maupun belum. */
+export const taskFilterQuery = z.object({
+  projectId: id.optional(),
+  assigneeId: id.optional(),
+  labelId: id.optional(),
+  done: z.boolean().optional(),
+  dueFrom: date.optional(),
+  dueTo: date.optional(),
 });
 export const linkInput = z.object({ type: z.enum(TASK_LINKS), taskId: id });
 

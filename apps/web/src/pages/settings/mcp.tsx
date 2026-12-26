@@ -31,7 +31,7 @@ export function Mcp() {
   return (
     <Section
       title="Sambungkan asisten AI"
-      description="Dengan kunci ini, asisten seperti Claude (lewat MCP) bisa membaca dan mengubah tugas memakai aksesmu. Kalau peranmu berubah, akses kuncinya ikut berubah. Absen masuk dan pulang sengaja tidak bisa dilakukan lewat asisten."
+      description="Dengan kunci ini, asisten seperti Claude (lewat MCP) bisa membuat proyek, mengatur tugas, mencatat waktu, dan mengajukan izin memakai aksesmu. Kalau peranmu berubah, akses kuncinya ikut berubah. Absen, keputusan izin, dan mengatur anggota sengaja tidak bisa dilakukan lewat asisten."
     >
       <form
         className="flex gap-2"
@@ -48,11 +48,16 @@ export function Mcp() {
       {made && (
         <div className="grid gap-4 rounded-lg border p-4">
           <p className="text-[13px]">Salin sekarang. Kunci ini hanya terlihat sekali, dan siapa pun yang memegangnya bisa bertindak sebagai kamu.</p>
+          <CopyField label="Alamat" value={made.url} />
           <CopyField label="Kunci" value={made.token} />
           <CopyField
             label="Perintah untuk Claude Code"
             value={`claude mcp add --transport http karsa ${made.url} --header "Authorization: Bearer ${made.token}"`}
           />
+          <p className="text-muted-foreground text-xs text-pretty">
+            Di aplikasi Claude, tambahkan konektor khusus dengan alamat di atas, pilih masuk dengan kunci API yang dikirim sebagai Authorization: Bearer, lalu tempel
+            kuncinya.
+          </p>
         </div>
       )}
       {error && !tokens && <LoadError error={error} retry={() => void refetch()} />}
