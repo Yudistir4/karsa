@@ -155,6 +155,7 @@ export interface TaskCard {
   /** Masih menunggu tugas lain yang belum selesai. */
   blocked: boolean;
   repeats: boolean;
+  createdBy: string;
   /** Perkiraan dan waktu tercatat, dalam menit. Klien selalu menerima null dan 0. */
   estimateMin: number | null;
   loggedMin: number;
@@ -253,7 +254,6 @@ export interface Activity {
 export interface TaskDetail extends TaskCard {
   description: string;
   createdAt: string;
-  createdBy: string;
   parent: { id: string; code: string; title: string } | null;
   repeat: RepeatRule | null;
   links: TaskLink[];

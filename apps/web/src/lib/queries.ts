@@ -34,6 +34,7 @@ import type {
   TeamRecap,
   TimeEntry,
   TimeReport,
+  TrashedTask,
   WorkBlock,
 } from "@karsa/shared";
 import { keepPreviousData, QueryCache, QueryClient, queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -72,10 +73,12 @@ export const load = {
   tokens: read<ApiToken[]>(["tokens"], "/tokens"),
   projects: read<Project[]>(["projects"], "/projects"),
   board: (id: string) => read<Board>(["project", id], `/projects/${id}`),
+  trash: (projectId: string) => read<TrashedTask[]>(["trash", projectId], `/projects/${projectId}/trash`),
   myTasks: read<MyTask[]>(["my-tasks"], "/my-tasks"),
   allTasks: read<AllTasks>(["all-tasks", "open"], "/tasks?done=false"),
   doneTasks: read<AllTasks>(["all-tasks", "done"], "/tasks?done=true"),
   blocks: (from: string, to: string) => read<WorkBlock[]>(["blocks", from, to], query("/blocks", { from, to })),
+  task: (id: string) => read<TaskDetail>(["task", id], `/tasks/${id}`),
   activities: read<Activity[]>(["activities"], "/activities"),
   notifications: read<Notification[]>(["notifications"], "/notifications"),
   holidays: read<Holiday[]>(["holidays"], "/holidays"),
@@ -142,8 +145,8 @@ export const useTokens = () => useQuery(load.tokens);
 
 export const useProjects = () => useQuery(load.projects);
 export const useBoard = (id: string | undefined) => useQuery({ ...load.board(id ?? ""), enabled: Boolean(id) });
-export const useTask = (id: string | undefined) =>
-  useQuery({ queryKey: ["task", id], queryFn: () => api.get<TaskDetail>(`/tasks/${id}`), enabled: Boolean(id) });
+export const useTask = (id: string | undefined) => useQuery({ ...load.task(id ?? ""), enabled: Boolean(id) });
+export const useTrash = (projectId: string) => useQuery(load.trash(projectId));
 export const useMyTasks = (enabled = true) => useQuery({ ...load.myTasks, enabled });
 export const useAllTasks = (enabled = true) => useQuery({ ...load.allTasks, enabled });
 export const useDoneTasks = (enabled: boolean) => useQuery({ ...load.doneTasks, enabled });
@@ -238,26 +241,48 @@ export function usePeopleNames(): Map<string, string> | undefined {
 export const HOLIDAY_KEYS = ["holidays", "attendance", "leaves", "leave-balances", "project", "all-tasks"];
 
 /** Semua yang ikut berubah kalau sebuah tugas berubah. */
-export const TASK_KEYS = ["project", "task", "my-tasks", "all-tasks", "projects", "activities", "time", "timer", "blocks"];
+export const TASK_KEYS = ["project", "task", "my-tasks", "all-tasks", "projects", "activities", "time", "timer", "blocks", "trash"];
 
 /** Kunci perubahan tugas yang hasilnya sudah tampak sebelum server menjawab. */
 const EDIT = ["ubah-tugas"];
 
 export interface TaskEdit {
   id: string;
-  /** Yang langsung ditampilkan. */
-  show: Partial<TaskCard>;
+  /** Yang langsung ditampilkan. null = tugasnya hilang beserta subtugasnya. */
+  show: Partial<TaskCard> | null;
   send: () => Promise<unknown>;
 }
 
-function showTask(client: QueryClient, id: string, show: Partial<TaskCard>): void {
-  const patch = <T extends TaskCard>(list: T[]): T[] =>
-    list.some((t) => t.id === id) ? list.map((t) => (t.id === id ? { ...t, ...show } : t)) : list;
+function showTask(client: QueryClient, id: string, show: Partial<TaskCard> | null): void {
+  const patch = <T extends TaskCard>(list: T[]): T[] => {
+    if (!list.some((t) => t.id === id)) return list;
+    return show ? list.map((t) => (t.id === id ? { ...t, ...show } : t)) : list.filter((t) => t.id !== id && t.parentId !== id);
+  };
   client.setQueriesData<Board>({ queryKey: ["project"] }, (old) => old && { ...old, tasks: patch(old.tasks) });
   client.setQueriesData<TaskDetail>({ queryKey: ["task"] }, (old) => old && { ...old, ...(old.id === id ? show : {}), subtasks: patch(old.subtasks) });
   client.setQueryData<MyTask[]>(["my-tasks"], (old) => old && patch(old));
   client.setQueriesData<AllTasks>({ queryKey: ["all-tasks"] }, (old) => old && { ...old, tasks: patch(old.tasks) });
 }
+
+/** Kartu tugas dari data yang sudah pernah dimuat, dari layar mana pun. */
+export function findTask(client: QueryClient, id: string): TaskCard | undefined {
+  const lists = [
+    ...client.getQueriesData<Board>({ queryKey: ["project"] }).map(([, d]) => d?.tasks),
+    ...client.getQueriesData<AllTasks>({ queryKey: ["all-tasks"] }).map(([, d]) => d?.tasks),
+    client.getQueryData<MyTask[]>(["my-tasks"]),
+    ...client.getQueriesData<TaskDetail>({ queryKey: ["task"] }).map(([, d]) => d && [d, ...d.subtasks]),
+  ];
+  for (const list of lists) {
+    const found = list?.find((t) => t.id === id);
+    if (found) return found;
+  }
+}
+export const findBlock = (client: QueryClient, id: string): WorkBlock | undefined => {
+  for (const [, list] of client.getQueriesData<WorkBlock[]>({ queryKey: ["blocks"] })) {
+    const found = list?.find((b) => b.id === id);
+    if (found) return found;
+  }
+};
 
 /**
  * Ubah tugas dan tampilkan hasilnya saat itu juga di semua layar; server menyusul. Dikirim berurutan, dan data baru

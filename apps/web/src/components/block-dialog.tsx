@@ -1,4 +1,4 @@
-import { formatDuration, type AllTasks, type MyTask, type WorkBlock } from "@karsa/shared";
+import { formatDuration, type AllTasks, type MyTask, type TaskCard, type WorkBlock } from "@karsa/shared";
 import { cn } from "cn";
 import { CalendarDays, Plus, Trash2 } from "lucide-react";
 import { useDeferredValue, useMemo, useState } from "react";
@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useBlockEdit } from "@/hooks/use-block-edit";
 import { api } from "@/lib/api";
 import { minutesOf, overlapping } from "@/lib/day-plan";
-import { mediumDate } from "@/lib/format";
+import { mediumDate, today } from "@/lib/format";
 import { span } from "@/lib/gantt";
 import { can, TASK_KEYS, useAllTasks, useBlocks, useMe, useOnlyPerson, usePersonName, useProjects, useSend, useTeam } from "@/lib/queries";
 import { lastProject, rememberProject } from "@/lib/remembered";
@@ -20,6 +20,12 @@ import { DatePicker } from "./pickers";
 
 /** Jadwal yang diubah, atau yang baru akan dibuat. */
 export type BlockDraft = Pick<WorkBlock, "date" | "start" | "end" | "userId"> & { block?: WorkBlock; task?: { id: string; title: string } };
+
+/** Jam baru untuk tugas ini, di hari pertamanya yang belum lewat. */
+export function planDraft(task: TaskCard, userId: string): BlockDraft {
+  const [dates, now] = [span(task), today()];
+  return { date: dates && dates.start > now ? dates.start : now, start: "09:00", end: "10:00", userId, task };
+}
 
 interface Props {
   draft: BlockDraft | null;
@@ -188,15 +194,18 @@ function TaskChoice({ userId, name, date, disabled, onPick }: ChoiceProps) {
   const { data: projects = [] } = useProjects();
   const [query, setQuery] = useState("");
   const term = useDeferredValue(query.trim().toLowerCase());
-  const active = projects.filter((p) => !p.archived);
-  const project = active.find((p) => p.id === lastProject()) ?? active[0];
+  /** Tempat tugas baru. Yang terakhir dipakai paling atas, jadi cukup Enter kalau memang di sana. */
+  const targets = useMemo(() => {
+    const last = lastProject();
+    return projects.filter((p) => !p.archived).sort((a, b) => Number(b.id === last) - Number(a.id === last));
+  }, [projects]);
   const { own, rest } = useMemo(() => {
     const fits = (t: AllTasks["tasks"][number]) => !term || `${t.title} ${t.code} ${t.projectName}`.toLowerCase().includes(term);
     return rank((data?.tasks ?? []).filter(fits), userId, alone, date);
   }, [data, term, userId, alone, date]);
-  const make = useSend(async (title: string) => {
-    const { id } = await api.post<{ id: string }>(`/projects/${project!.id}/tasks`, { title, startDate: date, dueDate: date, assigneeIds: [userId] });
-    rememberProject(project!.id);
+  const make = useSend(async ({ title, projectId }: { title: string; projectId: string }) => {
+    const { id } = await api.post<{ id: string }>(`/projects/${projectId}/tasks`, { title, startDate: date, dueDate: date, assigneeIds: [userId] });
+    rememberProject(projectId);
     onPick({ id, title });
   }, TASK_KEYS);
   const group = (heading: string, tasks: MyTask[]) =>
@@ -214,17 +223,24 @@ function TaskChoice({ userId, name, date, disabled, onPick }: ChoiceProps) {
   const title = query.trim();
   return (
     <Command shouldFilter={false} className="h-auto rounded-md border">
-      <CommandInput autoFocus placeholder="Cari tugas, atau ketik yang baru" value={query} onValueChange={setQuery} />
+      <CommandInput autoFocus placeholder="Cari tugas, atau ketik nama tugas baru" value={query} onValueChange={setQuery} />
       <CommandList className="max-h-64">
         {group(`Tugas${name}`, own)}
         {group("Tugas lain", rest)}
-        {title && project && can(me, "tasks.edit") && (
-          <CommandGroup heading="Baru">
-            <CommandItem value="baru" disabled={disabled || make.isPending} onSelect={() => make.mutate(title, { onError: () => toast.dismiss("jam") })}>
-              <Plus />
-              <span className="truncate">Buat “{title}”</span>
-              <span className="text-muted-foreground ml-auto max-w-28 shrink-0 truncate text-xs">{project.name}</span>
-            </CommandItem>
+        {title && targets.length > 0 && can(me, "tasks.edit") && (
+          <CommandGroup heading={`Buat “${title}” di proyek`}>
+            {targets.map((p) => (
+              <CommandItem
+                key={p.id}
+                value={`baru-${p.id}`}
+                disabled={disabled || make.isPending}
+                onSelect={() => make.mutate({ title, projectId: p.id }, { onError: () => toast.dismiss("jam") })}
+              >
+                <Plus />
+                <span className={cn("size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
+                <span className="truncate">{p.name}</span>
+              </CommandItem>
+            ))}
           </CommandGroup>
         )}
         {!own.length && !rest.length && !title && <p className="text-muted-foreground px-4 py-6 text-center text-[13px]">Belum ada tugas yang belum selesai</p>}

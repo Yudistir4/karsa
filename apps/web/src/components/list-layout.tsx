@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AvatarStack, ColumnGlyph, PriorityIcon } from "./common";
 import { Fold } from "./fold";
 import { useNewTask } from "./new-task";
+import { MoreButton } from "./quick-menu";
 import { DueDate, TaskLabels, TaskMeta, Waiting } from "./task-card";
 
 /** Tombol lipat di bawah deretan `TaskRow`: selebar barisnya. */
@@ -13,39 +14,42 @@ export const FOLD_ROW = "h-10 w-full justify-start rounded-none border-b px-4 ha
 
 export function TaskRow({ task, onOpen, note }: { task: TaskCard; onOpen: (id: string) => void; note?: string }) {
   return (
-    <button
-      type="button"
-      data-tugas={task.id}
-      onClick={() => onOpen(task.id)}
-      className="hover:bg-accent/60 focus-visible:bg-accent flex w-full items-center gap-3 border-b px-4 py-2.5 text-left outline-none"
-    >
-      <PriorityIcon priority={task.priority} className={cn(task.priority === "none" && "invisible")} />
-      <span className="text-muted-foreground hidden w-16 shrink-0 truncate text-xs sm:block">{task.code}</span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          {task.parentId && <CornerDownRight className="text-muted-foreground size-3.5 shrink-0" aria-label="Subtugas" />}
-          <span className={cn("text-sm font-medium text-pretty break-words max-sm:line-clamp-2 sm:truncate sm:text-[13px]", task.done && "text-muted-foreground line-through")}>
-            {task.title}
+    <div className="group/tugas relative">
+      <button
+        type="button"
+        data-tugas={task.id}
+        onClick={() => onOpen(task.id)}
+        className="group-hover/tugas:bg-accent/60 focus-visible:bg-accent flex w-full items-center gap-3 border-b px-4 py-2.5 text-left outline-none pointer-fine:pr-11"
+      >
+        <PriorityIcon priority={task.priority} className={cn(task.priority === "none" && "invisible")} />
+        <span className="text-muted-foreground hidden w-16 shrink-0 truncate text-xs sm:block">{task.code}</span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            {task.parentId && <CornerDownRight className="text-muted-foreground size-3.5 shrink-0" aria-label="Subtugas" />}
+            <span className={cn("text-sm font-medium text-pretty break-words max-sm:line-clamp-2 sm:truncate sm:text-[13px]", task.done && "text-muted-foreground line-through")}>
+              {task.title}
+            </span>
+          </span>
+          {note && <span className="text-muted-foreground hidden truncate text-xs sm:block">{note}</span>}
+          <span className="mt-0.5 flex min-w-0 items-center gap-2 text-xs empty:hidden sm:hidden">
+            <DueDate task={task} className="shrink-0" />
+            {task.blocked && <Waiting />}
+            {note && <span className="text-muted-foreground truncate">{note}</span>}
           </span>
         </span>
-        {note && <span className="text-muted-foreground hidden truncate text-xs sm:block">{note}</span>}
-        <span className="mt-0.5 flex min-w-0 items-center gap-2 text-xs empty:hidden sm:hidden">
-          <DueDate task={task} className="shrink-0" />
-          {task.blocked && <Waiting />}
-          {note && <span className="text-muted-foreground truncate">{note}</span>}
+        <span className="hidden shrink-0 items-center gap-3 lg:flex">
+          <TaskLabels ids={task.labelIds} />
         </span>
-      </span>
-      <span className="hidden shrink-0 items-center gap-3 lg:flex">
-        <TaskLabels ids={task.labelIds} />
-      </span>
-      <span className="hidden shrink-0 items-center gap-3 sm:flex">
-        <TaskMeta task={task} />
-      </span>
-      <DueDate task={task} className="hidden shrink-0 sm:inline-flex" />
-      <span className="flex w-auto shrink-0 justify-end sm:w-16">
-        <AvatarStack ids={task.assigneeIds} />
-      </span>
-    </button>
+        <span className="hidden shrink-0 items-center gap-3 sm:flex">
+          <TaskMeta task={task} />
+        </span>
+        <DueDate task={task} className="hidden shrink-0 sm:inline-flex" />
+        <span className="flex w-auto shrink-0 justify-end sm:w-16">
+          <AvatarStack ids={task.assigneeIds} />
+        </span>
+      </button>
+      <MoreButton id={task.id} className="absolute inset-y-0 right-3 my-auto" />
+    </div>
   );
 }
 

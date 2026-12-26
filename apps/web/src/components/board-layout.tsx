@@ -25,6 +25,7 @@ import { rememberUndo, toastUndo } from "@/lib/undo";
 import { ColumnGlyph } from "./common";
 import { calm, EASE, Flip } from "./flip";
 import { useNewTask } from "./new-task";
+import { MoreButton, useQuickMenu } from "./quick-menu";
 import { TaskCardBody } from "./task-card";
 
 interface Props {
@@ -43,6 +44,8 @@ const GAP = 6;
 const EDGE = 36;
 const EDGE_WAIT = 350;
 const EDGE_NEXT = 900;
+/** Geseran sependek ini hanya jari yang bergetar. */
+const STILL = 10;
 const coarse = () => window.matchMedia("(pointer: coarse)").matches;
 
 const landing: DropAnimation = {
@@ -75,6 +78,7 @@ export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
   const justDragged = useRef(false);
   const finger = useRef<number | null>(null);
   const edit = useTaskEdit();
+  const menu = useQuickMenu();
 
   // Di HP papan pindah satu kolom setiap jari berhenti di tepi. Gulir yang terus mengalir membuat kartu jatuh di kolom yang salah.
   const carrying = carried !== null;
@@ -244,7 +248,12 @@ export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
         slot.current = next;
         setCarried({ id: String(event.active.id), slot: next });
       }}
-      onDragEnd={({ active: a }) => drop(String(a.id), slot.current)}
+      onDragEnd={({ active: a, activatorEvent: start, delta }) => {
+        // Dengan jari: ditahan lalu dilepas di tempat yang sama berarti minta menunya.
+        const touch = "touches" in start && Math.hypot(delta.x, delta.y) < STILL ? (start as TouchEvent).touches[0] : undefined;
+        drop(String(a.id), touch ? null : slot.current);
+        if (touch) menu.open({ kind: "tugas", id: String(a.id) }, { x: touch.clientX, y: touch.clientY });
+      }}
       onDragCancel={({ active: a }) => drop(String(a.id), null)}
     >
       <div
@@ -311,6 +320,7 @@ function Lane({
   return (
     <section
       aria-label={column.name}
+      data-kolom={column.id}
       className={cn(
         "bg-lane flex max-h-full w-[84vw] max-w-80 shrink-0 snap-center flex-col rounded-xl transition-shadow sm:w-auto sm:min-w-64 sm:flex-1",
         target && "ring-ring/45 ring-1 ring-inset",
@@ -360,6 +370,7 @@ const Card = memo(function Card({
       ref={setNodeRef}
       data-flip={task.id}
       data-tugas={task.id}
+      {...(disabled ? {} : { "data-seret": "" })}
       {...(carried ? { "data-flip-off": "" } : {})}
       {...attributes}
       {...listeners}
@@ -373,11 +384,11 @@ const Card = memo(function Card({
         else listeners?.onKeyDown?.(e);
       }}
       className={cn(
-        "bg-card hover:border-ring/50 focus-visible:ring-ring/50 shrink-0 rounded-lg border p-3 text-left shadow-xs outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-[3px]",
+        "group/tugas bg-card hover:border-ring/50 focus-visible:ring-ring/50 shrink-0 rounded-lg border p-3 text-left shadow-xs outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-[3px]",
         carried && "bg-accent/70 border-ring/40 border-dashed shadow-none *:invisible",
       )}
     >
-      <TaskCardBody task={task} />
+      <TaskCardBody task={task} action={<MoreButton id={task.id} />} />
     </div>
   );
 });

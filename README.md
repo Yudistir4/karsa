@@ -7,6 +7,7 @@ Manajemen proyek dan absensi untuk tim kecil, dipasang di server sendiri. Cara k
 - **Proyek**: papan, daftar, kalender, Gantt, dan backlog. Tugas bisa punya beberapa penanggung jawab, subtugas, lampiran, kaitan "menunggu tugas lain", dan pengulangan.
 - **Semua proyek sekaligus**: satu daftar dan satu Gantt untuk semua tugas, beban kerja tiap orang, dan jadwal mana saja yang bertabrakan.
 - **Jadwal per jam**: atur jam berapa sampai jam berapa mengerjakan tugas apa, untuk sehari atau seminggu, sendiri atau satu tim.
+- **Serba cepat**: klik kanan (atau tahan di HP) di tugas, proyek, dan jadwal mana pun, pintasan papan ketik untuk hampir semuanya (tekan `?`), dan tugas yang dihapus bisa dikembalikan selama 30 hari.
 - **Waktu**: penghitung waktu di tiap tugas, perkiraan, laporan per orang dan proyek, unduh CSV.
 - **Absensi**: masuk dan pulang untuk tim remote, di kantor, atau campuran, jenis izin dan jatah cuti yang bisa diatur, bukti izin, hari libur nasional, kalender siapa yang tidak masuk, rekap bulanan.
 - **Peran**: buat peran sendiri dan pilih aksesnya satu per satu.

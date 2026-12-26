@@ -77,7 +77,7 @@ export function FilterMenu<V extends Filters>({ view, onChange, projects = [] }:
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className={cn("px-2 has-[>svg]:px-2", !count && "text-muted-foreground")} aria-label={count ? `Saring, ${count} aktif` : "Saring"}>
+        <Button variant="ghost" size="sm" className={cn("px-2 has-[>svg]:px-2", !count && "text-muted-foreground")} aria-label={count ? `Saring, ${count} aktif` : "Saring"} aria-keyshortcuts="F" title="Saring (F)">
           <ListFilter />
           <span className="hidden sm:inline">Saring</span>
           {count > 0 && <span className="text-xs tabular-nums">{count}</span>}

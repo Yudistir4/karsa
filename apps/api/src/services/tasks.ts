@@ -138,6 +138,7 @@ export async function loadCards(ctx: Ctx, where: SQL | undefined): Promise<TaskC
     attachmentCount: fileCounts.get(t.id) ?? 0,
     blocked: done !== true && blocked.has(t.id),
     repeats: t.repeat !== null,
+    createdBy: t.createdBy,
     estimateMin: staff ? t.estimateMin : null,
     loggedMin: minutes.get(t.id) ?? 0,
   }));
@@ -179,7 +180,6 @@ export async function getTask(ctx: Ctx, taskId: string): Promise<TaskDetail> {
     ...card!,
     description: task.description,
     createdAt: task.createdAt.toISOString(),
-    createdBy: task.createdBy,
     parent: parent ? { id: parent.id, code: `${project.key}-${parent.number}`, title: parent.title } : null,
     repeat: task.repeat,
     links,

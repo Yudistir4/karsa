@@ -38,8 +38,8 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 ### Gantt, papan, dan kalender
 
 - **Digeser di mana pun, hasilnya tampil saat itu juga**, lalu dikirim berurutan (`useTaskEdit`). Data baru diambil setelah yang terakhir selesai, supaya jawaban lama tidak mengembalikan yang baru saja digeser.
-- **Yang bisa diurungkan tidak ditanya dulu.** Mengubah jadwal atau menghapus hari libur langsung jalan dan bisa diurungkan dari kabarnya. Yang tidak bisa dikembalikan selalu ditanya, dan tombolnya menyebut tindakannya.
-- **Yang baru digeser bisa diurungkan dengan Ctrl+Z** selama satu menit, juga di papan yang tidak menampilkan kabar (`lib/undo.ts`).
+- **Yang bisa diurungkan tidak ditanya dulu.** Mengubah jadwal, menghapus tugas, atau menghapus hari libur langsung jalan dan bisa diurungkan dari kabarnya. Yang tidak bisa dikembalikan selalu ditanya, dan tombolnya menyebut tindakannya.
+- **Yang baru diubah bisa diurungkan dengan Ctrl+Z** selama satu menit, berkali-kali ke belakang, juga di papan yang tidak menampilkan kabar (`lib/undo.ts`).
 - **Di tepi, garis waktu baru bergulir setelah kursor diam sebentar**, dan pelan. Kalau langsung cepat, jadwalnya terlanjur lewat sebelum dilepas.
 - **Bentrok dihitung dari semua tugas**, juga yang sedang disaring. Tugasnya menyebut apa yang didahului, dan panelnya menawarkan tanggal pengganti.
 - **Tugas tanpa tanggal tetap ada di Gantt**, di kelompok paling bawah. Mengeklik harinya memberi lama sesuai perkiraan kerjanya; akhir pekan dan hari libur dilewati.
@@ -56,6 +56,15 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Jadwal orang lain untuk proyek yang tidak bisa dibuka** tetap terlihat, tapi hanya "Terisi" tanpa nama tugasnya. Jadi orang tahu jamnya terpakai tanpa tahu untuk apa.
 - **Kotak yang sedang digeser tidak dihapus dari tempat asalnya** (`components/hour-grid.tsx`). Di layar sentuh, menghapusnya membuat browser membatalkan geserannya.
 - **Sematan proyek milik masing-masing orang**, tidak mengubah urutan menu orang lain.
+
+### Menu cepat, pintasan, dan tempat sampah
+
+- **Satu menu untuk semua layar** (`components/quick-menu.tsx`). Layar cukup menandai bendanya: `data-tugas`, `data-block`, `data-proyek`, atau `data-kolom`. Klik kanan, tombol titik tiga, dan jari yang ditahan membuka menu yang sama.
+- **Yang bisa digeser dengan jari diberi `data-seret`** dan membuka menunya sendiri saat dilepas tanpa digeser. Kalau tidak, menunya muncul di tengah geseran.
+- **Pintasan berlaku untuk tugas yang ditunjuk mouse atau yang difokus**, mana yang terakhir dipakai. Fokus yang tidak tampak di layar tidak dihitung, supaya tidak ada tugas yang berubah tanpa disangka.
+- **Tombol halaman memasang pintasannya sendiri** lewat `aria-keyshortcuts` (`components/shortcuts.tsx`), jadi menambah pintasan tidak perlu menyentuh penangkap tombolnya.
+- **Tugas yang dihapus disimpan utuh sebagai satu baris** di tabel `trash`: tugasnya, subtugasnya, komentar, waktu, dan jadwalnya. Jadi semua layar dan laporan tidak perlu tahu ada tugas yang terhapus. Yang orang atau labelnya sudah tidak ada dikembalikan tanpa itu.
+- **Yang tidak boleh menghapus tugas orang lain** hanya melihat hapusannya sendiri di tempat sampah.
 
 ### Daftar yang memanjang
 

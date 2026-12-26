@@ -58,6 +58,7 @@ import { calm } from "./flip";
 import { Segmented } from "./form";
 import { DaysOff, GanttHeader, HEADER, HeaderRange, ZOOMS, type Zoom } from "./gantt-header";
 import { RangePicker } from "./pickers";
+import { useQuickMenu } from "./quick-menu";
 import { Waiting } from "./task-card";
 
 const ZOOM_LABEL: Record<Zoom, string> = { hari: "Hari", minggu: "Minggu", bulan: "Bulan" };
@@ -144,6 +145,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
   const [stored, setStored] = useStored<{ zoom: Zoom }>("karsa-skala-gantt", { zoom: window.innerWidth < 640 ? "minggu" : "hari" });
   const zoom = stored.zoom in ZOOMS ? stored.zoom : "hari";
   const cell = ZOOMS[zoom];
+  const menu = useQuickMenu();
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const name = width > 0 && width < 640 ? 136 : 272;
@@ -410,6 +412,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
 
   const release = (done: boolean) => {
     clearTimeout(press.current?.timer);
+    const held = press.current;
     press.current = null;
     const now = dragging.current;
     if (now) {
@@ -417,7 +420,9 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
       update(null);
       const next = dragSpan(now.original, now.part, movedBy(now));
       const task = now.id === null ? undefined : byId.get(now.id);
-      if (done && task) commit(task, now.part, next);
+      // Dengan jari: ditahan lalu dilepas di tempat yang sama berarti minta menunya.
+      if (done && task && held?.touch && !movedBy(now)) menu.open({ kind: "tugas", id: task.id }, held);
+      else if (done && task) commit(task, now.part, next);
       else if (done && now.id === null) onCreate?.({ startDate: next.start, dueDate: next.end });
     }
     // Klik yang menyusul geseran bukan perintah membuka tugas.
@@ -598,7 +603,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-3 py-1.5 max-sm:gap-x-1">
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" className="h-7 pointer-coarse:h-10" onClick={() => scrollToDay(today)}>
+          <Button variant="outline" size="sm" className="h-7 pointer-coarse:h-10" aria-keyshortcuts="H" onClick={() => scrollToDay(today)}>
             Hari ini
           </Button>
           <Segmented
@@ -1047,7 +1052,7 @@ const Row = memo(function Row(props: RowProps) {
       {/* Menutupi juga garis bawah barisnya; kalau tidak, garis panah yang lewat di belakang terlihat sebagai titik. */}
       <div className="bg-background group-hover/row:bg-accent sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b pr-2 transition-colors">
         {onOpen ? (
-          <button type="button" title={task.title} onClick={() => onOpen(task.id)} className={cn(name, "focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px] focus-visible:ring-inset")}>
+          <button type="button" title={task.title} data-tugas={task.id} onClick={() => onOpen(task.id)} className={cn(name, "focus-visible:ring-ring/50 outline-none focus-visible:ring-[3px] focus-visible:ring-inset")}>
             {title}
           </button>
         ) : (
@@ -1118,6 +1123,7 @@ function BarView({ task, column, crowded, crowdNote, zoom, start, end, left, wid
         <div
           data-bar={task.id}
           data-tugas={task.id}
+          {...(canEdit ? { "data-seret": "" } : {})}
           role={onOpen ? "button" : "img"}
           tabIndex={onOpen ? 0 : undefined}
           aria-label={label}

@@ -9,6 +9,7 @@ import { Field, Section } from "@/components/form";
 import { useConfirm } from "@/components/confirm";
 import { ColorPicker } from "@/components/new-project";
 import { PageHeader } from "@/components/shell";
+import { TRASH_NOTE, TrashItems } from "@/components/trash";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -64,6 +65,9 @@ export function ProjectSettingsPage() {
                   <ClientLink project={board.project} />
                 </Section>
                 <Columns projectId={projectId} columns={board.columns} />
+                <Section title="Tempat sampah" description={TRASH_NOTE}>
+                  <TrashItems projectId={projectId} />
+                </Section>
               </>
             )}
             <Archive project={board.project} />

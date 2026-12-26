@@ -80,8 +80,8 @@ export async function taskIdOf(ctx: Ctx, ref: string): Promise<string> {
   return found?.id ?? ref;
 }
 
-/** Satu papan bisa berisi ratusan tugas. Isian yang kosong tidak ditulis, supaya tidak memenuhi ingatan asistennya. */
-export function slim<T extends TaskCard>({ position: _, ...card }: T): Partial<T> {
+/** Satu papan bisa berisi ratusan tugas. Yang kosong atau hanya dipakai layar tidak ditulis, supaya tidak memenuhi ingatan asistennya. */
+export function slim<T extends TaskCard>({ position: _, createdBy: __, ...card }: T): Partial<T> {
   const empty = (v: unknown) => v === null || v === false || v === 0 || v === "none" || (Array.isArray(v) && !v.length);
   return Object.fromEntries(Object.entries(card).filter(([, v]) => !empty(v))) as Partial<T>;
 }

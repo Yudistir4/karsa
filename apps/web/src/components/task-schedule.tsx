@@ -4,9 +4,8 @@ import { Clock } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { mediumDate, today } from "@/lib/format";
-import { span } from "@/lib/gantt";
 import { useBoard, useMe, usePersonName, useTaskBlocks } from "@/lib/queries";
-import { BlockDialog, type BlockDraft } from "./block-dialog";
+import { BlockDialog, planDraft, type BlockDraft } from "./block-dialog";
 import { UserAvatar } from "./common";
 import { Fold } from "./fold";
 
@@ -19,11 +18,6 @@ export function TaskSchedule({ task }: { task: TaskDetail }) {
   const open = useBoard(task.projectId).data?.project.archived === false;
   const [draft, setDraft] = useState<BlockDraft | null>(null);
   const coming = data?.filter((b) => b.date >= now) ?? [];
-  const dates = span(task);
-  const plan = () => {
-    const date = dates && dates.start > now ? dates.start : now;
-    setDraft({ date, start: "09:00", end: "10:00", userId: me.id, task });
-  };
   const text = (b: WorkBlock) => `${b.date === now ? "Hari ini" : mediumDate(b.date)}, ${b.start}–${b.end}`;
   if (!open && !coming.length) return null;
   return (
@@ -31,7 +25,7 @@ export function TaskSchedule({ task }: { task: TaskDetail }) {
       <div className="flex min-h-7 items-center gap-2">
         <h3 className="mr-auto text-[13px] font-semibold">Jadwal kerja</h3>
         {open && (
-          <Button variant="ghost" size="xs" className="h-7" onClick={plan}>
+          <Button variant="ghost" size="xs" className="h-7" onClick={() => setDraft(planDraft(task, me.id))}>
             <Clock /> Atur jam
           </Button>
         )}

@@ -3,6 +3,7 @@ import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { clickSlot, drawSlot, dragSlot, lanes, overlapping, SNAP, type Slot } from "@/lib/day-plan";
 import { DOT } from "./common";
+import { useQuickMenu } from "./quick-menu";
 
 /** Tinggi satu jam. */
 const HOUR = 52;
@@ -31,12 +32,15 @@ interface Props {
   /** Garis jam sekarang. */
   now: { date: string; minutes: number };
   onCreate: (column: GridColumn, slot: Slot, taskId?: string) => void;
-  onChange: (block: WorkBlock, next: Slot & { date: string; userId: string }) => void;
+  onChange: (block: WorkBlock, next: Place) => void;
   onOpen: (block: WorkBlock) => void;
   onRemove: (block: WorkBlock) => void;
   /** Daftar di samping. Isinya yang bertanda `data-task` bisa ditarik ke jamnya. */
   side?: ReactNode;
 }
+
+type Place = Slot & { date: string; userId: string };
+const same = (a: Place, b: Place) => a.start === b.start && a.end === b.end && a.date === b.date && a.userId === b.userId;
 
 type Part = "move" | "start" | "end" | "new" | "task";
 interface Drag {
@@ -68,10 +72,11 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
   const press = useRef<Press | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const suppressClick = useRef(false);
+  const menu = useQuickMenu();
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragging = useRef<Drag | null>(null);
   /** Hasil geseran, dipakai sampai data yang baru tampil. */
-  const [settled, setSettled] = useState<(Slot & { id: string; date: string; userId: string }) | null>(null);
+  const [settled, setSettled] = useState<(Place & { id: string }) | null>(null);
   useEffect(() => setSettled(null), [blocks]);
 
   const firstShown = Math.max(0, toMinutes(work.start) - 60);
@@ -188,6 +193,7 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
   };
   const release = (done: boolean) => {
     clearTimeout(press.current?.timer);
+    const held = press.current;
     press.current = null;
     const now = dragging.current;
     if (now) {
@@ -196,15 +202,18 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
       const slot = slotOf(now);
       const column = columns[columnOf(now)]!;
       if (done && slot && column.canEdit) {
-        if (now.block) move(now.block, { ...slot, date: column.date, userId: column.userId });
+        const next = { ...slot, date: column.date, userId: column.userId };
+        // Dengan jari: ditahan lalu dilepas di tempat yang sama berarti minta menunya.
+        if (now.block && held?.touch && same(now.block, next)) menu.open({ kind: "jam", block: now.block }, held);
+        else if (now.block) move(now.block, next);
         else onCreate(column, slot, now.taskId);
       }
     }
     // Klik yang menyusul geseran bukan perintah membuka jadwal.
     setTimeout(() => (suppressClick.current = false), 0);
   };
-  const move = (block: WorkBlock, next: Slot & { date: string; userId: string }) => {
-    if (block.start === next.start && block.end === next.end && block.date === next.date && block.userId === next.userId) return;
+  const move = (block: WorkBlock, next: Place) => {
+    if (same(block, next)) return;
     setSettled({ id: block.id, ...next });
     onChange(block, next);
   };
@@ -360,6 +369,7 @@ function Block({ block, lane, of, clash, movable, lifted }: BlockProps) {
       role="button"
       tabIndex={0}
       data-block={block.id}
+      {...(movable ? { "data-seret": "" } : {})}
       aria-label={`${time}, ${task.title}, ${task.projectName}${clash ? ", bertumpuk" : ""}${task.done ? ", selesai" : ""}`}
       aria-description={movable ? "Panah atas atau bawah menggeser 15 menit, Shift dan panah mengubah lamanya, Delete menghapus" : undefined}
       title={`${time} ${task.title}`}

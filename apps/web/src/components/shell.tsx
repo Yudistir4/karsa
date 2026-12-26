@@ -1,4 +1,3 @@
-import type { Permission } from "@karsa/shared";
 import { Link, Outlet, useParams, useRouterState } from "@tanstack/react-router";
 import { cn } from "cn";
 import {
@@ -23,16 +22,14 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { usePin } from "@/hooks/use-pin";
 import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
-import { undoLast } from "@/lib/undo";
 import { api } from "@/lib/api";
 import { can, isStaff, useAppState, useLeaves, useLiveUpdates, useMe, useNotifications, useProjects } from "@/lib/queries";
 import { useTheme } from "@/lib/theme";
@@ -40,7 +37,9 @@ import { DOT, UserAvatar } from "./common";
 import { ConfirmProvider } from "./confirm";
 import { NewProjectDialog } from "./new-project";
 import { NewTaskProvider, useNewTask } from "./new-task";
+import { QuickMenuProvider } from "./quick-menu";
 import { SearchDialog } from "./search-dialog";
+import { Shortcuts } from "./shortcuts";
 import { TaskPanel } from "./task-panel";
 import { TASK_PAGES } from "./task-scope";
 import { TimerBar, TimerPill } from "./time";
@@ -74,111 +73,45 @@ export function Shell() {
     <SidebarContext value={sidebar}>
       <ConfirmProvider>
         <NewTaskProvider>
-          <Shortcuts openSearch={openSearch} help={help} setHelp={setHelp} />
-          <a
-            href="#isi"
-            className="bg-primary text-primary-foreground sr-only z-50 rounded-md px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
-          >
-            Langsung ke isi
-          </a>
-          <div className="flex h-dvh flex-col md:flex-row">
-            <aside
-              inert={hidden}
-              className={cn("hidden shrink-0 justify-end overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.2,0,0,1)] md:flex", hidden ? "w-2" : "w-58")}
+          <QuickMenuProvider>
+            <Shortcuts openSearch={openSearch} toggleSidebar={sidebar.toggle} help={help} setHelp={setHelp} />
+            <a
+              href="#isi"
+              className="bg-primary text-primary-foreground sr-only z-50 rounded-md px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
             >
-              <div className="flex w-58 shrink-0">
-                <SidebarBody openSearch={openSearch} />
-              </div>
-            </aside>
-            <main id="isi" className="flex min-h-0 min-w-0 flex-1 flex-col md:py-2 md:pr-2">
-              <div className="lembar bg-background flex min-h-0 flex-1 flex-col overflow-hidden md:rounded-xl md:border">
-                <Outlet />
-              </div>
-            </main>
-            <TimerBar />
-            <BottomNav />
-          </div>
-          <Sheet open={menu} onOpenChange={setMenu}>
-            <SheetContent side="left" showCloseButton={false} className="bg-sidebar w-72 gap-0 p-0">
-              <SheetTitle className="sr-only">Menu</SheetTitle>
-              <SheetDescription className="sr-only">Halaman dan daftar proyek</SheetDescription>
-              <SidebarBody openSearch={openSearch} onNavigate={() => setMenu(false)} />
-            </SheetContent>
-          </Sheet>
-          <TaskPanel taskId={panel.taskId} onOpen={panel.open} onClose={panel.close} />
-          <SearchDialog open={searching} onOpenChange={setSearching} openHelp={() => setHelp(true)} newProject={() => setNewProject(true)} />
-          <NewProjectDialog open={newProject} onOpenChange={setNewProject} />
+              Langsung ke isi
+            </a>
+            <div className="flex h-dvh flex-col md:flex-row">
+              <aside
+                inert={hidden}
+                className={cn("hidden shrink-0 justify-end overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.2,0,0,1)] md:flex", hidden ? "w-2" : "w-58")}
+              >
+                <div className="flex w-58 shrink-0">
+                  <SidebarBody openSearch={openSearch} />
+                </div>
+              </aside>
+              <main id="isi" className="flex min-h-0 min-w-0 flex-1 flex-col md:py-2 md:pr-2">
+                <div className="lembar bg-background flex min-h-0 flex-1 flex-col overflow-hidden md:rounded-xl md:border">
+                  <Outlet />
+                </div>
+              </main>
+              <TimerBar />
+              <BottomNav />
+            </div>
+            <Sheet open={menu} onOpenChange={setMenu}>
+              <SheetContent side="left" showCloseButton={false} className="bg-sidebar w-72 gap-0 p-0">
+                <SheetTitle className="sr-only">Menu</SheetTitle>
+                <SheetDescription className="sr-only">Halaman dan daftar proyek</SheetDescription>
+                <SidebarBody openSearch={openSearch} onNavigate={() => setMenu(false)} />
+              </SheetContent>
+            </Sheet>
+            <TaskPanel taskId={panel.taskId} onOpen={panel.open} onClose={panel.close} />
+            <SearchDialog open={searching} onOpenChange={setSearching} openHelp={() => setHelp(true)} newProject={() => setNewProject(true)} />
+            <NewProjectDialog open={newProject} onOpenChange={setNewProject} />
+          </QuickMenuProvider>
         </NewTaskProvider>
       </ConfirmProvider>
     </SidebarContext>
-  );
-}
-
-const SHORTCUTS: [keys: string[], what: string, permission?: Permission][] = [
-  [["Ctrl", "K"], "Cari tugas, proyek, atau halaman"],
-  [["C"], "Buat tugas baru", "tasks.edit"],
-  [["Ctrl", "Z"], "Urungkan kartu atau jadwal yang baru digeser", "tasks.edit"],
-  [["?"], "Buka daftar ini"],
-  [["Esc"], "Tutup panel atau jendela"],
-  [["Spasi"], "Di papan: angkat kartu, geser dengan panah, Spasi lagi untuk menaruh", "tasks.edit"],
-  [["←", "→"], "Di Gantt: majukan atau mundurkan jadwal sehari", "tasks.edit"],
-  [["Shift", "→"], "Di Gantt: ubah tenggatnya saja", "tasks.edit"],
-  [["Ctrl", "Enter"], "Kirim komentar atau simpan tugas baru", "comments.write"],
-];
-
-/** Ctrl+K mencari, C membuat tugas, Ctrl+Z mengurungkan, tanda tanya membuka daftar pintasannya. */
-function Shortcuts({ openSearch, help, setHelp }: { openSearch: () => void; help: boolean; setHelp: (open: boolean) => void }) {
-  const newTask = useNewTask();
-  const me = useMe();
-  const { projectId } = useParams({ strict: false });
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase();
-      if (key === "k" && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        openSearch();
-        return;
-      }
-      const target = e.target as HTMLElement;
-      const typing = target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
-      const undo = key === "z" && (e.ctrlKey || e.metaKey) && !e.shiftKey;
-      if (typing || e.altKey || (!undo && ((key !== "c" && key !== "?") || e.ctrlKey || e.metaKey))) return;
-      if (document.querySelector("[role=dialog],[role=alertdialog],[role=menu]")) return;
-      if (undo) {
-        if (undoLast()) e.preventDefault();
-        return;
-      }
-      if (key === "?") return setHelp(true);
-      if (!can(me, "tasks.edit")) return;
-      e.preventDefault();
-      newTask(projectId ? { projectId } : {});
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-  return (
-    <Dialog open={help} onOpenChange={setHelp}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Pintasan papan ketik</DialogTitle>
-          <DialogDescription className="sr-only">Tombol yang bisa dipakai tanpa mouse</DialogDescription>
-        </DialogHeader>
-        <dl className="divide-y text-[13px]">
-          {SHORTCUTS.filter(([, , permission]) => !permission || can(me, permission)).map(([keys, what]) => (
-            <div key={what} className="flex items-baseline gap-4 py-2">
-              <dt className="flex w-24 shrink-0 gap-1">
-                {keys.map((k) => (
-                  <kbd key={k} className="bg-muted rounded border px-1.5 py-0.5 font-sans text-xs">
-                    {k}
-                  </kbd>
-                ))}
-              </dt>
-              <dd className="text-pretty">{what}</dd>
-            </div>
-          ))}
-        </dl>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -192,7 +125,7 @@ export function PageHeader({ title, children, ownSearch }: HeaderProps) {
   const { toggle, openSearch } = useContext(SidebarContext);
   return (
     <header className="flex h-12 shrink-0 items-center gap-1.5 border-b px-4 md:h-12 md:px-3 pointer-coarse:h-14">
-      <Button variant="ghost" size="icon-sm" className="text-muted-foreground hidden md:inline-flex" aria-label="Buka atau tutup menu samping" onClick={toggle}>
+      <Button variant="ghost" size="icon-sm" className="text-muted-foreground hidden md:inline-flex" aria-label="Buka atau tutup menu samping" title="Menu samping ([)" onClick={toggle}>
         <PanelLeft />
       </Button>
       <h1 className="min-w-0 truncate text-[15px] font-semibold md:text-[13px]">{title}</h1>
@@ -253,7 +186,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
     }
   };
   const projectLink = (p: (typeof projects)[number]) => (
-    <div key={p.id} className="group/proyek relative">
+    <div key={p.id} data-proyek={p.id} className="group/proyek relative">
       <Link to="/proyek/$projectId" params={{ projectId: p.id }} className={cn(item, "pr-8 pointer-coarse:pr-11")} activeProps={activeItem}>
         <span className={cn("mx-1 size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
         <span className="truncate">{p.name}</span>

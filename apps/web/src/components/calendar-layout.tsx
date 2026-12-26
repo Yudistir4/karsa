@@ -27,7 +27,7 @@ import { useNewTask } from "./new-task";
 export function MonthNav({ month, onChange, max }: { month: string; onChange: (month: string) => void; max?: string }) {
   return (
     <div className="flex items-center gap-1">
-      <Button variant="ghost" size="icon-sm" aria-label="Bulan sebelumnya" onClick={() => onChange(shiftMonth(month, -1))}>
+      <Button variant="ghost" size="icon-sm" aria-label="Bulan sebelumnya" aria-keyshortcuts="ArrowLeft" onClick={() => onChange(shiftMonth(month, -1))}>
         <ChevronLeft />
       </Button>
       <span className="min-w-32 text-center text-[13px] font-medium">{monthName(month)}</span>
@@ -35,6 +35,7 @@ export function MonthNav({ month, onChange, max }: { month: string; onChange: (m
         variant="ghost"
         size="icon-sm"
         aria-label="Bulan berikutnya"
+        aria-keyshortcuts="ArrowRight"
         disabled={max !== undefined && month >= max}
         onClick={() => onChange(shiftMonth(month, 1))}
       >
@@ -152,6 +153,7 @@ export function CalendarLayout({
             variant="outline"
             size="sm"
             className="h-7 pointer-coarse:h-10"
+            aria-keyshortcuts="H"
             onClick={() => {
               setMonth(now.slice(0, 7));
               setJump((n) => n + 1);

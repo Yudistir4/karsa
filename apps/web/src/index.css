@@ -246,3 +246,23 @@ html:active-view-transition-type(pindah-halaman) {
 @utility kerangka {
   animation: kerangka 200ms 250ms ease-out backwards;
 }
+
+/* Selama ada kotak terbuka, halaman di belakangnya tidak bisa ditekan. Kabar di pojok layar tetap bisa. */
+[data-sonner-toast] {
+  pointer-events: auto;
+}
+
+/* Tugas yang menunya atau isiannya sedang terbuka, supaya jelas pilihannya untuk tugas yang mana. */
+[data-ditunjuk]:not([data-tombol]) {
+  outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
+  outline-offset: -2px;
+}
+/* Ditahan dengan jari berarti membuka menu, bukan memilih tulisannya. */
+@media (pointer: coarse) {
+  [data-tugas],
+  [data-proyek],
+  [data-block] {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}

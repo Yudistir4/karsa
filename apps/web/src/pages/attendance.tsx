@@ -224,7 +224,7 @@ function TeamToday({ onCorrect }: TeamProps) {
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-3 py-2">
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon-sm" aria-label="Hari sebelumnya" onClick={() => setDate(addDays(date, -1))}>
+          <Button variant="ghost" size="icon-sm" aria-label="Hari sebelumnya" aria-keyshortcuts="ArrowLeft" onClick={() => setDate(addDays(date, -1))}>
             <ChevronLeft />
           </Button>
           <DatePicker value={date} max={now} clearable={false} onChange={(d) => d && setDate(d)}>
@@ -232,7 +232,7 @@ function TeamToday({ onCorrect }: TeamProps) {
               <CalendarDays /> {date === now ? "Hari ini" : mediumDate(date)}
             </Button>
           </DatePicker>
-          <Button variant="ghost" size="icon-sm" aria-label="Hari berikutnya" disabled={date >= now} onClick={() => setDate(addDays(date, 1))}>
+          <Button variant="ghost" size="icon-sm" aria-label="Hari berikutnya" aria-keyshortcuts="ArrowRight" disabled={date >= now} onClick={() => setDate(addDays(date, 1))}>
             <ChevronRight />
           </Button>
         </div>

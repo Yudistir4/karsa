@@ -142,7 +142,7 @@ export function SchedulePage() {
       </PageHeader>
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b px-2 py-1.5 sm:px-3">
         <div className="flex items-center">
-          <Button variant="ghost" size="icon-sm" aria-label={mode === "minggu" ? "Minggu sebelumnya" : "Hari sebelumnya"} onClick={() => go({ tanggal: addDays(date, -step) })}>
+          <Button variant="ghost" size="icon-sm" aria-label={mode === "minggu" ? "Minggu sebelumnya" : "Hari sebelumnya"} aria-keyshortcuts="ArrowLeft" onClick={() => go({ tanggal: addDays(date, -step) })}>
             <ChevronLeft />
           </Button>
           <DatePicker value={date} clearable={false} onChange={(next) => next && go({ tanggal: next })}>
@@ -150,12 +150,12 @@ export function SchedulePage() {
               {heading}
             </Button>
           </DatePicker>
-          <Button variant="ghost" size="icon-sm" aria-label={mode === "minggu" ? "Minggu berikutnya" : "Hari berikutnya"} onClick={() => go({ tanggal: addDays(date, step) })}>
+          <Button variant="ghost" size="icon-sm" aria-label={mode === "minggu" ? "Minggu berikutnya" : "Hari berikutnya"} aria-keyshortcuts="ArrowRight" onClick={() => go({ tanggal: addDays(date, step) })}>
             <ChevronRight />
           </Button>
         </div>
         {(now < from || now > to) && (
-          <Button variant="outline" size="sm" className="h-7 pointer-coarse:h-10" onClick={() => go({ tanggal: now })}>
+          <Button variant="outline" size="sm" className="h-7 pointer-coarse:h-10" aria-keyshortcuts="H" onClick={() => go({ tanggal: now })}>
             Hari ini
           </Button>
         )}
@@ -270,6 +270,7 @@ function Waiting({ tasks, week, onPlace }: { tasks: MyTask[]; week: boolean; onP
             <button
               type="button"
               data-task={t.id}
+              data-tugas={t.id}
               data-title={t.title}
               data-length={lengthOf(t)}
               onClick={() => onPlace(t)}

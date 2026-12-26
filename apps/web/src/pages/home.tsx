@@ -141,7 +141,7 @@ function Upcoming() {
       {open && <p className="text-muted-foreground mt-0.5 text-[13px]">{urgency(open)}</p>}
       {!next && <Skeleton className="mt-3 h-20 rounded-xl" />}
       {next && next.length > 0 && (
-        <div className="mt-3 overflow-hidden rounded-xl border [&>button:last-child]:border-b-0">
+        <div className="mt-3 overflow-hidden rounded-xl border [&>:last-child>button]:border-b-0">
           {next.map((t) => (
             <TaskRow key={t.id} task={t} note={t.projectName} onOpen={panel.open} />
           ))}
@@ -194,7 +194,7 @@ function Projects() {
             <ul className="mt-3 divide-y overflow-hidden rounded-xl border">
               {some.map((p) => (
                 <li key={p.id}>
-                  <div className="hover:bg-accent/60 has-[a:focus-visible]:bg-accent relative flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:py-2">
+                  <div data-proyek={p.id} className="hover:bg-accent/60 has-[a:focus-visible]:bg-accent relative flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:py-2">
                     <span className={cn("size-2 shrink-0 rounded-full", DOT[p.color])} aria-hidden />
                     <Link
                       to="/proyek/$projectId"
@@ -255,7 +255,7 @@ function Recent() {
                 <UserAvatar id={a.userId} name={nameOf(a.userId)} className="mt-0.5" />
                 <div className="min-w-0 flex-1">
                   {a.taskId ? (
-                    <button type="button" onClick={() => panel.open(a.taskId!)} className="block w-full text-left hover:underline">
+                    <button type="button" data-tugas={a.taskId} onClick={() => panel.open(a.taskId!)} className="block w-full text-left hover:underline">
                       {line(a)}
                     </button>
                   ) : (

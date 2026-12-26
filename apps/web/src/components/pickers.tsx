@@ -2,13 +2,13 @@ import { LABEL_COLORS, monthDays, PRIORITIES, readCalendar, type Column, type La
 import { cn } from "cn";
 import { Check, Plus, X } from "lucide-react";
 import { defaultFilter } from "cmdk";
-import { useMemo, useRef, useState, type ReactElement } from "react";
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { id as indonesian } from "react-day-picker/locale/id";
 import { toast } from "sonner";
 import { Calendar } from "@/components/ui/calendar";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { api } from "@/lib/api";
 import { dateRange, PRIORITY_LABEL } from "@/lib/format";
 import { isStaff, useHolidays, useLabels, useMe, usePeople, useSend, useSettings } from "@/lib/queries";
@@ -19,113 +19,109 @@ interface PickerProps {
   children: ReactElement;
   align?: "start" | "end";
 }
+interface OneProps<T> {
+  value: T;
+  onPick: (value: T) => void;
+}
 
 const BACKLOG = "backlog";
 
-export function ColumnPicker({
-  columns,
+export function ColumnList({ columns, value, onPick }: OneProps<string | null> & { columns: Column[] }) {
+  return (
+    <Command defaultValue={value ?? BACKLOG}>
+      <CommandList>
+        <CommandGroup>
+          {columns.map((c) => (
+            <CommandItem key={c.id} value={c.id} keywords={[c.name]} onSelect={() => onPick(c.id)}>
+              <ColumnGlyph icon={c.icon} />
+              {c.name}
+              {value === c.id && <Check className="ml-auto" />}
+            </CommandItem>
+          ))}
+          <CommandItem value={BACKLOG} onSelect={() => onPick(null)}>
+            <ColumnGlyph icon="pause" />
+            Backlog
+            {value === null && <Check className="ml-auto" />}
+          </CommandItem>
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+}
+
+export function PriorityList({ value, onPick }: OneProps<Priority>) {
+  return (
+    <Command defaultValue={value}>
+      <CommandList>
+        <CommandGroup>
+          {PRIORITIES.map((p) => (
+            <CommandItem key={p} value={p} onSelect={() => onPick(p)}>
+              <PriorityIcon priority={p} />
+              {PRIORITY_LABEL[p]}
+              {value === p && <Check className="ml-auto" />}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+}
+
+/** Satu pilihan lalu tertutup. */
+function OnePicker<T>({
   value,
   onChange,
   children,
   align = "start",
-}: PickerProps & { columns: Column[]; value: string | null; onChange: (id: string | null) => void }) {
+  className,
+  list,
+}: PickerProps & { value: T; onChange: (value: T) => void; className: string; list: (props: OneProps<T>) => ReactNode }) {
   const [open, setOpen] = useState(false);
-  const pick = (id: string | null) => {
-    setOpen(false);
-    if (id !== value) onChange(id);
-  };
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={align} className="w-52 p-0">
-        <Command defaultValue={value ?? BACKLOG}>
-          <CommandList>
-            <CommandGroup>
-              {columns.map((c) => (
-                <CommandItem key={c.id} value={c.id} keywords={[c.name]} onSelect={() => pick(c.id)}>
-                  <ColumnGlyph icon={c.icon} />
-                  {c.name}
-                  {value === c.id && <Check className="ml-auto" />}
-                </CommandItem>
-              ))}
-              <CommandItem value={BACKLOG} onSelect={() => pick(null)}>
-                <ColumnGlyph icon="pause" />
-                Backlog
-                {value === null && <Check className="ml-auto" />}
-              </CommandItem>
-            </CommandGroup>
-          </CommandList>
-        </Command>
+      <PopoverContent align={align} className={cn("p-0", className)}>
+        {list({
+          value,
+          onPick: (next) => {
+            setOpen(false);
+            if (next !== value) onChange(next);
+          },
+        })}
       </PopoverContent>
     </Popover>
   );
 }
 
-export function PriorityPicker({
-  value,
-  onChange,
-  children,
-  align = "start",
-}: PickerProps & { value: Priority; onChange: (value: Priority) => void }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={align} className="w-48 p-0">
-        <Command defaultValue={value}>
-          <CommandList>
-            <CommandGroup>
-              {PRIORITIES.map((p) => (
-                <CommandItem
-                  key={p}
-                  value={p}
-                  onSelect={() => {
-                    setOpen(false);
-                    if (p !== value) onChange(p);
-                  }}
-                >
-                  <PriorityIcon priority={p} />
-                  {PRIORITY_LABEL[p]}
-                  {value === p && <Check className="ml-auto" />}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
-  );
-}
+export const ColumnPicker = ({ columns, ...props }: PickerProps & { columns: Column[]; value: string | null; onChange: (id: string | null) => void }) => (
+  <OnePicker className="w-52" list={(one) => <ColumnList columns={columns} {...one} />} {...props} />
+);
+export const PriorityPicker = (props: PickerProps & { value: Priority; onChange: (value: Priority) => void }) => (
+  <OnePicker className="w-48" list={(one) => <PriorityList {...one} />} {...props} />
+);
 
 /** Satu ketukan di daftar. Yang dikirim ke server ini, bukan daftar penuhnya, supaya pilihan orang lain tidak ikut tertimpa. */
 export interface ListChange {
   add: string[];
   remove: string[];
 }
-interface ManyPickerProps extends PickerProps {
+interface ManyProps {
   value: string[];
   onChange: (ids: string[], change: ListChange) => void;
 }
 
 /** Pilihan selama daftarnya terbuka. Disimpan di sini, karena `value` baru berubah setelah server menjawab. */
-function useSelection(value: string[], onChange: ManyPickerProps["onChange"]) {
-  const saved = useRef(value);
-  saved.current = value;
-  const picked = useRef<string[] | null>(null);
-  const [shown, setShown] = useState<string[] | null>(null);
-  const set = (next: string[] | null) => {
-    picked.current = next;
-    setShown(next);
-  };
+function useSelection(value: string[], onChange: ManyProps["onChange"]) {
+  const picked = useRef(value);
+  const [chosen, setChosen] = useState(value);
   return {
-    chosen: shown ?? value,
-    follow: (open: boolean) => set(open ? saved.current : null),
+    chosen,
     toggle: (id: string) => {
-      const now = picked.current ?? saved.current;
+      const now = picked.current;
       const on = now.includes(id);
-      const next = on ? now.filter((x) => x !== id) : [...now, id];
-      if (picked.current) set(next);
-      onChange(next, on ? { add: [], remove: [id] } : { add: [id], remove: [] });
+      picked.current = on ? now.filter((x) => x !== id) : [...now, id];
+      setChosen(picked.current);
+      onChange(picked.current, on ? { add: [], remove: [id] } : { add: [id], remove: [] });
     },
   };
 }
@@ -133,46 +129,36 @@ function useSelection(value: string[], onChange: ManyPickerProps["onChange"]) {
 /** Cocokkan dengan namanya saja. Bawaannya ikut mencari di `value`, yang di sini berupa id acak. */
 const byName: typeof defaultFilter = (_, search, keywords) => defaultFilter((keywords ?? []).join(" "), search.trim());
 
-export function AssigneePicker({
-  value,
-  onChange,
-  children,
-  align = "start",
-  allowed,
-}: ManyPickerProps & {
+interface PeopleProps extends ManyProps {
   /** Yang bisa membuka proyeknya. */
   allowed: string[] | undefined;
-}) {
+}
+export function AssigneeList({ value, onChange, allowed }: PeopleProps) {
   const { data: people = [] } = usePeople();
-  const { chosen, follow, toggle } = useSelection(value, onChange);
+  const { chosen, toggle } = useSelection(value, onChange);
   const choices = people.filter((p) => allowed?.includes(p.id) || chosen.includes(p.id));
   return (
-    <Popover onOpenChange={follow}>
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={align} className="w-60 p-0">
-        <Command filter={byName}>
-          <CommandInput placeholder="Cari orang" />
-          <CommandList>
-            <CommandEmpty>Tidak ada yang cocok</CommandEmpty>
-            <CommandGroup>
-              {choices.map((p) => (
-                <CommandItem key={p.id} value={p.id} keywords={[p.name]} onSelect={() => toggle(p.id)}>
-                  <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />
-                  <span className="truncate">{p.name}</span>
-                  {chosen.includes(p.id) && <Check className="ml-auto" />}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+    <Command filter={byName}>
+      <CommandInput placeholder="Cari orang" />
+      <CommandList>
+        <CommandEmpty>Tidak ada yang cocok</CommandEmpty>
+        <CommandGroup>
+          {choices.map((p) => (
+            <CommandItem key={p.id} value={p.id} keywords={[p.name]} onSelect={() => toggle(p.id)}>
+              <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />
+              <span className="truncate">{p.name}</span>
+              {chosen.includes(p.id) && <Check className="ml-auto" />}
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      </CommandList>
+    </Command>
   );
 }
 
-export function LabelPicker({ value, onChange, children, align = "start" }: ManyPickerProps) {
+export function LabelList({ value, onChange }: ManyProps) {
   const { data: labels = [] } = useLabels();
-  const { chosen, follow, toggle } = useSelection(value, onChange);
+  const { chosen, toggle } = useSelection(value, onChange);
   const [query, setQuery] = useState("");
   const create = useSend(
     (input: { name: string; color: LabelColor }) => api.post<{ id: string }>("/labels", input),
@@ -180,53 +166,68 @@ export function LabelPicker({ value, onChange, children, align = "start" }: Many
   );
   const name = query.trim();
   const exists = labels.some((l) => l.name.toLowerCase() === name.toLowerCase());
+  const make = async () => {
+    // Bukan lewat onSuccess: itu tidak dipanggil kalau daftarnya keburu ditutup, dan labelnya jadi tidak terpasang.
+    const label = await create.mutateAsync({ name, color: LABEL_COLORS[labels.length % LABEL_COLORS.length]! }).catch(() => null);
+    if (!label) return;
+    toggle(label.id);
+    setQuery("");
+  };
   return (
-    <Popover
-      onOpenChange={(open) => {
-        follow(open);
-        if (!open) setQuery("");
-      }}
-    >
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent align={align} className="w-60 p-0">
-        <Command filter={byName}>
-          <CommandInput placeholder="Cari atau buat label" value={query} onValueChange={setQuery} />
-          <CommandList>
-            {!labels.length && !name && (
-              <p className="text-muted-foreground px-3 py-5 text-center text-[13px]">Ketik nama untuk membuat label pertama</p>
-            )}
-            <CommandGroup>
-              {labels.map((l) => (
-                <CommandItem key={l.id} value={l.id} keywords={[l.name]} onSelect={() => toggle(l.id)}>
-                  <span className={cn("size-2 rounded-full", DOT[l.color])} />
-                  {l.name}
-                  {chosen.includes(l.id) && <Check className="ml-auto" />}
-                </CommandItem>
-              ))}
-              {name && !exists && (
-                <CommandItem
-                  value={`buat-${name}`}
-                  keywords={[name]}
-                  disabled={create.isPending}
-                  onSelect={() =>
-                    create.mutate(
-                      { name, color: LABEL_COLORS[labels.length % LABEL_COLORS.length]! },
-                      {
-                        onSuccess: (label) => {
-                          toggle(label.id);
-                          setQuery("");
-                        },
-                      },
-                    )
-                  }
-                >
-                  <Plus />
-                  Buat label “{name}”
-                </CommandItem>
-              )}
-            </CommandGroup>
-          </CommandList>
-        </Command>
+    <Command filter={byName}>
+      <CommandInput placeholder="Cari atau buat label" value={query} onValueChange={setQuery} />
+      <CommandList>
+        {!labels.length && !name && (
+          <p className="text-muted-foreground px-3 py-5 text-center text-[13px]">Ketik nama untuk membuat label pertama</p>
+        )}
+        <CommandGroup>
+          {labels.map((l) => (
+            <CommandItem key={l.id} value={l.id} keywords={[l.name]} onSelect={() => toggle(l.id)}>
+              <span className={cn("size-2 rounded-full", DOT[l.color])} />
+              {l.name}
+              {chosen.includes(l.id) && <Check className="ml-auto" />}
+            </CommandItem>
+          ))}
+          {name && !exists && (
+            <CommandItem value={`buat-${name}`} keywords={[name]} disabled={create.isPending} onSelect={() => void make()}>
+              <Plus />
+              Buat label “{name}”
+            </CommandItem>
+          )}
+        </CommandGroup>
+      </CommandList>
+    </Command>
+  );
+}
+
+/** Boleh lebih dari satu, jadi daftarnya tetap terbuka. */
+const ManyPicker = ({ children, align = "start", list }: PickerProps & { list: ReactNode }) => (
+  <Popover>
+    <PopoverTrigger asChild>{children}</PopoverTrigger>
+    <PopoverContent align={align} className="w-60 p-0">
+      {list}
+    </PopoverContent>
+  </Popover>
+);
+export const AssigneePicker = ({ children, align, ...props }: PickerProps & PeopleProps) => (
+  <ManyPicker {...(align ? { align } : {})} list={<AssigneeList {...props} />}>
+    {children}
+  </ManyPicker>
+);
+export const LabelPicker = ({ children, align, ...props }: PickerProps & ManyProps) => (
+  <ManyPicker {...(align ? { align } : {})} list={<LabelList {...props} />}>
+    {children}
+  </ManyPicker>
+);
+
+/** Pemilih yang sama tanpa tombol pembuka: muncul di satu titik layar. Modal, supaya aman juga di atas panel yang sedang terbuka. */
+export function PickerAt({ at, onClose, className, label, children }: { at: { x: number; y: number }; onClose: () => void; className?: string; label: string; children: ReactNode }) {
+  const point = useRef({ getBoundingClientRect: () => new DOMRect(at.x, at.y, 0, 0) });
+  return (
+    <Popover open modal onOpenChange={(open) => !open && onClose()}>
+      <PopoverAnchor virtualRef={point} />
+      <PopoverContent align="start" data-titik aria-label={label} className={cn("w-60 p-0", className)}>
+        {children}
       </PopoverContent>
     </Popover>
   );
@@ -332,59 +333,55 @@ export function RangePicker({
   );
 }
 
-export function DatePicker({
-  value,
-  onChange,
-  children,
-  align = "start",
-  min,
-  max,
-  clearable = true,
-}: PickerProps & {
+interface DateProps {
   value: string | null;
-  onChange: (date: string | null) => void;
   min?: string | null;
   max?: string | null;
   clearable?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [month, setMonth] = useState(() => new Date());
+}
+export function DateList({ value, onPick, min, max, clearable = true }: DateProps & { onPick: (date: string | null) => void }) {
+  const [month, setMonth] = useState(() => (value ? toLocal(value) : new Date()));
   const workdays = useWorkdays();
-  const pick = (date: string | null) => {
-    setOpen(false);
-    if (date !== value) onChange(date);
-  };
   const outside = [...(min ? [{ before: toLocal(min) }] : []), ...(max ? [{ after: toLocal(max) }] : [])];
   return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) setMonth(value ? toLocal(value) : new Date());
-      }}
-    >
+    <>
+      <Calendar
+        mode="single"
+        locale={indonesian}
+        weekStartsOn={1}
+        autoFocus
+        month={month}
+        onMonthChange={setMonth}
+        {...daysOff(workdays)}
+        {...(value ? { selected: toLocal(value) } : {})}
+        disabled={outside}
+        onSelect={(at: Date | undefined) => onPick(at ? fromLocal(at) : value)}
+      />
+      <HolidayNames month={month} workdays={workdays} />
+      {clearable && value && (
+        <div className="border-t p-1.5">
+          <Button variant="ghost" size="sm" className="w-full" onClick={() => onPick(null)}>
+            <X /> Hapus tanggal
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function DatePicker({ onChange, children, align = "start", ...props }: PickerProps & DateProps & { onChange: (date: string | null) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       <PopoverContent align={align} className="w-auto p-0" onOpenAutoFocus={keepFocus}>
-        <Calendar
-          mode="single"
-          locale={indonesian}
-          weekStartsOn={1}
-          autoFocus
-          month={month}
-          onMonthChange={setMonth}
-          {...daysOff(workdays)}
-          {...(value ? { selected: toLocal(value) } : {})}
-          disabled={outside}
-          onSelect={(at: Date | undefined) => pick(at ? fromLocal(at) : value)}
+        <DateList
+          {...props}
+          onPick={(date) => {
+            setOpen(false);
+            if (date !== props.value) onChange(date);
+          }}
         />
-        <HolidayNames month={month} workdays={workdays} />
-        {clearable && value && (
-          <div className="border-t p-1.5">
-            <Button variant="ghost" size="sm" className="w-full" onClick={() => pick(null)}>
-              <X /> Hapus tanggal
-            </Button>
-          </div>
-        )}
       </PopoverContent>
     </Popover>
   );

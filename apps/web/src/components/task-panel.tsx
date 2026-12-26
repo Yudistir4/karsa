@@ -1,23 +1,14 @@
-import { activityKind, formatDuration, HISTORY_LIMIT, mergeActivities, type Activity, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
+import { activityKind, HISTORY_LIMIT, mergeActivities, type Activity, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
 import { cn } from "cn";
 import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, MessageSquare, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { taskUrl } from "@/hooks/use-task-actions";
 import { api, ApiError } from "@/lib/api";
 import { ago, PRIORITY_LABEL, shortDate } from "@/lib/format";
+import { below, MOD } from "@/lib/keys";
 import { forgetTask, rememberTask } from "@/lib/remembered";
 import { can, isStaff, TASK_KEYS, useBoard, useMe, usePeople, usePersonName, useSend, useTask, useTaskEdit } from "@/lib/queries";
 import { Attachments } from "./attachments";
@@ -28,6 +19,7 @@ import { Fold, isLong, LongText } from "./fold";
 import { copyText, Segmented } from "./form";
 import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker, type ListChange } from "./pickers";
 import { PropertyButton } from "./property-button";
+import { useQuickMenu } from "./quick-menu";
 import { RepeatField } from "./repeat-field";
 import { DueDate, TaskLabels } from "./task-card";
 import { TaskLinks } from "./task-links";
@@ -44,6 +36,7 @@ export function TaskPanel({ taskId, onClose, onOpen }: { taskId: string | undefi
       <SheetContent
         showCloseButton={false}
         back={false}
+        data-panel-tugas
         // Fokus ke panelnya, bukan ke tombol pertama yang kebetulan "Salin link".
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -61,7 +54,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   const me = useMe();
   const { data: task, error, refetch } = useTask(id);
   const { data: board } = useBoard(task?.projectId);
-  const [confirming, setConfirming] = useState(false);
+  const menu = useQuickMenu();
   const [tab, setTab] = useState<DiscussionTab>("komentar");
   const discussion = useRef<HTMLDivElement>(null);
   // Untuk "Terakhir dibuka" di pencarian. Yang sudah dihapus tidak ditawarkan lagi.
@@ -75,18 +68,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   /** `show`: yang langsung terlihat di semua layar sebelum server menjawab. */
   const update = (input: UpdateTaskInput, show: Partial<TaskCard> = {}) =>
     edit.mutate({ id, show, send: () => api.patch(`/tasks/${id}`, input) });
-  // Panelnya ditutup sebelum data disegarkan, supaya tugas yang baru dihapus tidak sempat tampil sebagai galat.
-  const remove = useSend(
-    async () => {
-      await api.delete(`/tasks/${id}`);
-      forgetTask(me.id, id);
-      onClose();
-    },
-    TASK_KEYS,
-    "Tugas dihapus",
-  );
   const canEdit = can(me, "tasks.edit") && board !== undefined && !board.project.archived;
-  const loggedMin = task ? [task, ...task.subtasks].reduce((sum, t) => sum + t.loggedMin, 0) : 0;
 
   return (
     <>
@@ -118,23 +100,21 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             size="icon-sm"
             aria-label="Salin link tugas"
             disabled={!task}
-            onClick={() => task && void copyText(`${location.origin}/proyek/${task.projectId}?tugas=${id}`, "Link tugas disalin")}
+            title={`Salin link (${MOD}+C)`}
+            onClick={() => task && void copyText(taskUrl(task), "Link tugas disalin")}
           >
             <Link2 />
           </Button>
-          {canEdit && task && (can(me, "tasks.delete") || task.createdBy === me.id) && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="Menu tugas">
-                  <Ellipsis />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem variant="destructive" onSelect={() => setConfirming(true)}>
-                  <Trash2 /> Hapus tugas
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+          {task && isStaff(me) && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Menu tugas"
+              title="Selesai, salin, hapus, dan lainnya"
+              onClick={(e) => menu.open({ kind: "tugas", id, inPanel: true }, below(e.currentTarget))}
+            >
+              <Ellipsis />
+            </Button>
           )}
           <Button variant="ghost" size="icon-sm" aria-label="Tutup" onClick={onClose}>
             <X />
@@ -203,7 +183,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
           <dl className="order-2 mx-4 mt-3 grid shrink-0 gap-1 rounded-lg border p-3 md:m-0 md:w-64 md:content-start md:rounded-none md:border-0 md:border-l md:p-4">
             <Property name="Status">
               <ColumnPicker columns={board.columns} value={task.columnId} onChange={(columnId) => update({ columnId }, { columnId, done: board.columns.find((c) => c.id === columnId)?.isDone ?? false })}>
-                <PropertyButton disabled={!canEdit}>
+                <PropertyButton disabled={!canEdit} aria-keyshortcuts="S" title="Status (S)">
                   <ColumnGlyph icon={board.columns.find((c) => c.id === task.columnId)?.icon ?? "pause"} />
                   {board.columns.find((c) => c.id === task.columnId)?.name ?? "Backlog"}
                 </PropertyButton>
@@ -211,7 +191,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             </Property>
             <Property name="Prioritas">
               <PriorityPicker value={task.priority} onChange={(priority) => update({ priority }, { priority })}>
-                <PropertyButton disabled={!canEdit} empty={task.priority === "none"}>
+                <PropertyButton disabled={!canEdit} empty={task.priority === "none"} aria-keyshortcuts="P" title="Prioritas (P)">
                   <PriorityIcon priority={task.priority} />
                   {PRIORITY_LABEL[task.priority]}
                 </PropertyButton>
@@ -250,7 +230,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                   update(dates, dates);
                 }}
               >
-                <PropertyButton disabled={!canEdit} empty={!task.dueDate}>
+                <PropertyButton disabled={!canEdit} empty={!task.dueDate} aria-keyshortcuts="T" title="Tenggat (T)">
                   {task.dueDate ? (
                     <DueDate task={task} className="gap-2 text-[13px] [&_svg]:size-4" />
                   ) : (
@@ -263,7 +243,14 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
             </Property>
             <Property name="Label">
               <LabelPicker value={task.labelIds} align="end" onChange={(labelIds, labels) => update({ labels }, { labelIds })}>
-                <PropertyButton disabled={!canEdit} empty={!task.labelIds.length} tall className={cn(task.labelIds.length > 0 && "flex-wrap gap-x-3 gap-y-1")}>
+                <PropertyButton
+                  disabled={!canEdit}
+                  empty={!task.labelIds.length}
+                  tall
+                  aria-keyshortcuts="L"
+                  title="Label (L)"
+                  className={cn(task.labelIds.length > 0 && "flex-wrap gap-x-3 gap-y-1")}
+                >
                   {task.labelIds.length ? (
                     <TaskLabels ids={task.labelIds} />
                   ) : (
@@ -287,24 +274,6 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
           </dl>
         </div>
       )}
-
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Hapus tugas ini?</AlertDialogTitle>
-            <AlertDialogDescription>
-              “{task?.title}” beserta subtugas dan komentarnya akan hilang dan tidak bisa dikembalikan.
-              {loggedMin > 0 && ` Waktu kerja ${formatDuration(loggedMin)} yang tercatat di sini juga hilang dari laporan.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Batal</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => remove.mutate(undefined)}>
-              Hapus tugas
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }
@@ -330,7 +299,14 @@ function Assignees({ task, allowed, disabled, onChange }: AssigneesProps) {
   const chosen = people.filter((p) => task.assigneeIds.includes(p.id));
   return (
     <AssigneePicker value={task.assigneeIds} allowed={allowed} onChange={onChange} align="end">
-      <PropertyButton disabled={disabled} empty={!chosen.length} tall={chosen.length > 0} className={cn(chosen.length > 1 && "flex-col items-start gap-1")}>
+      <PropertyButton
+        disabled={disabled}
+        empty={!chosen.length}
+        tall={chosen.length > 0}
+        aria-keyshortcuts="O"
+        title="Orang (O)"
+        className={cn(chosen.length > 1 && "flex-col items-start gap-1")}
+      >
         {chosen.length ? (
           chosen.map((p) => (
             <span key={p.id} className="flex max-w-full items-center gap-2">
@@ -479,7 +455,7 @@ function Subtasks({
             {shown.map((s) => {
               const target = s.done ? openColumn : doneColumn;
               return (
-                <li key={s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
+                <li key={s.id} data-tugas={s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
                   <Checkbox
                     checked={s.done}
                     disabled={!canEdit || !target}

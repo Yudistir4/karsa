@@ -46,7 +46,7 @@ export function ViewBar<T extends string>({ label, value, options, onChange, sum
             </Button>
           </div>
         ) : (
-          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={searchLabel} title={searchLabel} onClick={() => setSearching(true)}>
+          <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={searchLabel} aria-keyshortcuts="/" title={`${searchLabel} (/)`} onClick={() => setSearching(true)}>
             <Search />
           </Button>
         )}

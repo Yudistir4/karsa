@@ -7,6 +7,7 @@ const task = (over: Partial<TaskCard>): TaskCard => ({
   projectId: "p",
   columnId: "c",
   parentId: null,
+  createdBy: "a",
   code: "WK-1",
   title: "x",
   priority: "none",

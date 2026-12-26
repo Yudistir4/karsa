@@ -80,8 +80,8 @@ export function TaskLabels({ ids }: { ids: string[] }) {
   return shown.map((l) => <LabelChip key={l.id} label={l} />);
 }
 
-/** Isi kartu di papan. Pembungkusnya (tombol, geser) diurus pemakainya. */
-export function TaskCardBody({ task }: { task: Task }) {
+/** Isi kartu di papan. Pembungkusnya (tombol, geser) diurus pemakainya. `action` = tombol kecil di sebelah orangnya. */
+export function TaskCardBody({ task, action }: { task: Task; action?: ReactNode }) {
   const hasFooter = task.priority !== "none" || task.dueDate || hasMeta(task);
   return (
     <>
@@ -90,7 +90,8 @@ export function TaskCardBody({ task }: { task: Task }) {
           {task.parentId && <CornerDownRight className="size-3" aria-label="Subtugas" />}
           {task.code}
         </span>
-        <span className="ml-auto">
+        <span className="ml-auto flex items-center gap-1">
+          {action}
           <AvatarStack ids={task.assigneeIds} />
         </span>
       </div>

@@ -5,6 +5,11 @@ interface Watcher {
   destroy: () => void
 }
 
+/** Menekan kabar di pojok layar, misalnya "Urungkan", tidak menutup kotak yang sedang terbuka. */
+export function keepForToast(e: { target: EventTarget | null; preventDefault: () => void }) {
+  if ((e.target as Element | null)?.closest("[data-sonner-toaster]")) e.preventDefault()
+}
+
 /**
  * Dipasang di dalam kotak yang menutupi halaman (dialog, panel, menu). Tombol kembali HP menutup kotaknya, bukan
  * meninggalkan halamannya; dan setelah tertutup, fokus keyboard kembali ke tempat semula walau pembukanya bukan tombol.

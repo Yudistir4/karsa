@@ -26,12 +26,12 @@ import { Field } from "./form";
 import { DatePicker } from "./pickers";
 import { PropertyButton } from "./property-button";
 
-const TIMER_KEYS = [...TASK_KEYS, "timer"];
+export const TIMER_KEYS = [...TASK_KEYS, "timer"];
 const MAX_ENTRY = 1440;
 const MAX_ESTIMATE = 60_000;
 const COLLAPSED = 3;
 
-const useStopTimer = () =>
+export const useStopTimer = () =>
   useSend(async () => {
     const { stopped } = await api.post<{ stopped: TimeEntry | null }>("/timer/stop");
     if (stopped?.minutes) toast.success(`${formatDuration(stopped.minutes)} dicatat di ${stopped.taskCode}`);

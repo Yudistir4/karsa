@@ -95,5 +95,5 @@ Setelah semuanya oke, buka **Pengaturan → Tim → Penyimpanan berkas**. Di san
 
 - Kalau jumlahnya sudah penuh, unggahan baru ditolak dengan pesan. Yang sudah ada tidak dihapus.
 - Unggahan yang belum selesai ikut dihitung. Yang ditinggalkan dibersihkan sendiri setelah satu jam, dan satu orang paling banyak punya 10.
-- Lampiran dari tugas atau pengajuan izin yang dihapus dibersihkan paling lambat satu jam kemudian.
+- Lampiran dari pengajuan izin yang dihapus dibersihkan paling lambat satu jam kemudian. Lampiran dari tugas yang dihapus tetap disimpan, dan tetap dihitung, selama tugasnya ada di tempat sampah: 30 hari, atau sampai tempat sampahnya dikosongkan.
 - Batas ini milik Karsa, bukan Cloudflare. R2 menagih kalau pemakaian melewati jatah gratisnya, jadi sesuaikan dengan paketmu.

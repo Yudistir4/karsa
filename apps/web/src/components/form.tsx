@@ -36,12 +36,15 @@ export function Segmented<T extends string>({
   options,
   onChange,
   className,
+  numbered,
 }: {
   label: string;
   value: T;
   options: { value: T; label: ReactNode }[];
   onChange: (value: T) => void;
   className?: string;
+  /** Pindah pilihan dengan tombol 1, 2, 3, dan seterusnya. */
+  numbered?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const last = useRef<{ value: T; left: number; width: number } | null>(null);
@@ -61,10 +64,11 @@ export function Segmented<T extends string>({
   }, [value]);
   return (
     <div ref={box} role="group" aria-label={label} className={cn("bg-muted relative isolate flex rounded-md p-0.5", className)}>
-      {options.map((o) => (
+      {options.map((o, i) => (
         <button
           key={o.value}
           type="button"
+          {...(numbered && i < 9 ? { "aria-keyshortcuts": String(i + 1), title: `Tombol ${i + 1}` } : {})}
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
@@ -105,7 +109,7 @@ export function Tabs<T extends string>({ box: boxClass, ...props }: ComponentPro
   }, []);
   return (
     <div ref={box} onScroll={fade} className={cn("strip-scroll flex", boxClass)}>
-      <Segmented {...props} className="w-max" />
+      <Segmented {...props} numbered className="w-max" />
     </div>
   );
 }
