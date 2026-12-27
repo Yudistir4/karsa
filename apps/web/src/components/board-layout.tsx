@@ -19,9 +19,11 @@ import { Plus } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { families } from "@/lib/board-view";
 import { nearestSlot, place, sameSlot, shownPosition, slotOf, type Order, type Slot } from "@/lib/board-order";
 import { useTaskEdit } from "@/lib/queries";
 import { rememberUndo, toastUndo } from "@/lib/undo";
+import { CardSubtasks, SubtaskToggle } from "./card-subtasks";
 import { ColumnGlyph } from "./common";
 import { calm, EASE, Flip } from "./flip";
 import { useNewTask } from "./new-task";
@@ -62,8 +64,17 @@ function pointerX(active: Active, start: Event): number | null {
   return point && initial && translated ? translated.left + point.clientX - initial.left : null;
 }
 
-export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
+export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: Props) {
+  // Subtugas tampil di dalam kartu induknya. Yang jadi kartu sendiri hanya kalau induknya tidak ada di papan ini.
+  const tasks = useMemo(() => families(visible).map((f) => f.task), [visible]);
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
+  const family = useMemo(() => {
+    const titles = new Map(board.tasks.map((t) => [t.id, t.title]));
+    const subtasks = new Map(families(board.tasks).map((f) => [f.task.id, f.subtasks]));
+    return { titles, subtasks };
+  }, [board.tasks]);
+  const [opened, setOpened] = useState<string[]>([]);
+  const toggle = useCallback((id: string) => setOpened((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])), []);
   const saved = useMemo<Order>(
     () => Object.fromEntries(board.columns.map((c) => [c.id, tasks.filter((t) => t.columnId === c.id).map((t) => t.id)])),
     [board.columns, tasks],
@@ -219,6 +230,13 @@ export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
   }, []);
 
   const active = carried && byId.get(carried.id);
+  const contentOf = (task: TaskCard) => ({
+    task,
+    parent: task.parentId ? family.titles.get(task.parentId) : undefined,
+    subtasks: opened.includes(task.id) ? family.subtasks.get(task.id) : undefined,
+    columns: board.columns,
+    canEdit,
+  });
   return (
     <DndContext
       sensors={canEdit ? sensors : []}
@@ -278,7 +296,9 @@ export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
               canEdit={canEdit}
               carriedId={carried?.id ?? null}
               target={carried?.slot.columnId === column.id}
+              contentOf={contentOf}
               onOpen={openCard}
+              onToggle={toggle}
             />
           ))}
         </Flip>
@@ -288,7 +308,7 @@ export function BoardLayout({ board, tasks, canEdit, manual, onOpen }: Props) {
           // Pembungkusnya tidak miring, karena letak mendaratnya diukur dari sini.
           <div>
             <div className="kartu-dibawa bg-card cursor-grabbing rounded-lg border p-3">
-              <TaskCardBody task={active} />
+              <CardContent {...contentOf(active)} />
             </div>
           </div>
         )}
@@ -305,7 +325,9 @@ function Lane({
   canEdit,
   carriedId,
   target,
+  contentOf,
   onOpen,
+  onToggle,
 }: {
   column: Column;
   projectId: string;
@@ -314,7 +336,9 @@ function Lane({
   canEdit: boolean;
   carriedId: string | null;
   target: boolean;
+  contentOf: (task: TaskCard) => Content;
   onOpen: (id: string) => void;
+  onToggle: (id: string) => void;
 }) {
   const newTask = useNewTask();
   return (
@@ -345,25 +369,50 @@ function Lane({
       <div data-lane={column.id} className="thin-scroll flex min-h-20 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pb-2">
         {ids.map((id) => {
           const task = byId.get(id);
-          return task && <Card key={id} task={task} disabled={!canEdit} carried={id === carriedId} onOpen={onOpen} />;
+          return task && <Card key={id} {...contentOf(task)} carried={id === carriedId} onOpen={onOpen} onToggle={onToggle} />;
         })}
       </div>
     </section>
   );
 }
 
-const Card = memo(function Card({
-  task,
-  disabled,
-  carried,
-  onOpen,
-}: {
+interface Content {
   task: TaskCard;
-  disabled: boolean;
-  /** Sedang dibawa: di sini hanya tersisa celahnya. */
-  carried: boolean;
-  onOpen: (id: string) => void;
-}) {
+  /** Judul induknya, untuk subtugas yang jadi kartu sendiri. */
+  parent: string | undefined;
+  /** Ada isinya kalau daftar subtugasnya sedang dibuka. */
+  subtasks: TaskCard[] | undefined;
+  columns: Column[];
+  canEdit: boolean;
+}
+interface CardActions {
+  onOpen?: (id: string) => void;
+  onToggle?: (id: string) => void;
+}
+function CardContent({ task, parent, subtasks, columns, canEdit, onOpen, onToggle }: Content & CardActions) {
+  return (
+    <>
+      <TaskCardBody
+        task={task}
+        parent={parent}
+        action={onOpen && <MoreButton id={task.id} />}
+        subtasks={<SubtaskToggle task={task} open={subtasks !== undefined} {...(onToggle ? { onToggle } : {})} />}
+      />
+      {subtasks && <CardSubtasks items={subtasks} columns={columns} canEdit={canEdit} onOpen={(id) => onOpen?.(id)} />}
+    </>
+  );
+}
+
+const Card = memo(function Card({
+  carried,
+  ...content
+}: Content &
+  Required<CardActions> & {
+    /** Sedang dibawa: di sini hanya tersisa celahnya. */
+    carried: boolean;
+  }) {
+  const { task, onOpen } = content;
+  const disabled = !content.canEdit;
   const { setNodeRef, listeners, attributes } = useDraggable({ id: task.id, disabled });
   return (
     <div
@@ -380,6 +429,8 @@ const Card = memo(function Card({
       tabIndex={0}
       onClick={() => onOpen(task.id)}
       onKeyDown={(e) => {
+        // Tombol di dalam kartu mengurus Enter dan Spasinya sendiri.
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" && !carried) onOpen(task.id);
         else listeners?.onKeyDown?.(e);
       }}
@@ -388,7 +439,7 @@ const Card = memo(function Card({
         carried && "bg-accent/70 border-ring/40 border-dashed shadow-none *:invisible",
       )}
     >
-      <TaskCardBody task={task} action={<MoreButton id={task.id} />} />
+      <CardContent {...content} />
     </div>
   );
 });

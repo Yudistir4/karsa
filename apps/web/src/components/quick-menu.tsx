@@ -316,7 +316,7 @@ function useMouseAndFinger(latest: { current: Latest }, { current: finger }: { c
       finger.swallow = finger.touch && document.querySelector(OPEN_MENU) !== null && !el.closest(OPEN_MENU);
       letGo();
       // Yang bisa digeser dengan jari ditahan mengurus sendiri: menunya muncul kalau dilepas tanpa digeser.
-      if (!finger.touch || !e.isPrimary || el.closest("[data-seret]")) return;
+      if (!finger.touch || !e.isPrimary || el.closest("[data-seret],[data-tugas]")?.hasAttribute("data-seret")) return;
       const spot = latest.current.spotOf(el);
       if (!spot) return;
       const at = { x: e.clientX, y: e.clientY };

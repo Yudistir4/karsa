@@ -1,8 +1,9 @@
-import type { Column, TaskCard } from "@karsa/shared";
+import type { Board, TaskCard } from "@karsa/shared";
 import { cn } from "cn";
 import { ChevronDown, CornerDownRight, Plus } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { families, stage, type Family } from "@/lib/board-view";
 import { AvatarStack, ColumnGlyph, PriorityIcon } from "./common";
 import { Fold } from "./fold";
 import { useNewTask } from "./new-task";
@@ -53,25 +54,40 @@ export function TaskRow({ task, onOpen, note }: { task: TaskCard; onOpen: (id: s
   );
 }
 
+/** Tugas utama dengan subtugas tepat di bawahnya, di kolom mana pun subtugasnya berada. */
+export function FamilyRows({ board, items, onOpen }: { board: Board; items: Family<TaskCard>[]; onOpen: (id: string) => void }) {
+  const parentOf = (task: TaskCard) => {
+    const title = task.parentId && board.tasks.find((t) => t.id === task.parentId)?.title;
+    return title ? `Subtugas dari ${title}` : undefined;
+  };
+  const row = (task: TaskCard, note?: string) => <TaskRow key={task.id} task={task} onOpen={onOpen} {...(note ? { note } : {})} />;
+  return items.map(({ task, subtasks }) => (
+    <Fragment key={task.id}>
+      {row(task, parentOf(task))}
+      {subtasks.map((s) => row(s, stage(s, board.columns)?.name))}
+    </Fragment>
+  ));
+}
+
 export function ListLayout({
-  projectId,
-  columns,
+  board,
   tasks,
   canEdit,
   onOpen,
 }: {
-  projectId: string;
-  columns: Column[];
+  board: Board;
   tasks: TaskCard[];
   canEdit: boolean;
   onOpen: (id: string) => void;
 }) {
+  const { columns, project } = board;
+  const rows = families(tasks);
   const newTask = useNewTask();
   const [closed, setClosed] = useState<string[]>([]);
   return (
     <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
       {columns.map((column) => {
-        const items = tasks.filter((t) => t.columnId === column.id);
+        const items = rows.filter((r) => r.task.columnId === column.id);
         const open = !closed.includes(column.id);
         return (
           <section key={column.id} aria-label={column.name}>
@@ -93,7 +109,7 @@ export function ListLayout({
                   size="icon-xs"
                   className="text-muted-foreground ml-auto"
                   aria-label={`Tambah tugas di ${column.name}`}
-                  onClick={() => newTask({ projectId, columnId: column.id })}
+                  onClick={() => newTask({ projectId: project.id, columnId: column.id })}
                 >
                   <Plus className="size-4" />
                 </Button>
@@ -101,7 +117,7 @@ export function ListLayout({
             </div>
             {open && (
               <Fold items={items} limit={column.isDone ? 5 : 20} noun="tugas" appends={!column.isDone} className={FOLD_ROW}>
-                {(shown) => shown.map((t) => <TaskRow key={t.id} task={t} onOpen={onOpen} />)}
+                {(shown) => <FamilyRows board={board} items={shown} onOpen={onOpen} />}
               </Fold>
             )}
             {open && !items.length && (

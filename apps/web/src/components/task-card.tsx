@@ -45,7 +45,8 @@ function Meta({ icon, name, children }: { icon: ReactNode; name: string; childre
 const hasMeta = (t: Task) =>
   t.blocked || t.repeats || t.estimateMin !== null || t.subtaskTotal > 0 || t.attachmentCount > 0 || t.commentCount > 0;
 
-export function TaskMeta({ task }: { task: Task }) {
+/** `subtasks` = pengganti hitungan subtugasnya, misalnya tombol untuk membuka daftarnya. */
+export function TaskMeta({ task, subtasks }: { task: Task; subtasks?: ReactNode }) {
   return (
     <>
       {task.blocked && <Waiting />}
@@ -55,11 +56,12 @@ export function TaskMeta({ task }: { task: Task }) {
           {formatDuration(task.estimateMin)}
         </Meta>
       )}
-      {task.subtaskTotal > 0 && (
-        <Meta icon={<ListChecks aria-hidden />} name="Subtugas selesai">
-          {task.subtaskDone}/{task.subtaskTotal}
-        </Meta>
-      )}
+      {task.subtaskTotal > 0 &&
+        (subtasks ?? (
+          <Meta icon={<ListChecks aria-hidden />} name="Subtugas selesai">
+            {task.subtaskDone}/{task.subtaskTotal}
+          </Meta>
+        ))}
       {task.attachmentCount > 0 && (
         <Meta icon={<Paperclip aria-hidden />} name="Lampiran">
           {task.attachmentCount}
@@ -80,15 +82,29 @@ export function TaskLabels({ ids }: { ids: string[] }) {
   return shown.map((l) => <LabelChip key={l.id} label={l} />);
 }
 
-/** Isi kartu di papan. Pembungkusnya (tombol, geser) diurus pemakainya. `action` = tombol kecil di sebelah orangnya. */
-export function TaskCardBody({ task, action }: { task: Task; action?: ReactNode }) {
+interface CardBodyProps {
+  task: Task;
+  /** Judul induknya, untuk subtugas yang tampil sebagai kartu sendiri. */
+  parent?: string | undefined;
+  /** Tombol kecil di sebelah orangnya. */
+  action?: ReactNode;
+  /** Tombol hitungan subtugas. */
+  subtasks?: ReactNode;
+}
+/** Isi kartu di papan. Pembungkusnya (tombol, geser) diurus pemakainya. */
+export function TaskCardBody({ task, parent, action, subtasks }: CardBodyProps) {
   const hasFooter = task.priority !== "none" || task.dueDate || hasMeta(task);
   return (
     <>
       <div className="flex min-h-6 items-center gap-2">
-        <span className="text-muted-foreground inline-flex items-center gap-1 text-xs">
-          {task.parentId && <CornerDownRight className="size-3" aria-label="Subtugas" />}
-          {task.code}
+        <span className="text-muted-foreground inline-flex min-w-0 items-center gap-1 text-xs">
+          {task.parentId && <CornerDownRight className="size-3 shrink-0" aria-label="Subtugas" />}
+          <span className="shrink-0">{task.code}</span>
+          {parent && (
+            <span className="truncate" title={parent}>
+              · {parent}
+            </span>
+          )}
         </span>
         <span className="ml-auto flex items-center gap-1">
           {action}
@@ -107,7 +123,7 @@ export function TaskCardBody({ task, action }: { task: Task; action?: ReactNode 
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
           {task.priority !== "none" && <PriorityIcon priority={task.priority} />}
           <DueDate task={task} />
-          <TaskMeta task={task} />
+          <TaskMeta task={task} subtasks={subtasks} />
         </div>
       )}
     </>

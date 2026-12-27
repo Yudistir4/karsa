@@ -195,6 +195,8 @@ export function Shortcuts({ openSearch, toggleSidebar, help, setHelp }: Props) {
         }
       }
 
+      // Tombol yang sedang difokus menjalankan Enter-nya sendiri, bukan membuka tugas di sekitarnya.
+      if (key === "enter" && target.matches(":is(button,a):not([data-tugas]):focus-visible")) return;
       const spot = pointed(top ?? document);
       if (spot && menu.press(key, spot.el, spot.at)) return used();
       const button = buttonFor(e.key.length === 1 ? key.toUpperCase() : e.key, top ?? document);

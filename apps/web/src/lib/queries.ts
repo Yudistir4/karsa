@@ -43,6 +43,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "./api";
 import { shortDate } from "./format";
 import { forgetRecent } from "./remembered";
+import { countChange, patchTasks } from "./task-patch";
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -309,17 +310,17 @@ export interface TaskEdit {
 }
 
 function showTask(client: QueryClient, id: string, show: Partial<MyTask> | null): void {
-  const patch = <T extends TaskCard>(list: T[]): T[] => {
-    if (!list.some((t) => t.id === id)) return list;
-    return show ? list.map((t) => (t.id === id ? { ...t, ...show } : t)) : list.filter((t) => t.id !== id && t.parentId !== id);
-  };
+  const patch = <T extends TaskCard>(list: T[]) => patchTasks(list, id, show);
   client.setQueriesData<Board>({ queryKey: ["project"] }, (old) => {
     // Yang pindah ke proyek lain hilang dari papan lamanya, beserta subtugasnya.
     const stays = (t: TaskCard) => t.id !== id || (show?.projectId ?? old!.project.id) === old!.project.id;
     const tasks = old && patch(old.tasks);
     return old && { ...old, tasks: tasks!.every(stays) ? tasks! : tasks!.filter((t) => stays(t) && t.parentId !== id) };
   });
-  client.setQueriesData<TaskDetail>({ queryKey: ["task"] }, (old) => old && { ...old, ...(old.id === id ? show : {}), subtasks: patch(old.subtasks) });
+  client.setQueriesData<TaskDetail>({ queryKey: ["task"] }, (old) => {
+    const subtask = old?.subtasks.find((t) => t.id === id);
+    return old && { ...old, ...(old.id === id ? show : {}), ...(subtask && countChange(subtask, show)(old)), subtasks: patch(old.subtasks) };
+  });
   client.setQueryData<MyTask[]>(["my-tasks"], (old) => old && patch(old));
   client.setQueriesData<AllTasks>({ queryKey: ["all-tasks"] }, (old) => old && { ...old, tasks: patch(old.tasks) });
 }

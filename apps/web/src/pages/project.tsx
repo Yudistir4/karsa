@@ -21,7 +21,7 @@ import { DOT, EmptyState, LoadError, Skeleton } from "@/components/common";
 import { Gantt } from "@/components/gantt";
 import { HolidayHint } from "@/components/holiday-hint";
 import { Fold } from "@/components/fold";
-import { FOLD_ROW, ListLayout, TaskRow } from "@/components/list-layout";
+import { FamilyRows, FOLD_ROW, ListLayout } from "@/components/list-layout";
 import { useNewTask } from "@/components/new-task";
 import { filterChips, FilterChips, FilterMenu, NO_FILTER } from "@/components/task-filters";
 import { PageHeader } from "@/components/shell";
@@ -36,7 +36,7 @@ import { useReschedule } from "@/hooks/use-reschedule";
 import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
-import { DEFAULT_VIEW, LAYOUTS, visibleTasks, type Layout, type SortBy, type ViewOptions } from "@/lib/board-view";
+import { DEFAULT_VIEW, families, LAYOUTS, visibleTasks, type Layout, type SortBy, type ViewOptions } from "@/lib/board-view";
 import { today } from "@/lib/format";
 import { can, isStaff, TASK_KEYS, useAway, useBoard, useMe, usePeopleNames, useSend } from "@/lib/queries";
 
@@ -65,9 +65,14 @@ function ProjectView({ projectId }: { projectId: string }) {
   }, [tenggat]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState("");
   const now = today();
+  const project = board?.project;
+  const canEdit = can(me, "tasks.edit") && project !== undefined && !project.archived;
+  const backlog = tab === "backlog" && staff;
+  // Di papan subtugas terlipat di kartu induknya, jadi tidak perlu disembunyikan.
+  const inCards = view.layout === "papan" && !backlog;
   const tasks = useMemo(
-    () => visibleTasks(board?.tasks ?? [], view, query, now),
-    [board?.tasks, view, query, now],
+    () => visibleTasks(board?.tasks ?? [], inCards ? { ...view, subtasks: true } : view, query, now),
+    [board?.tasks, view, inCards, query, now],
   );
   if (error && !board)
     return (
@@ -76,9 +81,6 @@ function ProjectView({ projectId }: { projectId: string }) {
         <LoadError error={error} retry={() => void refetch()} />
       </>
     );
-  const project = board?.project;
-  const canEdit = can(me, "tasks.edit") && project !== undefined && !project.archived;
-  const backlog = tab === "backlog" && staff;
   const onBoard = tasks.filter((t) => t.columnId !== null);
   const inBacklog = tasks.filter((t) => t.columnId === null);
   const shown = backlog ? inBacklog : onBoard;
@@ -161,7 +163,7 @@ function ProjectView({ projectId }: { projectId: string }) {
         onQuery={setQuery}
       >
         <FilterMenu view={view} onChange={setView} />
-        <DisplayMenu view={view} onChange={setView} />
+        <DisplayMenu view={view} onChange={setView} subtasks={!inCards} />
       </ViewBar>
 
       <FilterChips view={view} onChange={setView} />
@@ -194,7 +196,7 @@ function ProjectView({ projectId }: { projectId: string }) {
                 Saringan atau pencariannya menyembunyikan semua tugas di sini.
               </EmptyState>
             ) : backlog ? (
-              <Backlog tasks={inBacklog} canEdit={canEdit} projectId={projectId} onOpen={panel.open} />
+              <Backlog board={board} tasks={inBacklog} canEdit={canEdit} onOpen={panel.open} />
             ) : (
               <Content board={board} tasks={onBoard} view={view} canEdit={canEdit} onOpen={panel.open} />
             )}
@@ -217,7 +219,7 @@ interface ContentProps {
 function Content({ board, tasks, view, canEdit, onOpen }: ContentProps) {
   const projectId = board.project.id;
   if (view.layout === "daftar")
-    return <ListLayout projectId={projectId} columns={board.columns} tasks={tasks} canEdit={canEdit} onOpen={onOpen} />;
+    return <ListLayout board={board} tasks={tasks} canEdit={canEdit} onOpen={onOpen} />;
   if (view.layout === "kalender")
     return (
       <>
@@ -270,19 +272,19 @@ function Unarchive({ projectId }: { projectId: string }) {
   );
 }
 
-function Backlog({ tasks, projectId, canEdit, onOpen }: { tasks: Board["tasks"]; projectId: string; canEdit: boolean; onOpen: (id: string) => void }) {
+function Backlog({ board, tasks, canEdit, onOpen }: Omit<ContentProps, "view">) {
   const newTask = useNewTask();
   return (
     <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
-      <Fold items={tasks} limit={30} noun="tugas" appends className={FOLD_ROW}>
-        {(shown) => shown.map((t) => <TaskRow key={t.id} task={t} onOpen={onOpen} />)}
+      <Fold items={families(tasks)} limit={30} noun="tugas" appends className={FOLD_ROW}>
+        {(shown) => <FamilyRows board={board} items={shown} onOpen={onOpen} />}
       </Fold>
       {!tasks.length && (
         <EmptyState
           title="Backlog kosong"
           action={
             canEdit && (
-              <Button variant="outline" size="sm" onClick={() => newTask({ projectId, columnId: null })}>
+              <Button variant="outline" size="sm" onClick={() => newTask({ projectId: board.project.id, columnId: null })}>
                 <Plus /> Catat ide
               </Button>
             )
@@ -304,21 +306,24 @@ const LAYOUT: Record<Layout | "backlog", [LucideIcon, string]> = {
 };
 const SORTS: Record<SortBy, string> = { manual: "Urutan manual", priority: "Prioritas", due: "Tenggat", title: "Judul" };
 
-function DisplayMenu({ view, onChange }: { view: ViewOptions; onChange: (view: ViewOptions) => void }) {
+function DisplayMenu({ view, onChange, subtasks }: { view: ViewOptions; onChange: (view: ViewOptions) => void; subtasks: boolean }) {
+  const name = subtasks ? "Urutan dan subtugas" : "Urutan";
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Urutan dan subtugas" title="Urutan dan subtugas">
+        <Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label={name} title={name}>
           <SlidersHorizontal />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 space-y-4 p-3">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="subtugas" className="text-[13px] font-normal">
-            Tampilkan subtugas
-          </Label>
-          <Switch id="subtugas" checked={view.subtasks} onCheckedChange={(subtasks) => onChange({ ...view, subtasks })} />
-        </div>
+        {subtasks && (
+          <div className="flex items-center justify-between">
+            <Label htmlFor="subtugas" className="text-[13px] font-normal">
+              Tampilkan subtugas
+            </Label>
+            <Switch id="subtugas" checked={view.subtasks} onCheckedChange={(shown) => onChange({ ...view, subtasks: shown })} />
+          </div>
+        )}
         <div className="flex items-center justify-between gap-3">
           <Label htmlFor="urutan" className="text-[13px] font-normal">
             Urutkan

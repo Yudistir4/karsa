@@ -140,6 +140,15 @@ export function useTaskActions() {
           description: done && task.blocked ? `${task.title}. Tugas yang ditunggunya belum selesai.` : task.title,
         });
       },
+      /** Centang subtugas di daftar milik induknya. Hasilnya tampak di tempat, jadi tanpa kabar. */
+      check: (task: TaskCard, columns: Pick<Column, "id" | "isDone">[]) => {
+        const to = columns.find((c) => c.isDone !== task.done);
+        if (!to) return;
+        const save = (columnId: string | null, done: boolean) =>
+          mutate({ id: task.id, show: { columnId, done, blocked: task.blocked && !done }, send: () => api.patch(`/tasks/${task.id}`, { columnId }) });
+        save(to.id, to.isDone);
+        rememberUndo(() => save(task.columnId, task.done));
+      },
       setDue: (task: TaskCard, dueDate: string | null) => {
         if (dueDate === task.dueDate) return;
         // Tanggal mulai yang terlewati ikut maju, daripada tenggatnya ditolak.

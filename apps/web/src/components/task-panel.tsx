@@ -1,5 +1,5 @@
-import { activityKind, HISTORY_LIMIT, mergeActivities, type Activity, type Column, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { activityKind, HISTORY_LIMIT, mergeActivities, type Activity, type Comment, type TaskCard, type TaskDetail, type TaskInput, type UpdateTaskInput } from "@karsa/shared";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { cn } from "cn";
 import { ArrowUp, CalendarDays, CalendarPlus, Ellipsis, Eye, Link2, Lock, MessageSquare, Plus, Tag, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -8,6 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { taskUrl, useTaskActions } from "@/hooks/use-task-actions";
 import { api, ApiError } from "@/lib/api";
+import { inOrder } from "@/lib/board-view";
 import { ago, PRIORITY_LABEL, shortDate } from "@/lib/format";
 import { below, MOD } from "@/lib/keys";
 import { forgetTask, rememberTask } from "@/lib/remembered";
@@ -452,17 +453,11 @@ function Subtasks({
   const create = useSend((input: TaskInput) => api.post(`/projects/${task.projectId}/tasks`, input), TASK_KEYS, undefined, (client, { title }) =>
     showDetail(client, task.id, ({ subtasks, subtaskTotal }) => ({ subtasks: [...subtasks, draftSubtask(task, title)], subtaskTotal: subtaskTotal + 1 })),
   );
-  const edit = useTaskEdit();
-  const client = useQueryClient();
-  const toggle = (subtask: TaskCard, column: Pick<Column, "id" | "isDone">) => {
-    showDetail(client, task.id, ({ subtaskDone }) => ({ subtaskDone: subtaskDone + (column.isDone ? 1 : -1) }));
-    edit.mutate({ id: subtask.id, show: { columnId: column.id, done: column.isDone }, send: () => api.patch(`/tasks/${subtask.id}`, { columnId: column.id }) });
-  };
-  const doneColumn = board.find((c) => c.isDone);
-  const openColumn = board.find((c) => !c.isDone);
+  const { check } = useTaskActions();
   if (!canEdit && !task.subtasks.length) return null;
+  const ordered = inOrder(task.subtasks);
   // Kalau banyak, yang belum selesai didahulukan supaya tidak ikut terlipat.
-  const subtasks = task.subtasks.length > SUBTASKS + 1 ? task.subtasks.toSorted((a, b) => Number(a.done) - Number(b.done)) : task.subtasks;
+  const subtasks = task.subtasks.length > SUBTASKS + 1 ? ordered.toSorted((a, b) => Number(a.done) - Number(b.done)) : ordered;
   return (
     <section>
       <div className="flex items-center">
@@ -481,24 +476,21 @@ function Subtasks({
       <Fold items={subtasks} limit={SUBTASKS} noun="subtugas" appends className="-ml-2">
         {(shown) => (
           <ul className="mt-1">
-            {shown.map((s) => {
-              const target = s.done ? openColumn : doneColumn;
-              return (
-                <li key={s.id} data-tugas={isDraft(s.id) ? undefined : s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
-                  <Checkbox
-                    checked={s.done}
-                    disabled={!canEdit || !target || isDraft(s.id)}
-                    aria-label={`Selesai: ${s.title}`}
-                    onCheckedChange={() => target && toggle(s, target)}
-                  />
-                  <button type="button" disabled={isDraft(s.id)} onClick={() => onOpen(s.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
-                    <span className={cn("truncate text-[13px]", s.done && "text-muted-foreground line-through")}>{s.title}</span>
-                  </button>
-                  <DueDate task={s} />
-                  <AvatarStack ids={s.assigneeIds} />
-                </li>
-              );
-            })}
+            {shown.map((s) => (
+              <li key={s.id} data-tugas={isDraft(s.id) ? undefined : s.id} className="hover:bg-accent/50 -mx-2 flex items-center gap-2.5 rounded-md px-2">
+                <Checkbox
+                  checked={s.done}
+                  disabled={!canEdit || !board.some((c) => c.isDone !== s.done) || isDraft(s.id)}
+                  aria-label={`Selesai: ${s.title}`}
+                  onCheckedChange={() => check(s, board)}
+                />
+                <button type="button" disabled={isDraft(s.id)} onClick={() => onOpen(s.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
+                  <span className={cn("truncate text-[13px]", s.done && "text-muted-foreground line-through")}>{s.title}</span>
+                </button>
+                <DueDate task={s} />
+                <AvatarStack ids={s.assigneeIds} />
+              </li>
+            ))}
           </ul>
         )}
       </Fold>
