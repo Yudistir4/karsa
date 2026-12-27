@@ -5,6 +5,7 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { createApp } from "./app.ts";
 import { sweepFiles } from "./jobs/files.ts";
 import { openStorages, type Storages } from "./lib/storage.ts";
 import { attachments } from "./schema.ts";
@@ -431,4 +432,18 @@ describe("Cloudflare R2", () => {
     expect(csp).toMatch(/img-src [^;]*https:\/\/akun\.r2\.cloudflarestorage\.com/);
     await app.close();
   }, 60_000);
+
+  it("perangkat menyimpan ulang halamannya setelah R2 diisi", async () => {
+    const worker = async (used: Storages) => {
+      const app = createApp({ db: null as never, appUrl: "http://karsa.test", storages: used });
+      app.get("/sw.js", (c) => c.body("isi", 200, { "Content-Type": "text/javascript" }));
+      const res = await app.request("/sw.js");
+      expect(res.headers.get("content-type")).toBe("text/javascript");
+      return res.text();
+    };
+    const before = await worker(storages);
+    expect(before).toMatch(/^isi\n\/\/ default-src 'self'.*\n$/);
+    expect(await worker(storages)).toBe(before);
+    expect(await worker(opened)).toContain("https://akun.r2.cloudflarestorage.com");
+  });
 });

@@ -51,6 +51,13 @@ export function createApp(options: AppOptions) {
     return c.json({ error: "Ada kesalahan di server. Coba lagi sebentar." }, 500);
   });
 
+  // Halaman yang tersimpan di perangkat membawa CSP dari saat disimpan. CSP-nya ikut ditulis di sw.js, jadi begitu berubah
+  // (misalnya setelah R2 diisi) perangkat menganggapnya versi baru dan menyimpan halamannya lagi.
+  app.use("/sw.js", async (c, next) => {
+    await next();
+    if (c.res.ok) c.res = new Response(`${await c.res.text()}\n// ${c.res.headers.get("Content-Security-Policy")}\n`, c.res);
+  });
+
   // Berkas dibaca dan diunggah langsung ke penyimpanan, jadi alamatnya harus diizinkan.
   const fileHosts = Object.values(storages.byKind).flatMap((s) => s.origins);
   app.use(

@@ -47,6 +47,10 @@ if (existsSync(dist)) {
   );
   // Berkas versi lama yang sudah tidak ada harus dijawab "tidak ada", supaya tab yang masih terbuka memuat ulang sendiri.
   app.get("/assets/*", (c) => c.notFound());
+  // Tidak lewat serveStatic, karena versi yang sudah dimampatkan tidak bisa ditambahi isinya (lihat app.ts).
+  app.get("/sw.js", async (c) =>
+    c.body(await readFile(resolve(dist, "sw.js"), "utf8"), 200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache" }),
+  );
   // Halaman awal dan ikonnya selalu ditanyakan ulang, supaya versi baru langsung terpakai.
   app.use("*", serveStatic({ root: dist, precompressed: true, onFound: (_, c) => c.header("Cache-Control", "no-cache") }));
   app.get("*", async (c) => c.html(await readFile(resolve(dist, "index.html"), "utf8"), 200, { "Cache-Control": "no-cache" }));
