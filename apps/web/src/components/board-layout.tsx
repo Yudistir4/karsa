@@ -22,6 +22,7 @@ import { api } from "@/lib/api";
 import { families } from "@/lib/board-view";
 import { nearestSlot, place, sameSlot, shownPosition, slotOf, type Order, type Slot } from "@/lib/board-order";
 import { useTaskEdit } from "@/lib/queries";
+import { textScale } from "@/lib/text-size";
 import { rememberUndo, toastUndo } from "@/lib/undo";
 import { CardSubtasks, SubtaskToggle } from "./card-subtasks";
 import { ColumnGlyph } from "./common";
@@ -41,7 +42,7 @@ interface Props {
 }
 
 /** Jarak antarkartu, sama dengan `gap-1.5` di daftarnya. */
-const GAP = 6;
+const gap = () => 6 * textScale();
 /** Seberapa dekat ke tepi layar HP sebelum papan pindah ke kolom sebelahnya, dan jedanya. */
 const EDGE = 36;
 const EDGE_WAIT = 350;
@@ -145,7 +146,7 @@ export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: 
     if (!found) return null;
     const { columnId, list } = found;
     if (!manual) return { columnId, index: sortedIndex(columnId, id) };
-    return { columnId, index: nearestSlot(heights(list, others(columnId, id)), GAP, rect.top - listTop(list)) };
+    return { columnId, index: nearestSlot(heights(list, others(columnId, id)), gap(), rect.top - listTop(list)) };
   };
 
   /** Panah atas-bawah memindah satu tempat, kiri-kanan ke kolom sebelahnya. */
@@ -166,7 +167,7 @@ export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: 
     const sizes = heights(list, others(next.columnId, id));
     const index = manual ? Math.min(Math.max(next.index, 0), sizes.length) : sortedIndex(next.columnId, id);
     lane(next.columnId)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    return { x: list.getBoundingClientRect().left + GAP, y: listTop(list) + sizes.slice(0, index).reduce((sum, h) => sum + h + GAP, 0) };
+    return { x: list.getBoundingClientRect().left + gap(), y: listTop(list) + sizes.slice(0, index).reduce((sum, h) => sum + h + gap(), 0) };
   };
 
   const sensors = useSensors(
@@ -352,7 +353,7 @@ function Lane({
     >
       <header className="flex h-11 shrink-0 items-center gap-2 px-3">
         <ColumnGlyph icon={column.icon} />
-        <h2 className="truncate text-[13px] font-semibold">{column.name}</h2>
+        <h2 className="truncate text-[0.8125rem] font-semibold">{column.name}</h2>
         <span className="text-muted-foreground text-xs tabular-nums">{ids.length}</span>
         {canEdit && (
           <Button

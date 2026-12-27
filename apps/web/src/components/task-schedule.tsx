@@ -23,14 +23,14 @@ export function TaskSchedule({ task }: { task: TaskDetail }) {
   return (
     <section>
       <div className="flex min-h-7 items-center gap-2">
-        <h3 className="mr-auto text-[13px] font-semibold">Jadwal kerja</h3>
+        <h3 className="mr-auto text-[0.8125rem] font-semibold">Jadwal kerja</h3>
         {open && (
           <Button variant="ghost" size="xs" className="h-7" onClick={() => setDraft(planDraft(task, me.id))}>
             <Clock /> Atur jam
           </Button>
         )}
       </div>
-      {coming.length === 0 && data && <p className="text-muted-foreground mt-1 text-[13px]">Belum ada jam yang disisihkan</p>}
+      {coming.length === 0 && data && <p className="text-muted-foreground mt-1 text-[0.8125rem]">Belum ada jam yang disisihkan</p>}
       <Fold items={coming} limit={4} noun="jadwal" className="-ml-2">
         {(shown) => (
           <ul className="mt-1">
@@ -39,9 +39,9 @@ export function TaskSchedule({ task }: { task: TaskDetail }) {
                 <button
                   type="button"
                   onClick={() => setDraft({ ...b, block: b } as BlockDraft)}
-                  className={cn("hover:bg-accent/50 focus-visible:ring-ring/50 -mx-2 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-md px-2 py-2 text-left text-[13px] outline-none focus-visible:ring-[3px]")}
+                  className={cn("hover:bg-accent/50 focus-visible:ring-ring/50 -mx-2 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-md px-2 py-2 text-left text-[0.8125rem] outline-none focus-visible:ring-[3px]")}
                 >
-                  <UserAvatar id={b.userId} name={nameOf(b.userId)} className="size-5 text-[9px]" />
+                  <UserAvatar id={b.userId} name={nameOf(b.userId)} className="size-5 text-[0.5625rem]" />
                   <span className="tabular-nums">{text(b)}</span>
                   <span className="text-muted-foreground ml-auto truncate">{nameOf(b.userId)}</span>
                 </button>

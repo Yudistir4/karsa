@@ -28,7 +28,7 @@ export function Holidays() {
       {error && !data && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !error && <Skeleton className="h-32 rounded-lg" />}
       {data && !data.length && (
-        <p className="text-muted-foreground text-[13px]">Belum ada hari libur. Isi dari daftar resmi, atau tambah sendiri.</p>
+        <p className="text-muted-foreground text-[0.8125rem]">Belum ada hari libur. Isi dari daftar resmi, atau tambah sendiri.</p>
       )}
       {data && <ByYear holidays={data} />}
     </Section>
@@ -66,7 +66,7 @@ function National() {
             ))}
           </SelectContent>
         </Select>
-        <Label className="text-[13px] font-normal">
+        <Label className="text-[0.8125rem] font-normal">
           <Checkbox checked={joint} onCheckedChange={(on) => setJoint(on === true)} /> Sertakan {jointDays} hari cuti bersama
         </Label>
         <Button
@@ -173,7 +173,7 @@ function ByYear({ holidays }: { holidays: Holiday[] }) {
     const upcoming = all.filter((h) => h.date >= now);
     return (
       <div key={year} className="grid gap-2">
-        <h3 className="text-[13px] font-medium">{year}</h3>
+        <h3 className="text-[0.8125rem] font-medium">{year}</h3>
         {upcoming.length > 0 && <HolidayList holidays={upcoming.slice(0, SHOWN)} />}
         <More text={`${upcoming.length - SHOWN} hari berikutnya`} holidays={upcoming.slice(SHOWN)} />
         <More text={`${past.length} hari yang sudah lewat`} holidays={past} />
@@ -206,7 +206,7 @@ function HolidayList({ holidays }: { holidays: Holiday[] }) {
   return (
     <ul className="divide-y rounded-lg border">
       {holidays.map((h) => (
-        <li key={h.date} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+        <li key={h.date} className="flex items-center gap-3 px-3 py-2 text-[0.8125rem]">
           <span className="min-w-0 flex-1 truncate">{h.name}</span>
           <span className="text-muted-foreground shrink-0 text-xs">{mediumDate(h.date)}</span>
           <Button

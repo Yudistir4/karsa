@@ -148,7 +148,7 @@ export function Attachments({ target, files, canAdd, canDelete }: AttachmentsPro
       )}
       {forTask && (
         <div className="flex items-center">
-          <h3 className="text-[13px] font-semibold">Lampiran</h3>
+          <h3 className="text-[0.8125rem] font-semibold">Lampiran</h3>
           {files.length > 0 && <span className="text-muted-foreground ml-2 text-xs tabular-nums">{files.length}</span>}
           {canAdd && (
             <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label="Tambah lampiran" onClick={() => input.current?.click()}>
@@ -185,7 +185,7 @@ export function Attachments({ target, files, canAdd, canDelete }: AttachmentsPro
       )}
 
       {forTask && !files.length && !uploads.length && (
-        <p className="text-muted-foreground mt-1 text-[13px] max-md:hidden">
+        <p className="text-muted-foreground mt-1 text-[0.8125rem] max-md:hidden">
           Belum ada lampiran<span className="hidden pointer-fine:inline">. Seret berkas ke sini, atau tempel gambar.</span>
         </p>
       )}
@@ -242,7 +242,7 @@ function FileRow({ file, menu }: { file: Attachment; menu: ReactNode }) {
           target="_blank"
           rel="noreferrer"
           title={file.name}
-          className="focus-visible:ring-ring/50 block truncate rounded text-[13px] outline-none hover:underline pointer-coarse:pt-2.5 pointer-coarse:pb-1.5 focus-visible:ring-[3px]"
+          className="focus-visible:ring-ring/50 block truncate rounded text-[0.8125rem] outline-none hover:underline pointer-coarse:pt-2.5 pointer-coarse:pb-1.5 focus-visible:ring-[3px]"
         >
           {file.name}
         </a>
@@ -334,7 +334,7 @@ function UploadRow({ upload }: { upload: Upload }) {
     <li className="flex items-center gap-2.5 py-1.5 pr-1.5 pl-2.5">
       <Icon className="text-muted-foreground size-4 shrink-0" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[13px]">{file.name}</p>
+        <p className="truncate text-[0.8125rem]">{file.name}</p>
         {failed ? (
           <p role="alert" className="text-destructive text-xs break-words">
             {upload.error}

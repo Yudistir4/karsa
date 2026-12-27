@@ -58,7 +58,7 @@ export function PlaceChoice({ value, disabled, onChange }: { value: WorkPlace; d
               className="accent-brand mt-0.5 size-4 shrink-0"
             />
             <span className="min-w-0 leading-snug">
-              <span className="block text-[13px] font-medium">{name}</span>
+              <span className="block text-[0.8125rem] font-medium">{name}</span>
               <span className="text-muted-foreground mt-0.5 block text-xs text-pretty">{note}</span>
             </span>
           </Label>
@@ -101,7 +101,7 @@ function Hours({ settings }: { settings: Settings }) {
           </Field>
         </div>
         <fieldset>
-          <legend className="text-[13px] font-medium">Hari kerja</legend>
+          <legend className="text-[0.8125rem] font-medium">Hari kerja</legend>
           <div className="mt-1.5 grid max-w-96 grid-cols-7 gap-1 sm:gap-1.5">
             {DAYS.map(([day, text]) => {
               const on = workDays.includes(day);

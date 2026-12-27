@@ -17,7 +17,7 @@ createRoot(document.getElementById("root")!).render(
           // Di kanan bawah, supaya tidak menutupi tab, tombol, atau baris yang sedang dijadwalkan. Di HP di atas menu bawah.
           position="bottom-right"
           mobileOffset={{ bottom: "calc(5.25rem + env(safe-area-inset-bottom))" }}
-          toastOptions={{ style: { background: "var(--popover)", color: "var(--popover-foreground)", borderColor: "var(--border)" } }}
+          toastOptions={{ style: { fontSize: "0.8125rem", background: "var(--popover)", color: "var(--popover-foreground)", borderColor: "var(--border)" } }}
         />
       </TooltipProvider>
     </QueryClientProvider>

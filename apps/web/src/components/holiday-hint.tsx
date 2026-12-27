@@ -18,7 +18,7 @@ export function HolidayHint({ calendar }: { calendar: WorkCalendar }) {
   const fill = useSend((input: NationalHolidaysInput) => api.post<{ added: number }>("/holidays/national", input), HOLIDAY_KEYS);
   if (!year || dismissed.years.includes(year) || !can(me, "attendance.settings")) return null;
   return (
-    <div className="bg-muted flex flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5 pr-1.5 pl-3 text-[13px]">
+    <div className="bg-muted flex flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5 pr-1.5 pl-3 text-[0.8125rem]">
       <p className="min-w-0 flex-1 text-pretty">Hari libur nasional {year} belum diisi, jadi belum ditandai di sini.</p>
       <Button
         size="sm"

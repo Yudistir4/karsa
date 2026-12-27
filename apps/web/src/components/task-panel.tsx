@@ -79,7 +79,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
   return (
     <>
       <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3 sm:px-4">
-        <SheetTitle className="min-w-0 truncate text-[13px] font-normal">
+        <SheetTitle className="min-w-0 truncate text-[0.8125rem] font-normal">
           <span className="text-muted-foreground">{board?.project.name}</span>
           {task && <span className="ml-2 text-xs font-medium">{task.code}</span>}
         </SheetTitle>
@@ -238,7 +238,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
               >
                 <PropertyButton disabled={!canEdit} empty={!task.dueDate} aria-keyshortcuts="T" title="Tenggat (T)">
                   {task.dueDate ? (
-                    <DueDate task={task} className="gap-2 text-[13px] [&_svg]:size-4" />
+                    <DueDate task={task} className="gap-2 text-[0.8125rem] [&_svg]:size-4" />
                   ) : (
                     <>
                       <CalendarDays /> Belum diatur
@@ -307,7 +307,7 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
 function Property({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[5rem_1fr] items-center md:grid-cols-[4.5rem_1fr]">
-      <dt className="text-muted-foreground text-[13px]">{name}</dt>
+      <dt className="text-muted-foreground text-[0.8125rem]">{name}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>
   );
@@ -337,7 +337,7 @@ function Assignees({ task, allowed, disabled, onChange }: AssigneesProps) {
           chosen.map((p) => (
             <span key={p.id} className="flex max-w-full items-center gap-2">
               {/* Sedikit lebih besar dari ikon lain, tapi tulisannya tetap segaris. */}
-              <UserAvatar id={p.id} name={p.name} className="-mx-0.5 size-5 text-[9px]" />
+              <UserAvatar id={p.id} name={p.name} className="-mx-0.5 size-5 text-[0.5625rem]" />
               <span className="truncate">{p.name}</span>
             </span>
           ))
@@ -461,7 +461,7 @@ function Subtasks({
   return (
     <section>
       <div className="flex items-center">
-        <h3 className="text-[13px] font-semibold">Subtugas</h3>
+        <h3 className="text-[0.8125rem] font-semibold">Subtugas</h3>
         {task.subtasks.length > 0 && (
           <span className="text-muted-foreground ml-2 text-xs tabular-nums">
             {task.subtaskDone}/{task.subtaskTotal}
@@ -485,7 +485,7 @@ function Subtasks({
                   onCheckedChange={() => check(s, board)}
                 />
                 <button type="button" disabled={isDraft(s.id)} onClick={() => onOpen(s.id)} className="flex min-w-0 flex-1 items-center gap-2 py-2 text-left">
-                  <span className={cn("truncate text-[13px]", s.done && "text-muted-foreground line-through")}>{s.title}</span>
+                  <span className={cn("truncate text-[0.8125rem]", s.done && "text-muted-foreground line-through")}>{s.title}</span>
                 </button>
                 <DueDate task={s} />
                 <AvatarStack ids={s.assigneeIds} />
@@ -517,14 +517,14 @@ function Subtasks({
             }}
             placeholder="Nama subtugas, lalu Enter"
             aria-label="Nama subtugas"
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2.5 text-base outline-none focus-visible:ring-[3px] sm:text-[13px]"
+            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 h-8 min-w-0 flex-1 rounded-md border bg-transparent px-2.5 text-base outline-none focus-visible:ring-[3px] sm:text-[0.8125rem]"
           />
           <Button type="submit" size="sm" disabled={!title.trim()}>
             Tambah
           </Button>
         </form>
       ) : (
-        !task.subtasks.length && <p className="text-muted-foreground mt-1 text-[13px]">Belum ada subtugas</p>
+        !task.subtasks.length && <p className="text-muted-foreground mt-1 text-[0.8125rem]">Belum ada subtugas</p>
       )}
     </section>
   );
@@ -567,7 +567,7 @@ function Discussion({ task, archived, tab, onTab }: DiscussionProps) {
           ]}
         />
       ) : (
-        <h3 className="text-sm font-semibold sm:text-[13px]">Komentar</h3>
+        <h3 className="text-sm font-semibold sm:text-[0.8125rem]">Komentar</h3>
       )}
       {staff && tab === "riwayat" ? <History activities={task.activities} /> : <Comments task={task} archived={archived} />}
     </section>
@@ -577,7 +577,7 @@ function Discussion({ task, archived, tab, onTab }: DiscussionProps) {
 /** Terbaru dulu, dan perubahan sejenis yang beruntun jadi satu baris. */
 function History({ activities }: { activities: Activity[] }) {
   const groups = mergeActivities(activities, (a) => `${a.userId}|${activityKind(a.text)}`);
-  if (!groups.length) return <p className="text-muted-foreground mt-3 text-[13px]">Belum ada perubahan</p>;
+  if (!groups.length) return <p className="text-muted-foreground mt-3 text-[0.8125rem]">Belum ada perubahan</p>;
   return (
     <div className="mt-3">
       <Fold items={groups} limit={8} noun="perubahan lama" className="mt-1 -ml-2">
@@ -669,8 +669,8 @@ function Comments({ task, archived }: { task: TaskDetail; archived: boolean }) {
             {shown.map((comment) => (
               <li key={comment.id} className="group rounded-lg border p-3">
                 <div className="flex items-center gap-2">
-                  <UserAvatar id={comment.userId} name={nameOf(comment.userId)} className="size-5 text-[9px]" />
-                  <span className="text-[13px] font-medium">{nameOf(comment.userId)}</span>
+                  <UserAvatar id={comment.userId} name={nameOf(comment.userId)} className="size-5 text-[0.5625rem]" />
+                  <span className="text-[0.8125rem] font-medium">{nameOf(comment.userId)}</span>
                   <span className="text-muted-foreground text-xs">{ago(comment.createdAt)}</span>
                   {staff && comment.visibleToClient && (
                     <span className="text-info inline-flex items-center gap-1 text-xs">
@@ -689,13 +689,13 @@ function Comments({ task, archived }: { task: TaskDetail; archived: boolean }) {
                     </Button>
                   )}
                 </div>
-                <LongText text={comment.body} className="mt-1.5 text-sm leading-relaxed sm:text-[13px]" />
+                <LongText text={comment.body} className="mt-1.5 text-sm leading-relaxed sm:text-[0.8125rem]" />
               </li>
             ))}
           </ul>
         )}
       </Fold>
-      {!task.comments.length && <p className="text-muted-foreground text-[13px]">Belum ada komentar</p>}
+      {!task.comments.length && <p className="text-muted-foreground text-[0.8125rem]">Belum ada komentar</p>}
 
       {!archived && can(me, "comments.write") && (
         <form
@@ -714,7 +714,7 @@ function Comments({ task, archived }: { task: TaskDetail; archived: boolean }) {
             }}
             placeholder="Tulis komentar"
             aria-label="Komentar"
-            className="placeholder:text-muted-foreground block min-h-16 w-full resize-none bg-transparent p-3 text-base outline-none [field-sizing:content] sm:text-[13px]"
+            className="placeholder:text-muted-foreground block min-h-16 w-full resize-none bg-transparent p-3 text-base outline-none [field-sizing:content] sm:text-[0.8125rem]"
           />
           <div className="flex items-center gap-2 border-t px-2 py-1.5">
             {staff && (

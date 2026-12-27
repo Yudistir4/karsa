@@ -130,7 +130,7 @@ export function PageHeader({ title, children, ownSearch }: HeaderProps) {
       <Button variant="ghost" size="icon-sm" className="text-muted-foreground hidden md:inline-flex" aria-label="Buka atau tutup menu samping" title="Menu samping ([)" onClick={toggle}>
         <PanelLeft />
       </Button>
-      <h1 className="min-w-0 truncate text-[15px] font-semibold md:text-[13px]">{title}</h1>
+      <h1 className="min-w-0 truncate text-[0.9375rem] font-semibold md:text-[0.8125rem]">{title}</h1>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {openSearch && !ownSearch && (
           <Button variant="ghost" size="icon-sm" className="text-muted-foreground md:hidden" aria-label="Cari" onClick={openSearch}>
@@ -144,7 +144,7 @@ export function PageHeader({ title, children, ownSearch }: HeaderProps) {
 }
 
 const item =
-  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[13px] pointer-coarse:h-11 pointer-coarse:text-sm outline-none focus-visible:ring-[3px]";
+  "text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-[0.8125rem] pointer-coarse:h-11 pointer-coarse:text-sm outline-none focus-visible:ring-[3px]";
 const activeItem = { className: "bg-accent text-foreground font-medium" };
 
 function useUnread() {
@@ -228,7 +228,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm" className="min-w-0 flex-1 justify-start gap-2 px-2 has-[>svg]:px-2">
-              <UserAvatar id={me.id} name={me.name} className="size-5 text-[9px]" />
+              <UserAvatar id={me.id} name={me.name} className="size-5 text-[0.5625rem]" />
               <span className="truncate font-semibold">{workspace}</span>
               <ChevronDown className="text-muted-foreground size-3.5" />
             </Button>
@@ -362,7 +362,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
 
 function Count({ n, what = "belum dibaca", className }: { n: number; what?: string; className?: string }) {
   return (
-    <span className={cn("bg-primary text-primary-foreground min-w-4.5 rounded-full px-1 text-center text-[11px] leading-4.5 font-semibold tabular-nums", className)}>
+    <span className={cn("bg-primary text-primary-foreground min-w-4.5 rounded-full px-1 text-center text-[0.6875rem] leading-4.5 font-semibold tabular-nums", className)}>
       {n > 99 ? "99+" : n}
       <span className="sr-only"> {what}</span>
     </span>
@@ -374,7 +374,7 @@ function BottomNav() {
   const unread = useUnread();
   const leaves = useWaitingLeaves();
   const { openMenu } = useContext(SidebarContext);
-  const tab = "text-muted-foreground relative flex flex-1 flex-col items-center gap-1 pt-2 pb-2.5 text-[11px] whitespace-nowrap";
+  const tab = "text-muted-foreground relative flex flex-1 flex-col items-center gap-1 pt-2 pb-2.5 text-[0.6875rem] whitespace-nowrap";
   const active = { className: "text-brand font-medium" };
   const path = useRouterState({ select: (s) => s.location.pathname });
   // Satu tempat untuk ketiga halaman tugas; pindah di antaranya lewat judul halamannya.

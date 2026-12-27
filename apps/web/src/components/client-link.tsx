@@ -38,7 +38,7 @@ export function ClientLink({ project }: { project: Project }) {
           </Label>
         </div>
       ) : (
-        <p className="text-[13px]">
+        <p className="text-[0.8125rem]">
           {project.isPublic ? "Link sedang aktif." : "Link sedang mati."}{" "}
           <span className="text-muted-foreground">Peranmu tidak punya akses untuk menyalakan atau mematikannya.</span>
         </p>
@@ -46,7 +46,7 @@ export function ClientLink({ project }: { project: Project }) {
       {url && (
         <>
           <CopyField label="Link" value={url} />
-          <a href={url} target="_blank" rel="noreferrer" className="tap-area inline-flex items-center gap-1.5 justify-self-start text-[13px] underline underline-offset-4">
+          <a href={url} target="_blank" rel="noreferrer" className="tap-area inline-flex items-center gap-1.5 justify-self-start text-[0.8125rem] underline underline-offset-4">
             Lihat seperti klien <ExternalLink className="size-3.5" />
           </a>
         </>

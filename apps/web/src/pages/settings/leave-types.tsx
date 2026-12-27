@@ -36,7 +36,7 @@ export function LeaveTypes() {
         {data && (
           <ul className="divide-y rounded-lg border">
             {data.map((t) => (
-              <li key={t.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+              <li key={t.id} className="flex items-center gap-3 px-3 py-2 text-[0.8125rem]">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{t.name}</span>
                   <span className="text-muted-foreground block text-xs">
@@ -150,7 +150,7 @@ function TypeForm({ type, close }: { type: LeaveKind | null; close: () => void }
           />
         )}
       </Field>
-      <Label className="text-[13px] font-normal">
+      <Label className="text-[0.8125rem] font-normal">
         <Checkbox checked={needsProof} onCheckedChange={(on) => setProof(on === true)} /> Perlu bukti, misalnya surat dokter
       </Label>
       <DialogFooter>
@@ -199,7 +199,7 @@ function Quotas({ types }: { types: LeaveKind[] }) {
       {error && !data && <LoadError error={error} retry={() => void refetch()} />}
       {!data && !error && <Skeleton className="h-40 rounded-lg" />}
       {data && !columns.length && (
-        <p className="text-muted-foreground text-[13px]">
+        <p className="text-muted-foreground text-[0.8125rem]">
           {rows.length
             ? "Belum ada jenis izin yang punya jatah. Isi jatahnya di daftar di atas dulu."
             : "Belum ada anggota yang ikut absensi."}
@@ -207,7 +207,7 @@ function Quotas({ types }: { types: LeaveKind[] }) {
       )}
       {data && columns.length > 0 && (
         <div className="thin-scroll overflow-x-auto rounded-lg border">
-          <table className="w-full text-[13px]">
+          <table className="w-full text-[0.8125rem]">
             <thead className="text-muted-foreground text-xs">
               <tr className="[&>th]:h-9 [&>th]:border-b [&>th]:px-3 [&>th]:font-medium [&>th]:whitespace-nowrap">
                 <th scope="col" className="bg-background sticky left-0 text-left">

@@ -118,7 +118,7 @@ export function FilterMenu<V extends Filters>({ view, onChange, projects = [] }:
                 .filter((p) => p.active && !p.external)
                 .map((p) => (
                   <CommandItem key={p.id} value={p.id} onSelect={() => onChange({ ...view, assignees: toggled(view.assignees, p.id) })}>
-                    <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />
+                    <UserAvatar id={p.id} name={p.name} className="size-5 text-[0.5625rem]" />
                     <span className="truncate">{p.name}</span> {tick(view.assignees.includes(p.id))}
                   </CommandItem>
                 ))}

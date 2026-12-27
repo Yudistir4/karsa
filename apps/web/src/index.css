@@ -103,6 +103,16 @@
   #root {
     height: 100%;
   }
+  /* Ukuran huruf pilihan orangnya (lib/text-size.ts). Jaraknya ikut, supaya tulisan tidak keluar dari kotaknya. */
+  html[data-huruf="kecil"] {
+    font-size: 93.75%;
+  }
+  html[data-huruf="besar"] {
+    font-size: 112.5%;
+  }
+  html[data-huruf="terbesar"] {
+    font-size: 125%;
+  }
   body {
     @apply bg-sidebar text-foreground text-sm antialiased;
     -webkit-tap-highlight-color: transparent;
@@ -278,5 +288,11 @@ html:active-view-transition-type(pindah-halaman) {
   [data-block] {
     -webkit-touch-callout: none;
     user-select: none;
+  }
+}
+/* iPhone memperbesar seluruh halaman saat isian berhuruf di bawah 16px ditekan. */
+@media (pointer: coarse) and (max-width: 48rem) {
+  html[data-huruf="kecil"] :is(input, textarea, select) {
+    font-size: 16px;
   }
 }

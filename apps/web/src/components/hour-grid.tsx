@@ -2,12 +2,13 @@ import { toMinutes, type WorkBlock } from "@karsa/shared";
 import { cn } from "cn";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { clickSlot, drawSlot, dragSlot, lanes, overlapping, SNAP, type Slot } from "@/lib/day-plan";
+import { sized } from "@/lib/text-size";
 import { DOT } from "./common";
 import { useQuickMenu } from "./quick-menu";
 
 /** Tinggi satu jam. */
-const HOUR = 52;
-const px = (minutes: number) => (minutes / 60) * HOUR;
+const hour = () => sized(52);
+const px = (minutes: number) => (minutes / 60) * hour();
 /** Jari harus ditahan selama ini di jadwal, supaya menggulir tidak dikira menggeser. */
 const HOLD = 280;
 /** Tepi yang membuat jamnya bergulir sendiri selama digeser. */
@@ -95,7 +96,7 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
     const view = scroller.current!.getBoundingClientRect();
     const column = Math.floor(((x - box.left) / box.width) * columns.length);
     return {
-      at: ((y - box.top) / HOUR) * 60,
+      at: ((y - box.top) / hour()) * 60,
       column: Math.max(0, Math.min(columns.length - 1, column)),
       inside: x >= Math.max(box.left, view.left) && x <= Math.min(box.right, view.right) && y >= view.top && y <= view.bottom,
     };
@@ -271,10 +272,10 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
               </div>
             ))}
           </div>
-          <div className="flex" style={{ height: 24 * HOUR }}>
-            <div aria-hidden className="bg-background text-muted-foreground sticky left-0 z-20 w-12 shrink-0 text-right text-[11px] tabular-nums">
+          <div className="flex" style={{ height: 24 * hour() }}>
+            <div aria-hidden className="bg-background text-muted-foreground sticky left-0 z-20 w-12 shrink-0 text-right text-[0.6875rem] tabular-nums">
               {hours.slice(1).map((h) => (
-                <span key={h} className="absolute right-2 -translate-y-1/2" style={{ top: h * HOUR }}>
+                <span key={h} className="absolute right-2 -translate-y-1/2" style={{ top: h * hour() }}>
                   {String(h).padStart(2, "0")}:00
                 </span>
               ))}
@@ -292,7 +293,7 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
                     className={cn("relative min-w-0 flex-1 border-l", c.canEdit && "cursor-copy", c.off && "bg-foreground/[0.045]")}
                     style={{
                       backgroundImage: "linear-gradient(to bottom, var(--border) 1px, transparent 1px)",
-                      backgroundSize: `100% ${HOUR}px`,
+                      backgroundSize: `100% ${hour()}px`,
                     }}
                   >
                     {!c.off && (
@@ -313,7 +314,7 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
                           c.canEdit ? "border-brand bg-background" : "border-destructive bg-background",
                           overlapping(others, here).length > 0 && "border-destructive",
                         )}
-                        style={{ top: px(toMinutes(here.start)), height: Math.max(px(toMinutes(here.end) - toMinutes(here.start)) - 1, 16) }}
+                        style={{ top: px(toMinutes(here.start)), height: Math.max(px(toMinutes(here.end) - toMinutes(here.start)) - 1, sized(16)) }}
                       >
                         <span className="font-medium tabular-nums">
                           {here.start}–{here.end}
@@ -350,7 +351,7 @@ interface BlockProps {
 function Block({ block, lane, of, clash, movable, lifted }: BlockProps) {
   const { task } = block;
   const [start, end] = [toMinutes(block.start), toMinutes(block.end)];
-  const height = Math.max(px(end - start) - 2, 16);
+  const height = Math.max(px(end - start) - 2, sized(16));
   const time = `${block.start}–${block.end}`;
   const style = { top: px(start) + 1, height, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` };
   if (!task)
@@ -382,10 +383,10 @@ function Block({ block, lane, of, clash, movable, lifted }: BlockProps) {
       style={style}
     >
       <span className={cn("w-1 shrink-0", DOT[task.projectColor])} aria-hidden />
-      <span className={cn("min-w-0 flex-1 px-1.5", height >= 30 ? "py-1" : "flex items-center gap-1.5")}>
-        <span className={cn("block truncate font-medium", height >= 62 && "line-clamp-2 whitespace-normal", task.done && "text-muted-foreground line-through")}>{task.title}</span>
-        {(height >= 30 || of === 1) && <span className={cn("block truncate tabular-nums", of > 1 && "text-[11px] tracking-tight", clash ? "text-destructive" : "text-muted-foreground")}>{time}</span>}
-        {height >= 76 && <span className="text-muted-foreground block truncate">{task.projectName}</span>}
+      <span className={cn("min-w-0 flex-1 px-1.5", height >= sized(30) ? "py-1" : "flex items-center gap-1.5")}>
+        <span className={cn("block truncate font-medium", height >= sized(62) && "line-clamp-2 whitespace-normal", task.done && "text-muted-foreground line-through")}>{task.title}</span>
+        {(height >= sized(30) || of === 1) && <span className={cn("block truncate tabular-nums", of > 1 && "text-[0.6875rem] tracking-tight", clash ? "text-destructive" : "text-muted-foreground")}>{time}</span>}
+        {height >= sized(76) && <span className="text-muted-foreground block truncate">{task.projectName}</span>}
       </span>
       {movable && (
         <>

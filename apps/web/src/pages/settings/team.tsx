@@ -48,11 +48,11 @@ function Reminders({ attendance, due }: { attendance: boolean; due: boolean }) {
   const save = useSaveSettings();
   return (
     <Section title="Pengingat harian" description="Masuk ke kotak masuk. Yang menyalakan email atau WhatsApp menerimanya di sana juga.">
-      <Label className="gap-3 text-[13px] font-normal">
+      <Label className="gap-3 text-[0.8125rem] font-normal">
         <Switch checked={due} disabled={save.isPending} onCheckedChange={(remindDue) => save.mutate({ remindDue })} />
         Pagi hari: tugas yang jatuh tempo hari ini dan yang sudah lewat
       </Label>
-      <Label className="gap-3 text-[13px] font-normal">
+      <Label className="gap-3 text-[0.8125rem] font-normal">
         <Switch checked={attendance} disabled={save.isPending} onCheckedChange={(remindAttendance) => save.mutate({ remindAttendance })} />
         Yang belum absen setelah jam masuk
       </Label>

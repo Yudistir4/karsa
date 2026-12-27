@@ -74,7 +74,7 @@ function RunningTimer({ className }: { className?: string }) {
   const stop = useStopTimer();
   if (!running?.startedAt) return null;
   return (
-    <div className={cn("flex items-center gap-1 text-[13px]", className)}>
+    <div className={cn("flex items-center gap-1 text-[0.8125rem]", className)}>
       {/* Berupa link supaya menu di HP ikut menutup saat tugasnya dibuka. */}
       <Link
         to="."
@@ -119,7 +119,7 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
   return (
     <section>
       <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="mr-auto text-[13px] font-semibold">Waktu</h3>
+        <h3 className="mr-auto text-[0.8125rem] font-semibold">Waktu</h3>
         {open && (
           <Button variant="ghost" size="xs" className="h-7" aria-expanded={editing === "baru"} onClick={() => setEditing(editing === "baru" ? null : "baru")}>
             <Plus /> Catat manual
@@ -150,7 +150,7 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
 
       {error && !entries && <LoadError error={error} retry={() => void refetch()} />}
       {!entries && !error && <Skeleton className="mt-2 h-11" />}
-      {entries?.length === 0 && <p className="text-muted-foreground mt-1 text-[13px] max-md:hidden">Belum ada waktu tercatat</p>}
+      {entries?.length === 0 && <p className="text-muted-foreground mt-1 text-[0.8125rem] max-md:hidden">Belum ada waktu tercatat</p>}
       {entries && entries.length > 0 && (
         <Fold items={entries} limit={COLLAPSED} noun="catatan lama" className="mt-1 -ml-2">
           {(shown) => (
@@ -195,12 +195,12 @@ export function TaskTime({ task }: { task: TaskDetail; canEdit: boolean }) {
 }
 
 function Total({ logged, estimate }: { logged: number; estimate: number | null }) {
-  if (!estimate) return logged ? <p className="mt-1 text-[13px]">Total {formatDuration(logged)}</p> : null;
+  if (!estimate) return logged ? <p className="mt-1 text-[0.8125rem]">Total {formatDuration(logged)}</p> : null;
   const over = logged - estimate;
   const percent = Math.round((logged / estimate) * 100);
   return (
     <div className="mt-1">
-      <p className="text-[13px]">
+      <p className="text-[0.8125rem]">
         {formatDuration(logged)} <span className="text-muted-foreground">dari perkiraan {formatDuration(estimate)}</span>
         {over > 0 && <span className="text-warn"> · lebih {formatDuration(over)}</span>}
       </p>
@@ -237,7 +237,7 @@ function EntryRow({
 }) {
   const what = `catatan waktu ${name}, ${mediumDate(entry.date)}`;
   return (
-    <li className="flex items-center gap-2.5 py-2 pr-1.5 pl-3 text-[13px]">
+    <li className="flex items-center gap-2.5 py-2 pr-1.5 pl-3 text-[0.8125rem]">
       <UserAvatar id={entry.userId} name={name} />
       <div className="min-w-0 flex-1">
         <p className="flex items-baseline gap-2">

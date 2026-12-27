@@ -39,7 +39,7 @@ export function ViewBar<T extends string>({ label, value, options, onChange, sum
               onKeyDown={(e) => e.key === "Escape" && close()}
               placeholder={searchLabel}
               aria-label={searchLabel}
-              className="h-7 w-32 min-w-0 flex-1 bg-transparent px-2 text-base outline-none sm:w-48 sm:text-[13px] pointer-coarse:h-9"
+              className="h-7 w-32 min-w-0 flex-1 bg-transparent px-2 text-base outline-none sm:w-48 sm:text-[0.8125rem] pointer-coarse:h-9"
             />
             <Button variant="ghost" size="icon-xs" aria-label="Tutup pencarian" onClick={close}>
               <X />

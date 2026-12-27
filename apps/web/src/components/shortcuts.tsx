@@ -221,9 +221,9 @@ export function Shortcuts({ openSearch, toggleSidebar, help, setHelp }: Props) {
           <div className="gap-10 sm:columns-2 lg:columns-3">
             {GROUPS.map(([name, note, rows]) => (
               <section key={name} className="mb-6 break-inside-avoid">
-                <h3 className="text-[13px] font-semibold">{name}</h3>
+                <h3 className="text-[0.8125rem] font-semibold">{name}</h3>
                 {note && <p className="text-muted-foreground mt-0.5 text-xs text-pretty">{note}</p>}
-                <dl className="mt-1 divide-y text-[13px]">
+                <dl className="mt-1 divide-y text-[0.8125rem]">
                   {rows
                     .filter(([, , permission]) => !permission || can(me, permission))
                     .map(([keys, what]) => (

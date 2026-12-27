@@ -52,7 +52,7 @@ export function MyTasksPage() {
         )}
         {groups?.map(({ key, name, tasks: items }) => (
           <section key={key} aria-label={name}>
-            <h2 className="bg-muted sticky top-0 z-10 flex h-9 items-center gap-2 border-b px-4 text-[13px] font-semibold">
+            <h2 className="bg-muted sticky top-0 z-10 flex h-9 items-center gap-2 border-b px-4 text-[0.8125rem] font-semibold">
               {name} <span className="text-muted-foreground text-xs font-normal tabular-nums">{items.length}</span>
             </h2>
             <Fold items={items} limit={10} noun="tugas" className={FOLD_ROW}>

@@ -23,7 +23,7 @@ export function StorageUsage() {
   const percent = Math.min(100, Math.round((data.usedBytes / data.limitBytes) * 100));
   return (
     <Section title="Penyimpanan berkas" description={DESCRIPTION}>
-      <div className="grid gap-2 text-[13px]">
+      <div className="grid gap-2 text-[0.8125rem]">
         <p className="flex flex-wrap justify-between gap-x-4">
           <span>
             {readableSize(data.usedBytes)} dari {readableSize(data.limitBytes)} terpakai

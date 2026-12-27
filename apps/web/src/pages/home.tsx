@@ -62,10 +62,10 @@ function AwayToday() {
   const nameOf = usePersonName();
   const away = useAway(now, now).data?.filter((a) => !a.pending) ?? [];
   const holiday = useHolidays().data?.find((h) => h.date === now)?.name;
-  if (holiday) return <p className="text-muted-foreground mt-3 px-1 text-[13px]">Hari ini libur: {holiday}</p>;
+  if (holiday) return <p className="text-muted-foreground mt-3 px-1 text-[0.8125rem]">Hari ini libur: {holiday}</p>;
   if (!away.length) return null;
   return (
-    <p className="text-muted-foreground mt-3 px-1 text-[13px] text-pretty">
+    <p className="text-muted-foreground mt-3 px-1 text-[0.8125rem] text-pretty">
       Tidak masuk hari ini: <span className="text-foreground">{away.map((a) => `${nameOf(a.userId)} (${STATUS_LABEL[a.type].toLowerCase()})`).join(", ")}</span>
     </p>
   );
@@ -82,13 +82,13 @@ function TodayPlan() {
   return (
     <section>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[15px] font-semibold">Jadwal hari ini</h2>
+        <h2 className="text-[0.9375rem] font-semibold">Jadwal hari ini</h2>
         <Link to="/jadwal" className="text-muted-foreground hover:text-foreground tap-area text-xs">
           Atur jadwal
         </Link>
       </div>
       {!mine && <Skeleton className="mt-3 h-12 rounded-xl" />}
-      {mine?.length === 0 && <p className="text-muted-foreground mt-0.5 text-[13px]">Belum ada jam yang diatur untuk hari ini</p>}
+      {mine?.length === 0 && <p className="text-muted-foreground mt-0.5 text-[0.8125rem]">Belum ada jam yang diatur untuk hari ini</p>}
       {mine && mine.length > 0 && (
         <Fold items={mine} limit={8} noun="jadwal" className="mt-1 -ml-2">
           {(shown) => (
@@ -102,7 +102,7 @@ function TodayPlan() {
                       data-tugas={task.id}
                       onClick={() => panel.open(task.id)}
                       aria-current={live ? "time" : undefined}
-                      className={cn("hover:bg-accent/60 focus-visible:bg-accent flex w-full items-center gap-3 px-4 py-2.5 text-left text-[13px] outline-none", live && "bg-brand/8")}
+                      className={cn("hover:bg-accent/60 focus-visible:bg-accent flex w-full items-center gap-3 px-4 py-2.5 text-left text-[0.8125rem] outline-none", live && "bg-brand/8")}
                     >
                       <span className={cn("w-24 shrink-0 tabular-nums", live ? "text-brand font-medium" : "text-muted-foreground")}>
                         {b.start}–{b.end}
@@ -133,12 +133,12 @@ function Upcoming() {
   return (
     <section>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[15px] font-semibold">Tenggatmu</h2>
+        <h2 className="text-[0.9375rem] font-semibold">Tenggatmu</h2>
         <Link to="/tugas-saya" className="text-muted-foreground hover:text-foreground tap-area text-xs">
           Lihat semua
         </Link>
       </div>
-      {open && <p className="text-muted-foreground mt-0.5 text-[13px]">{urgency(open)}</p>}
+      {open && <p className="text-muted-foreground mt-0.5 text-[0.8125rem]">{urgency(open)}</p>}
       {!next && <Skeleton className="mt-3 h-20 rounded-xl" />}
       {next && next.length > 0 && (
         <div className="mt-3 overflow-hidden rounded-xl border [&>:last-child>button]:border-b-0">
@@ -168,7 +168,7 @@ function Projects() {
   const shown = data?.filter((p) => !p.archived);
   return (
     <section>
-      <h2 className="text-[15px] font-semibold">Proyek</h2>
+      <h2 className="text-[0.9375rem] font-semibold">Proyek</h2>
       {!shown && <Skeleton className="mt-3 h-24 rounded-xl" />}
       {shown?.length === 0 && (
         <div className="mt-3 rounded-xl border">
@@ -199,7 +199,7 @@ function Projects() {
                     <Link
                       to="/proyek/$projectId"
                       params={{ projectId: p.id }}
-                      className="min-w-0 flex-1 truncate text-sm font-medium outline-none after:absolute after:inset-0 sm:text-[13px]"
+                      className="min-w-0 flex-1 truncate text-sm font-medium outline-none after:absolute after:inset-0 sm:text-[0.8125rem]"
                     >
                       {p.name}
                     </Link>
@@ -245,13 +245,13 @@ function Recent() {
   );
   return (
     <section>
-      <h2 className="text-[15px] font-semibold">Aktivitas tim</h2>
-      {data?.length === 0 && <p className="text-muted-foreground mt-2 text-[13px]">Belum ada aktivitas.</p>}
+      <h2 className="text-[0.9375rem] font-semibold">Aktivitas tim</h2>
+      {data?.length === 0 && <p className="text-muted-foreground mt-2 text-[0.8125rem]">Belum ada aktivitas.</p>}
       <Fold items={groups} limit={6} noun="aktivitas lama" className="mt-1 -ml-2">
         {(shown) => (
           <ul className="mt-2 space-y-0.5">
             {shown.map(([a, ...earlier]) => a && (
-              <li key={a.id} className="-mx-2 flex gap-2.5 rounded-md px-2 py-1.5 text-[13px]">
+              <li key={a.id} className="-mx-2 flex gap-2.5 rounded-md px-2 py-1.5 text-[0.8125rem]">
                 <UserAvatar id={a.userId} name={nameOf(a.userId)} className="mt-0.5" />
                 <div className="min-w-0 flex-1">
                   {a.taskId ? (

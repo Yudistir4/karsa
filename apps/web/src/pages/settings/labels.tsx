@@ -42,7 +42,7 @@ export function Labels() {
       {data.length > 0 && (
         <ul className="divide-y rounded-lg border">
           {data.map((l) => (
-            <li key={l.id} className="flex items-center gap-2.5 px-3 py-2 text-[13px]">
+            <li key={l.id} className="flex items-center gap-2.5 px-3 py-2 text-[0.8125rem]">
               <span className={cn("size-2 rounded-full", DOT[l.color])} aria-hidden />
               <span className="min-w-0 flex-1 truncate">{l.name}</span>
               <Button variant="ghost" size="icon-xs" aria-label={`Hapus label ${l.name}`} onClick={() => void askRemove(l)}>

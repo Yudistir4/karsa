@@ -69,7 +69,7 @@ export function CardSubtasks({
                     onClick={() => onOpen(s.id)}
                     className="focus-visible:ring-ring/50 min-w-0 flex-1 rounded-md py-1 text-left outline-none focus-visible:ring-[3px] pointer-coarse:py-2"
                   >
-                    <span className={cn("text-[13px] leading-snug text-pretty break-words", s.done && "text-muted-foreground line-through")}>{s.title}</span>
+                    <span className={cn("text-[0.8125rem] leading-snug text-pretty break-words", s.done && "text-muted-foreground line-through")}>{s.title}</span>
                     {(column || s.dueDate) && (
                       <span className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-3 text-xs">
                         {column && (

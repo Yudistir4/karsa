@@ -27,7 +27,7 @@ export function TaskRow({ task, onOpen, note }: { task: TaskCard; onOpen: (id: s
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1.5">
             {task.parentId && <CornerDownRight className="text-muted-foreground size-3.5 shrink-0" aria-label="Subtugas" />}
-            <span className={cn("text-sm font-medium text-pretty break-words max-sm:line-clamp-2 sm:truncate sm:text-[13px]", task.done && "text-muted-foreground line-through")}>
+            <span className={cn("text-sm font-medium text-pretty break-words max-sm:line-clamp-2 sm:truncate sm:text-[0.8125rem]", task.done && "text-muted-foreground line-through")}>
               {task.title}
             </span>
           </span>
@@ -100,7 +100,7 @@ export function ListLayout({
               >
                 <ChevronDown className={cn("text-muted-foreground size-3.5 transition-transform", !open && "-rotate-90")} />
                 <ColumnGlyph icon={column.icon} />
-                <span className="text-[13px] font-semibold">{column.name}</span>
+                <span className="text-[0.8125rem] font-semibold">{column.name}</span>
                 <span className="text-muted-foreground text-xs tabular-nums">{items.length}</span>
               </button>
               {canEdit && (

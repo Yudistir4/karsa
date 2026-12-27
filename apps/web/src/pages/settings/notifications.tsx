@@ -194,7 +194,7 @@ function Row({
     <li className="grid gap-3 p-4">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <Label htmlFor={id} className="text-[13px]">
+          <Label htmlFor={id} className="text-[0.8125rem]">
             {name}
           </Label>
           <p id={`${id}-info`} className="text-muted-foreground mt-1 text-xs text-pretty break-words">

@@ -1,9 +1,12 @@
-// Dijalankan sebelum halaman tampil supaya mode gelap tidak berkedip putih dulu.
+// Dijalankan sebelum halaman tampil, supaya mode gelap tidak berkedip putih dulu dan ukuran hurufnya tidak berubah di depan mata.
 (function () {
   var saved = null;
+  var size = null;
   try {
     saved = localStorage.getItem("karsa-tema");
+    size = localStorage.getItem("karsa-huruf");
   } catch (e) {}
+  if (size) document.documentElement.dataset.huruf = size;
   var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";

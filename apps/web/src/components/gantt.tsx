@@ -53,16 +53,17 @@ import {
   type RowOrder,
   type Span,
 } from "@/lib/gantt";
+import { sized } from "@/lib/text-size";
 import { AvatarStack, ColumnGlyph, DOT, EmptyState, UserAvatar } from "./common";
 import { calm } from "./flip";
 import { Segmented } from "./form";
-import { DaysOff, GanttHeader, HEADER, HeaderRange, ZOOMS, type Zoom } from "./gantt-header";
+import { cellOf, DaysOff, GanttHeader, headerHeight, HeaderRange, ZOOMS, type Zoom } from "./gantt-header";
 import { RangePicker } from "./pickers";
 import { useQuickMenu } from "./quick-menu";
 import { Waiting } from "./task-card";
 
 const ZOOM_LABEL: Record<Zoom, string> = { hari: "Hari", minggu: "Minggu", bulan: "Bulan" };
-const ROW = 40;
+const rowHeight = () => sized(40);
 /** Berapa hari ditambahkan setiap tepi garis waktu hampir tercapai, dan batas totalnya. */
 const MORE = 35;
 const MOST = 730;
@@ -144,11 +145,11 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
   const workdays = useMemo(() => readCalendar(calendar), [calendar]);
   const [stored, setStored] = useStored<{ zoom: Zoom }>("karsa-skala-gantt", { zoom: window.innerWidth < 640 ? "minggu" : "hari" });
   const zoom = stored.zoom in ZOOMS ? stored.zoom : "hari";
-  const cell = ZOOMS[zoom];
+  const cell = cellOf(zoom);
   const menu = useQuickMenu();
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const name = width > 0 && width < 640 ? 136 : 272;
+  const name = sized(width > 0 && width < 640 ? 136 : 272);
 
   // Rentangnya hanya boleh melebar selama halaman ini terbuka, supaya isinya tidak bergeser saat jadwal diubah.
   const [pad, setPad] = useState({ before: 0, after: 0 });
@@ -222,11 +223,11 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
     if (!el) return;
     const glide = smooth && !calm();
     heading.current = glide ? date : null;
-    const top = row === undefined ? null : row * ROW;
-    const hidden = top !== null && (top < el.scrollTop || top + ROW > el.scrollTop + el.clientHeight - HEADER);
+    const top = row === undefined ? null : row * rowHeight();
+    const hidden = top !== null && (top < el.scrollTop || top + rowHeight() > el.scrollTop + el.clientHeight - headerHeight());
     el.scrollTo({
       left: Math.max(0, (diffDays(start, date) - (zoom === "hari" ? 2 : 5)) * cell),
-      ...(hidden ? { top: Math.max(0, top - (el.clientHeight - HEADER) / 2) } : {}),
+      ...(hidden ? { top: Math.max(0, top - (el.clientHeight - headerHeight()) / 2) } : {}),
       behavior: glide ? "smooth" : "instant",
     });
   };
@@ -238,7 +239,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
       const at = (todayAt + 0.5) * cell - el.scrollLeft;
       // Hari ini tetap di tempatnya selama terlihat. Kalau tidak, tanggal di tepi kiri yang dipertahankan.
       anchor.current =
-        at >= 0 && at <= el.clientWidth - name ? { day: 0.5, at: Math.max(at, 1.5 * ZOOMS[next]) } : { day: el.scrollLeft / cell - todayAt, at: 0 };
+        at >= 0 && at <= el.clientWidth - name ? { day: 0.5, at: Math.max(at, 1.5 * cellOf(next)) } : { day: el.scrollLeft / cell - todayAt, at: 0 };
     }
     setStored({ zoom: next });
   };
@@ -661,7 +662,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
         style={style}
       >
         <div className="relative flex min-h-full flex-col" style={{ width: name + days * cell }}>
-          <div className="bg-background sticky top-0 z-30 flex shrink-0 border-b" style={{ height: HEADER }}>
+          <div className="bg-background sticky top-0 z-30 flex shrink-0 border-b" style={{ height: headerHeight() }}>
             <div className="bg-background sticky left-0 z-10 flex w-(--nama) shrink-0 items-end border-r px-3 pb-2">
               <span className="text-muted-foreground text-xs">Tugas</span>
             </div>
@@ -673,7 +674,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
 
           <div className="relative flex flex-1 flex-col">
             <div aria-hidden className="absolute inset-y-0 right-0 left-(--nama)">
-              <DaysOff start={start} days={days} zoom={zoom} workdays={workdays} covered={list[0]?.group ? ROW : 0} />
+              <DaysOff start={start} days={days} zoom={zoom} workdays={workdays} covered={list[0]?.group ? rowHeight() : 0} />
               <span className="bg-brand absolute inset-y-0 w-px" style={{ left: (todayAt + 0.5) * cell }} />
             </div>
             {label && <SpanLabel {...label} origin={todayAt * cell} scroller={scroller} name={name} />}
@@ -681,8 +682,8 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
               <svg aria-hidden className="pointer-events-none absolute top-0 left-[calc(var(--nama)+var(--nol))] z-[4] overflow-visible" width={1} height={1}>
                 {arrows.map(({ key, blocker, waiting, early: wrong }) => (
                   <g key={key} className={wrong ? "text-destructive" : "text-muted-foreground opacity-70"}>
-                    <path d={linkPath(blocker, waiting, ROW)} fill="none" stroke="currentColor" strokeWidth={1.25} />
-                    <path d={arrowHead(waiting, ROW)} fill="currentColor" />
+                    <path d={linkPath(blocker, waiting, rowHeight())} fill="none" stroke="currentColor" strokeWidth={1.25} />
+                    <path d={arrowHead(waiting, rowHeight())} fill="currentColor" />
                   </g>
                 ))}
               </svg>
@@ -691,7 +692,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
             {list.map(({ id, group }) => {
               if (group === "beban")
                 return (
-                  <div key="beban" className="relative flex border-b" style={{ height: ROW }}>
+                  <div key="beban" className="relative flex border-b" style={{ height: rowHeight() }}>
                     <div className="bg-muted sticky left-0 z-10 -mb-px flex items-center gap-1 border-b text-xs" style={{ width: width || "100%" }}>
                       <button
                         type="button"
@@ -732,7 +733,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
                 const project = groups!.find((g) => g.id === id)!;
                 const open = !closed.includes(id);
                 return (
-                  <div key={`proyek-${id}`} className="relative flex border-b" style={{ height: ROW }}>
+                  <div key={`proyek-${id}`} className="relative flex border-b" style={{ height: rowHeight() }}>
                     <button
                       type="button"
                       aria-expanded={open}
@@ -750,7 +751,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
               }
               if (group === "lama")
                 return (
-                  <div key="lama" className="relative flex border-b" style={{ height: ROW }}>
+                  <div key="lama" className="relative flex border-b" style={{ height: rowHeight() }}>
                     <button
                       type="button"
                       aria-expanded={showPast}
@@ -765,7 +766,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
                 );
               if (group)
                 return (
-                  <div key="belum" ref={groupRow} className="relative flex border-b" style={{ height: ROW, scrollMarginTop: HEADER }}>
+                  <div key="belum" ref={groupRow} className="relative flex border-b" style={{ height: rowHeight(), scrollMarginTop: headerHeight() }}>
                     <div className="bg-muted sticky left-0 z-10 -mb-px flex items-center gap-2 border-b px-3 text-xs" style={{ width: width || "100%" }}>
                       <span className="font-medium">{undated ? "Belum dijadwalkan" : "Baru dijadwalkan"}</span>
                       {undated > 0 && <span className="text-muted-foreground tabular-nums">{undated}</span>}
@@ -827,9 +828,9 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
             })}
 
             {onCreate && (
-              <div className="group/row relative flex border-b" style={{ height: ROW }}>
+              <div className="group/row relative flex border-b" style={{ height: rowHeight() }}>
                 <div className="bg-background group-hover/row:bg-accent sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b px-1.5">
-                  <Button variant="ghost" size="sm" className="text-muted-foreground w-full justify-start px-1.5 text-[13px] font-normal" onClick={() => onCreate({})}>
+                  <Button variant="ghost" size="sm" className="text-muted-foreground w-full justify-start px-1.5 text-[0.8125rem] font-normal" onClick={() => onCreate({})}>
                     <Plus /> Tugas baru
                   </Button>
                 </div>
@@ -866,9 +867,9 @@ interface LoadRowProps {
 }
 /** Berapa tugas yang dipegang satu orang tiap harinya. Angkanya merah saat tidak muat sehari. */
 function LoadRow({ id, name, parts, crowded, zoom, today, titleOf, picked, onPick }: LoadRowProps) {
-  const cell = ZOOMS[zoom];
+  const cell = cellOf(zoom);
   return (
-    <div className="group/row relative flex border-b" style={{ height: ROW }}>
+    <div className="group/row relative flex border-b" style={{ height: rowHeight() }}>
       <div className="bg-background group-hover/row:bg-accent @container sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b transition-colors">
         <button
           type="button"
@@ -880,8 +881,8 @@ function LoadRow({ id, name, parts, crowded, zoom, today, titleOf, picked, onPic
             picked && "bg-accent",
           )}
         >
-          <UserAvatar id={id} name={name} className="size-5 text-[9px]" />
-          <span className="min-w-0 flex-1 truncate text-xs sm:text-[13px]">{name}</span>
+          <UserAvatar id={id} name={name} className="size-5 text-[0.5625rem]" />
+          <span className="min-w-0 flex-1 truncate text-xs sm:text-[0.8125rem]">{name}</span>
           {crowded > 0 && <span className="text-destructive hidden shrink-0 text-xs whitespace-nowrap @min-[15rem]:inline">{crowded} hari bertumpuk</span>}
         </button>
       </div>
@@ -895,12 +896,12 @@ function LoadRow({ id, name, parts, crowded, zoom, today, titleOf, picked, onPic
                 key={part.start}
                 title={`${dateRange(part.start, part.end)}: ${titles.join(", ")}`}
                 className={cn(
-                  "absolute top-2.5 flex h-5 items-center justify-center overflow-clip rounded-sm text-[11px] tabular-nums",
+                  "absolute top-2.5 flex h-5 items-center justify-center overflow-clip rounded-sm text-[0.6875rem] tabular-nums",
                   part.crowded ? "bg-destructive/20 text-destructive font-semibold" : "bg-foreground/7 text-muted-foreground",
                 )}
                 style={{ left: diffDays(today, part.start) * cell, width }}
               >
-                {width >= 14 && part.taskIds.length}
+                {width >= sized(14) && part.taskIds.length}
               </span>
             );
           })}
@@ -975,13 +976,13 @@ function SpanLabel({ row, below, left, right, text, origin, scroller, name }: Sp
     el.style.maxWidth = `${view.clientWidth - name - 12}px`;
     const [from, to] = [view.scrollLeft + 4, view.scrollLeft + view.clientWidth - name - el.offsetWidth - 6];
     const at = origin + (right === null ? left : right - el.offsetWidth);
-    const above = row * ROW + 4 - el.offsetHeight;
-    el.style.transform = `translate(${Math.round(Math.max(from, Math.min(to, at)))}px, ${below || above < view.scrollTop ? row * ROW + 36 : above}px)`;
+    const above = row * rowHeight() + 4 - el.offsetHeight;
+    el.style.transform = `translate(${Math.round(Math.max(from, Math.min(to, at)))}px, ${below || above < view.scrollTop ? row * rowHeight() + sized(36) : above}px)`;
   });
   return (
     <span
       ref={box}
-      className="bg-foreground text-background pointer-events-none absolute top-0 left-(--nama) z-[9] w-max rounded px-1.5 py-0.5 text-[11px] text-pretty tabular-nums"
+      className="bg-foreground text-background pointer-events-none absolute top-0 left-(--nama) z-[9] w-max rounded px-1.5 py-0.5 text-[0.6875rem] text-pretty tabular-nums"
     >
       {text}
     </span>
@@ -1025,13 +1026,13 @@ interface RowProps {
 
 const Row = memo(function Row(props: RowProps) {
   const { task, child, column, project, zoom, start, end, left, width, part, off, ghostStart, ghostEnd, clash, workdays, canEdit, onOpen, onReveal, onSchedule } = props;
-  const cell = ZOOMS[zoom];
+  const cell = cellOf(zoom);
   const title = (
     <>
       {child && <CornerDownRight className="text-muted-foreground -mr-1 ml-1 size-3 shrink-0" aria-label="Subtugas" />}
       {project && <span className={cn("size-2 shrink-0 rounded-full", DOT[project.color])} title={project.name} />}
       {column && <ColumnGlyph icon={column.icon} className="size-3.5" />}
-      <span className={cn("line-clamp-2 min-w-0 flex-1 text-xs leading-tight sm:line-clamp-1 sm:text-[13px]", task.done && "text-muted-foreground")}>{task.title}</span>
+      <span className={cn("line-clamp-2 min-w-0 flex-1 text-xs leading-tight sm:line-clamp-1 sm:text-[0.8125rem]", task.done && "text-muted-foreground")}>{task.title}</span>
       {clash ? (
         <span title={clash} className="text-destructive hidden sm:inline-flex">
           <TriangleAlert className="size-3.5" aria-label={clash} />
@@ -1048,7 +1049,7 @@ const Row = memo(function Row(props: RowProps) {
   );
   const name = "flex h-full min-w-0 flex-1 items-center gap-2 pl-2.5 text-left sm:pl-3";
   return (
-    <div className="group/row relative flex border-b" style={{ height: ROW }}>
+    <div className="group/row relative flex border-b" style={{ height: rowHeight() }}>
       {/* Menutupi juga garis bawah barisnya; kalau tidak, garis panah yang lewat di belakang terlihat sebagai titik. */}
       <div className="bg-background group-hover/row:bg-accent sticky left-0 z-10 -mb-px flex w-(--nama) shrink-0 items-center border-r border-b pr-2 transition-colors">
         {onOpen ? (
@@ -1140,10 +1141,10 @@ function BarView({ task, column, crowded, crowdNote, zoom, start, end, left, wid
           <div className={cn("absolute inset-0 flex items-center overflow-clip rounded-md", tone)}>
             {done > 0 && done < 1 && <span className={cn("absolute inset-y-0 left-0 opacity-25", solid)} style={{ width: `${done * 100}%` }} />}
             <span className={cn("h-full w-1 shrink-0", solid)} />
-            {width > 64 && (
+            {width > sized(64) && (
               <span className="sticky left-[calc(var(--nama)+4px)] min-w-0 truncate px-1.5 text-xs">
                 {task.title}
-                {total > 0 && width > 150 && <span className="text-muted-foreground"> {task.subtaskDone}/{total}</span>}
+                {total > 0 && width > sized(150) && <span className="text-muted-foreground"> {task.subtaskDone}/{total}</span>}
               </span>
             )}
           </div>
@@ -1154,7 +1155,7 @@ function BarView({ task, column, crowded, crowdNote, zoom, start, end, left, wid
                 <span
                   key={range}
                   className="bg-destructive pointer-events-none absolute bottom-0 h-[3px]"
-                  style={{ left: diffDays(start, from) * ZOOMS[zoom], width: (diffDays(from, to) + 1) * ZOOMS[zoom] - 2 }}
+                  style={{ left: diffDays(start, from) * cellOf(zoom), width: (diffDays(from, to) + 1) * cellOf(zoom) - 2 }}
                 />
               );
             })}

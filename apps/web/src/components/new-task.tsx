@@ -156,7 +156,7 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
           </SelectContent>
         </Select>
         <ChevronRight className="text-muted-foreground size-3.5" aria-hidden />
-        <DialogTitle className="text-[13px] font-medium">Tugas baru</DialogTitle>
+        <DialogTitle className="text-[0.8125rem] font-medium">Tugas baru</DialogTitle>
       </div>
       <div className="px-4 pt-4 sm:px-5">
         <input
@@ -228,7 +228,7 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
       </div>
       <div className="bg-muted/50 flex items-center gap-2 rounded-b-lg border-t px-4 py-3 sm:px-5">
         <Checkbox id="buat-lagi" checked={more} onCheckedChange={(v) => setMore(v === true)} />
-        <Label htmlFor="buat-lagi" className="text-muted-foreground mr-auto text-[13px] font-normal">
+        <Label htmlFor="buat-lagi" className="text-muted-foreground mr-auto text-[0.8125rem] font-normal">
           <span>
             Buat lagi<span className="max-sm:sr-only"> setelah ini</span>
           </span>

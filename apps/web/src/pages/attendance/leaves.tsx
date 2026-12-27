@@ -79,7 +79,7 @@ export function Leaves() {
         ([name, items]) =>
           items.length > 0 && (
             <section key={name} aria-label={name}>
-              <h2 className="bg-muted flex h-9 items-center gap-2 border-b px-4 text-[13px] font-semibold">
+              <h2 className="bg-muted flex h-9 items-center gap-2 border-b px-4 text-[0.8125rem] font-semibold">
                 {name} <span className="text-muted-foreground text-xs font-normal tabular-nums">{items.length}</span>
               </h2>
               {/* Yang menunggu keputusan tidak dilipat, supaya tidak ada yang terlewat. */}
@@ -133,7 +133,7 @@ function MyBalances() {
   if (!data) return <Skeleton className="m-4 h-9" />;
   return (
     <section aria-label={`Jatahmu tahun ${year}`} className="border-b px-4 py-3">
-      <h2 className="mb-1.5 text-[13px] font-semibold">Jatahmu</h2>
+      <h2 className="mb-1.5 text-[0.8125rem] font-semibold">Jatahmu</h2>
       <dl className="flex flex-wrap gap-x-8 gap-y-2">
         {data.map((b) => {
           const left = leftOf(b);
@@ -142,7 +142,7 @@ function MyBalances() {
               <dt className="text-muted-foreground text-xs">
                 {b.name} {year}
               </dt>
-              <dd className="text-[13px] tabular-nums">
+              <dd className="text-[0.8125rem] tabular-nums">
                 {left !== null ? `${left} dari ${b.quota} hari tersisa` : b.used ? `${b.used} hari terpakai` : "Belum terpakai"}
                 {b.pending > 0 && <span className="text-muted-foreground"> · {b.pending} hari menunggu</span>}
               </dd>
@@ -162,12 +162,12 @@ function TeamQuotas() {
   const rows = data?.rows.map((r) => ({ ...r, balances: r.balances.filter((b) => b.quota !== null) })).filter((r) => r.balances.length);
   return (
     <details className="border-b px-4 py-2.5" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer text-[13px]">Sisa jatah semua orang {year}</summary>
+      <summary className="text-muted-foreground hover:text-foreground w-fit cursor-pointer text-[0.8125rem]">Sisa jatah semua orang {year}</summary>
       {!rows && <Skeleton className="mt-2 h-20" />}
-      {rows?.length === 0 && <p className="text-muted-foreground mt-2 text-[13px]">Belum ada jenis izin yang punya jatah.</p>}
+      {rows?.length === 0 && <p className="text-muted-foreground mt-2 text-[0.8125rem]">Belum ada jenis izin yang punya jatah.</p>}
       <ul className="mt-2 grid gap-x-8 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
         {rows?.map(({ person, balances }) => (
-          <li key={person.id} className="flex items-start gap-2 text-[13px]">
+          <li key={person.id} className="flex items-start gap-2 text-[0.8125rem]">
             <UserAvatar id={person.id} name={person.name} />
             <span className="min-w-0">
               <span className="block truncate font-medium">{person.name}</span>
@@ -202,7 +202,7 @@ function LeaveItem({ leave: l, onReject, onCancel }: { leave: Leave; onReject: (
   };
   const [status, style] = LEAVE_STATUS[l.status];
   return (
-    <li className="flex items-start gap-3 border-b px-4 py-3 text-[13px]">
+    <li className="flex items-start gap-3 border-b px-4 py-3 text-[0.8125rem]">
       <UserAvatar id={l.userId} name={nameOf(l.userId)} className="size-8 text-xs" />
       <div className="min-w-0 flex-1 space-y-1">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">

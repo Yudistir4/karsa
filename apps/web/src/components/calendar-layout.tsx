@@ -26,11 +26,11 @@ import { useNewTask } from "./new-task";
 
 export function MonthNav({ month, onChange, max }: { month: string; onChange: (month: string) => void; max?: string }) {
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex min-w-0 items-center gap-1">
       <Button variant="ghost" size="icon-sm" aria-label="Bulan sebelumnya" aria-keyshortcuts="ArrowLeft" onClick={() => onChange(shiftMonth(month, -1))}>
         <ChevronLeft />
       </Button>
-      <span className="min-w-32 text-center text-[13px] font-medium">{monthName(month)}</span>
+      <span className="w-32 min-w-0 truncate text-center text-[0.8125rem] font-medium">{monthName(month)}</span>
       <Button
         variant="ghost"
         size="icon-sm"
@@ -76,7 +76,7 @@ function Agenda({ days, byDay, holidayOf, awayOf, now, jump, onOpen }: AgendaPro
             {holidayOf(day) && <span className="text-destructive"> · {holidayOf(day)}</span>}
             {awayOf(day) && <span> · {awayOf(day)} tidak masuk</span>}
           </h2>
-          {day === now && !byDay.has(day) && <p className="text-muted-foreground border-b px-4 py-3 text-[13px]">Tidak ada yang jatuh tempo</p>}
+          {day === now && !byDay.has(day) && <p className="text-muted-foreground border-b px-4 py-3 text-[0.8125rem]">Tidak ada yang jatuh tempo</p>}
           {(byDay.get(day) ?? []).map((t) => (
             <TaskRow key={t.id} task={t} onOpen={onOpen} />
           ))}
@@ -210,12 +210,12 @@ export function CalendarLayout({
                     <span aria-hidden>{Number(day.slice(8))}</span>
                   </span>
                   {workdays.holiday(day) && (
-                    <span className="text-destructive min-w-0 truncate text-[11px]" title={workdays.holiday(day)}>
+                    <span className="text-destructive min-w-0 truncate text-[0.6875rem]" title={workdays.holiday(day)}>
                       {workdays.holiday(day)}
                     </span>
                   )}
                   {awayOf(day) && (
-                    <span className="text-info min-w-0 truncate text-[11px]" title={`${awayOf(day)} tidak masuk`}>
+                    <span className="text-info min-w-0 truncate text-[0.6875rem]" title={`${awayOf(day)} tidak masuk`}>
                       {awayOf(day)} tidak masuk
                     </span>
                   )}

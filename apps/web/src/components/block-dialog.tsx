@@ -104,15 +104,15 @@ function BlockForm({ draft, close, onOpenTask }: { draft: BlockDraft; close: () 
           </div>
           <span className="text-muted-foreground text-xs">{valid && formatDuration(minutesOf({ start, end }))}</span>
         </div>
-        {!valid && <p className="text-destructive text-[13px]">Jam selesai harus setelah jam mulai</p>}
+        {!valid && <p className="text-destructive text-[0.8125rem]">Jam selesai harus setelah jam mulai</p>}
         {clash.length > 0 && (
-          <p className="text-destructive text-[13px] text-pretty">
+          <p className="text-destructive text-[0.8125rem] text-pretty">
             Bertumpuk dengan {clash.map((b) => `${b.task?.title ?? "pekerjaan lain"} (${b.start}–${b.end})`).join(", ")}
           </p>
         )}
         {mayPickPerson && (
           <Select value={userId} onValueChange={setUser}>
-            <SelectTrigger size="sm" className="w-full text-[13px]" aria-label="Dikerjakan oleh">
+            <SelectTrigger size="sm" className="w-full text-[0.8125rem]" aria-label="Dikerjakan oleh">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -243,7 +243,7 @@ function TaskChoice({ userId, name, date, disabled, onPick }: ChoiceProps) {
             ))}
           </CommandGroup>
         )}
-        {!own.length && !rest.length && !title && <p className="text-muted-foreground px-4 py-6 text-center text-[13px]">Belum ada tugas yang belum selesai</p>}
+        {!own.length && !rest.length && !title && <p className="text-muted-foreground px-4 py-6 text-center text-[0.8125rem]">Belum ada tugas yang belum selesai</p>}
       </CommandList>
     </Command>
   );

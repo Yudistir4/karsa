@@ -55,7 +55,7 @@ export function TrashItems({ projectId, onOpen }: { projectId: string; onOpen?: 
   };
   if (error && !items) return <LoadError error={error} retry={() => void refetch()} />;
   if (!items) return <Skeleton className="h-28" />;
-  if (!items.length) return <p className="text-muted-foreground py-6 text-center text-[13px]">Tempat sampahnya kosong</p>;
+  if (!items.length) return <p className="text-muted-foreground py-6 text-center text-[0.8125rem]">Tempat sampahnya kosong</p>;
   return (
     <div className="thin-scroll -mx-2 overflow-y-auto px-2">
       <Fold items={items} limit={8} noun="tugas" className="-ml-2">
@@ -64,7 +64,7 @@ export function TrashItems({ projectId, onOpen }: { projectId: string; onOpen?: 
             {shown.map((t) => (
               <li key={t.id} className="flex items-center gap-3 py-2.5">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-medium">{t.title}</span>
+                  <span className="block truncate text-[0.8125rem] font-medium">{t.title}</span>
                   <span className="text-muted-foreground block truncate text-xs">
                     {t.code}
                     {t.subtasks > 0 && ` dan ${t.subtasks} subtugas`} · dihapus {t.deletedBy === me.id ? "kamu" : nameOf(t.deletedBy)}, {ago(t.deletedAt)}

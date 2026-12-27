@@ -578,7 +578,7 @@ function People({ task, board, actions }: Pick<TaskItemsProps, "actions"> & { ta
         )
       }
     >
-      <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" /> {p.name}
+      <UserAvatar id={p.id} name={p.name} className="size-5 text-[0.5625rem]" /> {p.name}
     </DropdownMenuCheckboxItem>
   ));
 }

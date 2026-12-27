@@ -54,6 +54,7 @@ const PLACES: Place[] = [
   { name: "Anggota", link: "/anggota", words: "tim orang undang akun kata sandi" },
   { name: "Pintasan papan ketik", link: "", words: "keyboard shortcut tombol" },
   { name: "Pengaturan: Profil", link: "/pengaturan", words: "nama kata sandi password" },
+  { name: "Pengaturan: Ukuran huruf", link: "/pengaturan", words: "font teks tulisan besar kecil tampilan zoom" },
   { name: "Pengaturan: Pemberitahuan", link: "/pengaturan?tab=pemberitahuan", words: "email whatsapp notifikasi" },
   { name: "Pengaturan: Asisten AI", link: "/pengaturan?tab=mcp", words: "mcp claude kunci" },
   { name: "Pengaturan: Tim & label", link: "/pengaturan?tab=tim", words: "nama tim pengingat penyimpanan", need: "workspace.manage" },
@@ -200,7 +201,7 @@ function SearchBody({ close, openHelp, newProject }: { close: () => void; openHe
           </CommandGroup>
         )}
         {!ids.length && (
-          <p className="text-muted-foreground py-10 text-center text-[13px]">
+          <p className="text-muted-foreground py-10 text-center text-[0.8125rem]">
             {isFetching ? "Mencari…" : term ? `Tidak ada yang cocok dengan “${term}”` : "Belum ada proyek"}
           </p>
         )}

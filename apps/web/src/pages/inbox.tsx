@@ -59,7 +59,7 @@ export function InboxPage() {
                         <Bell className="size-3.5" />
                       </span>
                     )}
-                    <span className="min-w-0 flex-1 text-[13px] break-words">
+                    <span className="min-w-0 flex-1 text-[0.8125rem] break-words">
                       {n.actorId && <span className="font-medium">{nameOf(n.actorId)} </span>}
                       <span className={cn(n.read && "text-muted-foreground")}>{n.text}</span>
                     </span>

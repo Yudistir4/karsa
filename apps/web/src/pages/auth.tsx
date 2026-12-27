@@ -14,7 +14,7 @@ function Frame({ title, description, children }: { title: string; description: R
       <div className="bg-background w-full max-w-sm rounded-xl border p-6 sm:p-8">
         <img src="/icon.svg" alt="" className="size-9" />
         <h1 className="mt-5 text-xl font-semibold text-balance">{title}</h1>
-        <p className="text-muted-foreground mt-1 text-[13px] text-pretty">{description}</p>
+        <p className="text-muted-foreground mt-1 text-[0.8125rem] text-pretty">{description}</p>
         <div className="mt-6">{children}</div>
       </div>
     </main>
@@ -37,7 +37,7 @@ const values = (e: FormEvent<HTMLFormElement>) => {
 
 function FormError({ error }: { error: Error | null }) {
   return error ? (
-    <p role="alert" className="text-destructive text-[13px]">
+    <p role="alert" className="text-destructive text-[0.8125rem]">
       {error.message}
     </p>
   ) : null;

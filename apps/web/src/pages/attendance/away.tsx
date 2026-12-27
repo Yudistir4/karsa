@@ -72,7 +72,7 @@ export function AwayCalendar() {
             <ul>
               {inMonth.map((d) => (
                 <li key={d.date} className="space-y-2 border-b px-4 py-3">
-                  <p className="text-[13px] font-medium">
+                  <p className="text-[0.8125rem] font-medium">
                     {mediumDate(d.date)}
                     {d.date === now && <span className="text-muted-foreground font-normal"> · hari ini</span>}
                   </p>
@@ -125,7 +125,7 @@ function DayCell({ day, dim, isToday }: { day: Day; dim: boolean; isToday: boole
         {holiday && <span className="text-destructive line-clamp-2 px-1 text-xs break-words">{holiday}</span>}
         {away.slice(0, MAX_SHOWN).map((a) => (
           <span key={a.userId} className="flex items-center gap-1 px-0.5 text-xs">
-            <UserAvatar id={a.userId} name={nameOf(a.userId)} className="size-5 text-[9px]" />
+            <UserAvatar id={a.userId} name={nameOf(a.userId)} className="size-5 text-[0.5625rem]" />
             <span className={cn("truncate", a.pending && "text-muted-foreground underline decoration-dotted underline-offset-3")}>{nameOf(a.userId).split(" ")[0]}</span>
           </span>
         ))}
@@ -143,11 +143,11 @@ function DayDetail({ day: { holiday, away } }: { day: Day }) {
   const nameOf = usePersonName();
   return (
     <>
-      {holiday && <p className="text-destructive text-[13px]">Libur: {holiday}</p>}
+      {holiday && <p className="text-destructive text-[0.8125rem]">Libur: {holiday}</p>}
       {away.length > 0 && (
         <ul className="space-y-1.5">
           {away.map((a) => (
-            <li key={a.userId} className="flex items-center gap-2 text-[13px]">
+            <li key={a.userId} className="flex items-center gap-2 text-[0.8125rem]">
               <UserAvatar id={a.userId} name={nameOf(a.userId)} />
               <span className={cn("min-w-0 flex-1 truncate", a.pending && "text-muted-foreground underline decoration-dotted underline-offset-3")}>{nameOf(a.userId)}</span>
               <span className="text-muted-foreground shrink-0 text-xs">

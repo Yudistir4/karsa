@@ -76,7 +76,7 @@ export function SchedulePage() {
         head: (
           <>
             {title}
-            <span className={cn("block truncate text-[11px] tabular-nums", why ? "text-destructive" : "text-muted-foreground")} title={why}>
+            <span className={cn("block truncate text-[0.6875rem] tabular-nums", why ? "text-destructive" : "text-muted-foreground")} title={why}>
               {why ?? (own.length ? formatDuration(busyMinutes(own)) : "Kosong")}
             </span>
           </>
@@ -88,7 +88,7 @@ export function SchedulePage() {
         column(
           person,
           day,
-          <button type="button" onClick={() => openDay(day)} className={cn("block truncate text-[13px] font-medium hover:underline", day === now && "text-brand")}>
+          <button type="button" onClick={() => openDay(day)} className={cn("block truncate text-[0.8125rem] font-medium hover:underline", day === now && "text-brand")}>
             {weekdayName(day)} {Number(day.slice(8))}
           </button>,
         ),
@@ -98,8 +98,8 @@ export function SchedulePage() {
       column(
         id,
         date,
-        <span className="flex items-center gap-1.5 text-[13px] font-medium">
-          <UserAvatar id={id} name={nameOf(id)} className="size-5 text-[9px]" />
+        <span className="flex items-center gap-1.5 text-[0.8125rem] font-medium">
+          <UserAvatar id={id} name={nameOf(id)} className="size-5 text-[0.5625rem]" />
           <span className="truncate">{nameOf(id)}</span>
         </span>,
       ),
@@ -146,7 +146,7 @@ export function SchedulePage() {
             <ChevronLeft />
           </Button>
           <DatePicker value={date} clearable={false} onChange={(next) => next && go({ tanggal: next })}>
-            <Button variant="ghost" size="sm" className="px-2 text-[13px]">
+            <Button variant="ghost" size="sm" className="px-2 text-[0.8125rem]">
               {heading}
             </Button>
           </DatePicker>
@@ -162,7 +162,7 @@ export function SchedulePage() {
         <div className="ml-auto flex items-center gap-2">
           {team.length > 1 && (
             <Select value={person} onValueChange={(id) => go({ orang: id })}>
-              <SelectTrigger size="sm" className="max-w-40 text-[13px]" aria-label="Jadwal siapa">
+              <SelectTrigger size="sm" className="max-w-40 text-[0.8125rem]" aria-label="Jadwal siapa">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -254,14 +254,14 @@ function Waiting({ tasks, week, onPlace }: { tasks: MyTask[]; week: boolean; onP
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="focus-visible:ring-ring/50 flex h-10 shrink-0 items-center gap-2 px-4 text-left text-[13px] outline-none focus-visible:ring-[3px] focus-visible:ring-inset lg:hidden"
+        className="focus-visible:ring-ring/50 flex h-10 shrink-0 items-center gap-2 px-4 text-left text-[0.8125rem] outline-none focus-visible:ring-[3px] focus-visible:ring-inset lg:hidden"
       >
         <span className="font-medium">Belum punya jam</span>
         <span className="text-muted-foreground tabular-nums">{tasks.length}</span>
         <ChevronDown className={cn("text-muted-foreground ml-auto size-4 transition-transform", open && "rotate-180")} />
       </button>
       <div className="px-4 pt-3 max-lg:hidden">
-        <h2 className="text-[13px] font-semibold">Belum punya jam</h2>
+        <h2 className="text-[0.8125rem] font-semibold">Belum punya jam</h2>
         <p className="text-muted-foreground mt-0.5 text-xs text-pretty">Tugas {week ? "minggu" : "hari"} ini. Tarik ke jamnya, atau klik untuk jam kosong pertama.</p>
       </div>
       <ul className={cn("thin-scroll min-h-0 flex-1 overflow-y-auto p-2 max-lg:max-h-52 max-lg:pt-0", !open && "max-lg:hidden")}>
@@ -278,7 +278,7 @@ function Waiting({ tasks, week, onPlace }: { tasks: MyTask[]; week: boolean; onP
             >
               <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT[t.projectColor])} aria-hidden />
               <span className="min-w-0 flex-1">
-                <span className="line-clamp-2 text-[13px]">{t.title}</span>
+                <span className="line-clamp-2 text-[0.8125rem]">{t.title}</span>
                 <span className="text-muted-foreground block truncate text-xs">
                   {t.projectName}
                   {t.estimateMin ? ` · ${formatDuration(t.estimateMin)}` : ""}

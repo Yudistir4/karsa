@@ -47,7 +47,7 @@ export function Mcp() {
       </form>
       {made && (
         <div className="grid gap-4 rounded-lg border p-4">
-          <p className="text-[13px]">Salin sekarang. Kunci ini hanya terlihat sekali, dan siapa pun yang memegangnya bisa bertindak sebagai kamu.</p>
+          <p className="text-[0.8125rem]">Salin sekarang. Kunci ini hanya terlihat sekali, dan siapa pun yang memegangnya bisa bertindak sebagai kamu.</p>
           <CopyField label="Alamat" value={made.url} />
           <CopyField label="Kunci" value={made.token} />
           <CopyField
@@ -62,11 +62,11 @@ export function Mcp() {
       )}
       {error && !tokens && <LoadError error={error} retry={() => void refetch()} />}
       {!tokens && !error && <Skeleton className="h-20" />}
-      {tokens?.length === 0 && !made && <p className="text-muted-foreground text-[13px]">Belum ada kunci.</p>}
+      {tokens?.length === 0 && !made && <p className="text-muted-foreground text-[0.8125rem]">Belum ada kunci.</p>}
       {tokens && tokens.length > 0 && (
         <ul className="divide-y rounded-lg border">
           {tokens.map((t) => (
-            <li key={t.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+            <li key={t.id} className="flex items-center gap-3 px-3 py-2 text-[0.8125rem]">
               <span className="min-w-0 flex-1 truncate font-medium">{t.name}</span>
               <span className="text-muted-foreground text-xs">{t.lastUsedAt ? `Dipakai ${ago(t.lastUsedAt)}` : "Belum pernah dipakai"}</span>
               <Button

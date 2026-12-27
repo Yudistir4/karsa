@@ -39,7 +39,7 @@ export function InstallButton({ className }: { className: string }) {
 export function OfflineBar() {
   if (useOnline()) return null;
   return (
-    <p role="status" className="bg-warn/15 shrink-0 px-4 py-2 text-center text-[13px]">
+    <p role="status" className="bg-warn/15 shrink-0 px-4 py-2 text-center text-[0.8125rem]">
       Tidak ada internet. Perubahanmu dikirim begitu tersambung lagi, jadi jangan ditutup dulu.
     </p>
   );

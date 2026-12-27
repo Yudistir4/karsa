@@ -39,7 +39,7 @@ export function RepeatField({ task, disabled, onChange }: Props) {
         {task.dueDate ? (
           <RepeatForm saved={task.repeat} due={task.dueDate} done={task.done} onSave={save} />
         ) : (
-          <p className="text-muted-foreground text-[13px] text-pretty">
+          <p className="text-muted-foreground text-[0.8125rem] text-pretty">
             Isi tenggat tugas ini dulu. Setiap kali tugas berulang selesai, tugas berikutnya dibuat dengan tenggat yang baru, dihitung dari
             tenggat ini.
           </p>
@@ -172,7 +172,7 @@ function RepeatForm({ saved, due, done, onSave }: FormProps) {
         )}
       </Field>
 
-      <div className="border-t pt-3 text-[13px]" aria-live="polite">
+      <div className="border-t pt-3 text-[0.8125rem]" aria-live="polite">
         {!valid ? (
           <p className="text-destructive">Isi angka 1 sampai 99</p>
         ) : (

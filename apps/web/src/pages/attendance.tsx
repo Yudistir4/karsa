@@ -160,21 +160,21 @@ function MonthView({ person, onCorrect, initialMonth }: MonthViewProps) {
     ["Lupa pulang", recap.noCheckout],
   ];
   return (
-    <section aria-label={`Absensi ${monthName(month)}`} className="min-w-0 rounded-xl border">
+    <section aria-label={`Absensi ${monthName(month)}`} className="@container min-w-0 rounded-xl border">
       <div className="flex items-center justify-center border-b p-1.5 sm:justify-start">
         <MonthNav month={month} onChange={setMonth} />
       </div>
-      <dl className="grid grid-cols-3 gap-x-3 gap-y-3 border-b p-4 sm:grid-cols-6">
+      <dl className="grid grid-cols-3 gap-x-3 gap-y-3 border-b p-4 @xl:grid-cols-6">
         {facts.map(([name, value]) => (
           <div key={name}>
             <dt className="text-muted-foreground text-xs">{name}</dt>
-            <dd className="text-[13px] font-semibold tabular-nums">{value}</dd>
+            <dd className="text-[0.8125rem] font-semibold tabular-nums">{value}</dd>
           </div>
         ))}
       </dl>
       <ul>
         {days.map((d) => (
-          <li key={d.date} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-4 py-2 text-[13px] last:border-b-0">
+          <li key={d.date} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-4 py-2 text-[0.8125rem] last:border-b-0">
             <span className={cn("w-24 shrink-0", d.status === "libur" && "text-muted-foreground")}>{mediumDate(d.date)}</span>
             {d.status !== "hadir" && <StatusBadge status={d.status} />}
             {d.record && !d.record.checkOutAt && d.date < today() && (
@@ -200,7 +200,7 @@ function MonthView({ person, onCorrect, initialMonth }: MonthViewProps) {
             )}
           </li>
         ))}
-        {!days.length && <li className="text-muted-foreground px-4 py-8 text-center text-[13px]">Belum ada catatan di bulan ini.</li>}
+        {!days.length && <li className="text-muted-foreground px-4 py-8 text-center text-[0.8125rem]">Belum ada catatan di bulan ini.</li>}
       </ul>
     </section>
   );
@@ -246,7 +246,7 @@ function TeamToday({ onCorrect }: TeamProps) {
       {data?.rows.length === 0 && <EmptyState title="Belum ada anggota yang ikut absensi" />}
       <ul className={cn("transition-opacity", isPlaceholderData && "opacity-60")} aria-busy={isPlaceholderData}>
         {data?.rows.map(({ person, status, record }) => (
-          <li key={person.id} className="flex items-center gap-3 border-b px-4 py-2.5 text-[13px]">
+          <li key={person.id} className="flex items-center gap-3 border-b px-4 py-2.5 text-[0.8125rem]">
             <UserAvatar id={person.id} name={person.name} className="size-8 text-xs" />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium">
@@ -273,7 +273,7 @@ function TeamToday({ onCorrect }: TeamProps) {
             )}
             <StatusBadge status={status} />
             {onCorrect && !mayCorrect(person) && (
-              <span className="text-muted-foreground w-8 text-center text-[11px] leading-tight" title="Absensimu sendiri diperbaiki admin lain atau pemilik">
+              <span className="text-muted-foreground w-8 text-center text-[0.6875rem] leading-tight" title="Absensimu sendiri diperbaiki admin lain atau pemilik">
                 kamu
               </span>
             )}
@@ -314,7 +314,7 @@ function Recap({ onCorrect }: TeamProps) {
       {!data && !error && <Skeleton className="m-4 h-60" />}
       {data && (
         <div className="thin-scroll overflow-x-auto">
-          <table className="w-full min-w-3xl text-[13px]">
+          <table className="w-full min-w-3xl text-[0.8125rem]">
             <thead className="bg-muted text-muted-foreground text-xs">
               <tr className="[&>th]:h-9 [&>th]:border-b [&>th]:px-3 [&>th]:font-medium">
                 <th scope="col" className="bg-muted sticky left-0 text-left">

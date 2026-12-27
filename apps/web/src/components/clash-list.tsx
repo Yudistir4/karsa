@@ -67,7 +67,7 @@ export function ClashList({ clashes, shown, people, canEdit, onOpen }: Props) {
                   return (
                     <Card key={`${taskId}-${userId}-${gone.start}`}>
                       <TaskLine task={task} clashes={clashes} canEdit={canEdit} onOpen={onOpen} />
-                      <p className="text-muted-foreground px-4 pb-3 text-[13px]">
+                      <p className="text-muted-foreground px-4 pb-3 text-[0.8125rem]">
                         {nameOf(userId)} tidak masuk {dateRange(gone.start, gone.end)}
                       </p>
                     </Card>
@@ -86,7 +86,7 @@ export function ClashList({ clashes, shown, people, canEdit, onOpen }: Props) {
                   return (
                     <Card key={task.id}>
                       <TaskLine task={task} clashes={clashes} canEdit={canEdit} onOpen={onOpen} />
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pb-3 text-[13px]">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 pb-3 text-[0.8125rem]">
                         <p className="text-muted-foreground min-w-0 flex-1 basis-56 text-pretty">
                           Menunggu{" "}
                           <button type="button" className="text-foreground hover:underline" onClick={() => onOpen(blocker.id)}>
@@ -114,8 +114,8 @@ export function ClashList({ clashes, shown, people, canEdit, onOpen }: Props) {
 
 const Section = ({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) => (
   <section>
-    <h2 className="text-[15px] font-semibold">{title}</h2>
-    {hint && <p className="text-muted-foreground mt-0.5 text-[13px] text-pretty">{hint}</p>}
+    <h2 className="text-[0.9375rem] font-semibold">{title}</h2>
+    {hint && <p className="text-muted-foreground mt-0.5 text-[0.8125rem] text-pretty">{hint}</p>}
     <div className="mt-3 space-y-3">{children}</div>
   </section>
 );
@@ -134,7 +134,7 @@ function TaskLine({ task, clashes, canEdit, onOpen }: TaskLineProps) {
     <div className="flex items-center gap-2 py-2 pr-2 pl-4">
       <span className={cn("size-2 shrink-0 rounded-full", DOT[task.projectColor])} aria-hidden />
       <button type="button" onClick={() => onOpen(task.id)} className="min-w-0 flex-1 text-left">
-        <span className="block text-[13px] font-medium break-words hover:underline sm:truncate">{task.title}</span>
+        <span className="block text-[0.8125rem] font-medium break-words hover:underline sm:truncate">{task.title}</span>
         <span className="text-muted-foreground block truncate text-xs">{task.projectName}</span>
       </button>
       <Dates task={task}>
@@ -171,8 +171,8 @@ function OverlapCard({ overlap, clashes, canEdit, onOpen }: Omit<TaskLineProps, 
   const name = nameOf(overlap.userId);
   return (
     <Card>
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-2.5 text-[13px]">
-        <UserAvatar id={overlap.userId} name={name} className="size-5 text-[9px]" />
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b px-4 py-2.5 text-[0.8125rem]">
+        <UserAvatar id={overlap.userId} name={name} className="size-5 text-[0.5625rem]" />
         <span className="font-medium">{name}</span>
         <span className="text-destructive">
           {overlap.most} tugas di hari yang sama, {dateRange(overlap.start, overlap.end)}
@@ -196,7 +196,7 @@ function OverlapCard({ overlap, clashes, canEdit, onOpen }: Omit<TaskLineProps, 
           );
         })}
       </ul>
-      <footer className="bg-muted/50 flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-2.5 text-[13px]">
+      <footer className="bg-muted/50 flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-2.5 text-[0.8125rem]">
         {turns.length > 0 && (
           <p className="text-muted-foreground min-w-0 flex-1 basis-64 text-pretty">
             Kalau bergantian:{" "}

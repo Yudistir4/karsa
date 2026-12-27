@@ -144,9 +144,9 @@ function GroupedList({ tasks, done, view, onOpen }: { tasks: MyTask[]; done: MyT
     <div className="thin-scroll min-h-0 flex-1 overflow-y-auto">
       {groups.map(({ key, name, tasks: items, project, userId }) => (
         <section key={key} aria-label={name}>
-          <h2 className="bg-muted sticky top-0 z-10 flex h-9 items-center gap-2 border-b px-4 text-[13px] font-semibold">
+          <h2 className="bg-muted sticky top-0 z-10 flex h-9 items-center gap-2 border-b px-4 text-[0.8125rem] font-semibold">
             {project && <span className={cn("size-2 shrink-0 rounded-full", DOT[project.color])} aria-hidden />}
-            {userId && <UserAvatar id={userId} name={name} className="size-5 text-[9px]" />}
+            {userId && <UserAvatar id={userId} name={name} className="size-5 text-[0.5625rem]" />}
             {project ? (
               <Link to="/proyek/$projectId" params={{ projectId: project.id }} className="truncate hover:underline">
                 {name}
@@ -221,11 +221,11 @@ function DisplayMenu({ view, onChange, list }: { view: View; onChange: (view: Vi
       <PopoverContent align="end" className="w-72 space-y-4 p-3">
         {list && (
           <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="kelompok" className="text-[13px] font-normal">
+            <Label htmlFor="kelompok" className="text-[0.8125rem] font-normal">
               Kelompokkan
             </Label>
             <Select value={view.grouping} onValueChange={(grouping) => onChange({ ...view, grouping: grouping as Grouping })}>
-              <SelectTrigger id="kelompok" size="sm" className="w-44 text-[13px]">
+              <SelectTrigger id="kelompok" size="sm" className="w-44 text-[0.8125rem]">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -239,14 +239,14 @@ function DisplayMenu({ view, onChange, list }: { view: View; onChange: (view: Vi
           </div>
         )}
         <div className="flex items-center justify-between">
-          <Label htmlFor="subtugas" className="text-[13px] font-normal">
+          <Label htmlFor="subtugas" className="text-[0.8125rem] font-normal">
             Tampilkan subtugas
           </Label>
           <Switch id="subtugas" checked={view.subtasks} onCheckedChange={(subtasks) => onChange({ ...view, subtasks })} />
         </div>
         {list && (
           <div className="flex items-center justify-between">
-            <Label htmlFor="selesai" className="text-[13px] font-normal">
+            <Label htmlFor="selesai" className="text-[0.8125rem] font-normal">
               Tampilkan yang selesai
             </Label>
             <Switch id="selesai" checked={view.done} onCheckedChange={(done) => onChange({ ...view, done })} />

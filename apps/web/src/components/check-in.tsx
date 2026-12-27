@@ -62,8 +62,8 @@ export function CheckInCard() {
   if (!me.tracked)
     return (
       <section className="rounded-xl border p-4">
-        <h2 className="text-[13px] font-semibold">Absensi</h2>
-        <p className="text-muted-foreground mt-1 text-[13px]">Akunmu tidak ikut absensi. Admin bisa mengubahnya di halaman Anggota.</p>
+        <h2 className="text-[0.8125rem] font-semibold">Absensi</h2>
+        <p className="text-muted-foreground mt-1 text-[0.8125rem]">Akunmu tidak ikut absensi. Admin bisa mengubahnya di halaman Anggota.</p>
       </section>
     );
 
@@ -129,7 +129,7 @@ export function CheckInCard() {
 const minutesSince = ({ checkInAt }: Attendance, now: Date) => workedMinutes({ checkInAt, checkOutAt: now });
 
 function Facts({ children }: { children: ReactNode }) {
-  return <dl className="divide-y rounded-lg border text-[13px]">{children}</dl>;
+  return <dl className="divide-y rounded-lg border text-[0.8125rem]">{children}</dl>;
 }
 function Fact({ name, tone, children }: { name: string; tone?: string; children: ReactNode }) {
   return (
@@ -242,7 +242,7 @@ function CheckOutForm({ record, today: { settings, date }, now, close }: { recor
         <Fact name="Lama kerja">{formatDuration(minutesSince(record, now))}</Fact>
       </Facts>
       {(left > 0 || running) && (
-        <ul className="text-warn space-y-1 text-[13px] text-pretty">
+        <ul className="text-warn space-y-1 text-[0.8125rem] text-pretty">
           {left > 0 && (
             <li>
               Jam pulang masih {formatDuration(left)} lagi ({settings.workEnd}).

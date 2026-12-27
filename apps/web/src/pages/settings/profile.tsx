@@ -1,10 +1,28 @@
 import { useState } from "react";
-import { Field, Section } from "@/components/form";
+import { Field, Section, Segmented } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { accessSummary } from "@/lib/permissions";
 import { isStaff, useMe, useSend } from "@/lib/queries";
+import { TEXT_SIZES, useTextSize, type TextSize } from "@/lib/text-size";
+
+const SIZE_LABEL: Record<TextSize, string> = { kecil: "Kecil", normal: "Normal", besar: "Besar", terbesar: "Terbesar" };
+
+function TextSizeSetting() {
+  const { size, setSize } = useTextSize();
+  return (
+    <Section title="Ukuran huruf" description="Hanya berlaku di perangkat ini, jadi di HP dan di komputer boleh berbeda.">
+      <Segmented
+        label="Ukuran huruf"
+        value={size}
+        onChange={setSize}
+        options={TEXT_SIZES.map((value) => ({ value, label: SIZE_LABEL[value] }))}
+        className="w-full max-w-md"
+      />
+    </Section>
+  );
+}
 
 export function Profile() {
   const me = useMe();
@@ -37,6 +55,7 @@ export function Profile() {
           </Button>
         </form>
       </Section>
+      <TextSizeSetting />
       <Section title="Kata sandi">
         <form
           className="grid gap-4"

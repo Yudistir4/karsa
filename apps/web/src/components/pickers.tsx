@@ -168,7 +168,7 @@ export function AssigneeList({ value, onChange, allowed }: PeopleProps) {
         <CommandGroup>
           {choices.map((p) => (
             <CommandItem key={p.id} value={p.id} keywords={[p.name]} onSelect={() => toggle(p.id)}>
-              <UserAvatar id={p.id} name={p.name} className="size-5 text-[9px]" />
+              <UserAvatar id={p.id} name={p.name} className="size-5 text-[0.5625rem]" />
               <span className="truncate">{p.name}</span>
               {chosen.includes(p.id) && <Check className="ml-auto" />}
             </CommandItem>
@@ -201,7 +201,7 @@ export function LabelList({ value, onChange }: ManyProps) {
       <CommandInput placeholder="Cari atau buat label" value={query} onValueChange={setQuery} />
       <CommandList>
         {!labels.length && !name && (
-          <p className="text-muted-foreground px-3 py-5 text-center text-[13px]">Ketik nama untuk membuat label pertama</p>
+          <p className="text-muted-foreground px-3 py-5 text-center text-[0.8125rem]">Ketik nama untuk membuat label pertama</p>
         )}
         <CommandGroup>
           {labels.map((l) => (

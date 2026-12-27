@@ -4,11 +4,13 @@ import { memo, useMemo, useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { longDate, monthName, weekdayName } from "@/lib/format";
 import type { Span } from "@/lib/gantt";
+import { sized } from "@/lib/text-size";
 
-/** Lebar satu hari di tiap skala. */
+/** Lebar satu hari di tiap skala, pada ukuran huruf normal. */
 export const ZOOMS = { hari: 40, minggu: 20, bulan: 7 } as const;
 export type Zoom = keyof typeof ZOOMS;
-export const HEADER = 60;
+export const cellOf = (zoom: Zoom) => sized(ZOOMS[zoom]);
+export const headerHeight = () => sized(60);
 
 interface Props {
   start: string;
@@ -22,7 +24,7 @@ interface Props {
 
 /** Bulan di atas, hari di bawah. Hari libur berwarna, dan namanya muncul saat ditunjuk. */
 export const GanttHeader = memo(function GanttHeader({ start, days, zoom, today, workdays, away }: Props) {
-  const cell = ZOOMS[zoom];
+  const cell = cellOf(zoom);
   const dates = useMemo(() => Array.from({ length: days }, (_, i) => addDays(start, i)), [start, days]);
   const months = useMemo(() => {
     const out: { month: string; from: number; count: number }[] = [];
@@ -38,7 +40,7 @@ export const GanttHeader = memo(function GanttHeader({ start, days, zoom, today,
     <>
       {months.map((m) => (
         <div key={m.month} className="absolute top-0 h-6 overflow-clip border-l" style={{ left: m.from * cell, width: m.count * cell }}>
-          {m.count * cell > 70 && (
+          {m.count * cell > sized(70) && (
             <span className="sticky left-(--nama) inline-block px-2 pt-1.5 text-xs font-medium whitespace-nowrap">{monthName(m.month)}</span>
           )}
         </div>
@@ -94,7 +96,7 @@ function Day({
         setOpen(true);
       }}
       className={cn(
-        "absolute bottom-0 flex h-9 flex-col items-center justify-end gap-0.5 pb-1 text-[11px] leading-none tabular-nums select-none",
+        "absolute bottom-0 flex h-9 flex-col items-center justify-end gap-0.5 pb-1 text-[0.6875rem] leading-none tabular-nums select-none",
         plain && "items-start",
         !works && !plain && "text-muted-foreground/70",
         works && "text-muted-foreground",
@@ -102,12 +104,12 @@ function Day({
       )}
       style={{ left, width }}
     >
-      {wide && <span className="text-[10px]">{weekdayName(day)}</span>}
+      {wide && <span className="text-[0.625rem]">{weekdayName(day)}</span>}
       <span
         className={cn(
           "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full",
-          wide && "text-[13px]",
-          zoom === "minggu" && "text-[10px]",
+          wide && "text-[0.8125rem]",
+          zoom === "minggu" && "text-[0.625rem]",
           works && !plain && "text-foreground",
           holiday && !plain && "font-semibold",
           isToday && "bg-primary text-primary-foreground font-semibold",
@@ -137,7 +139,7 @@ interface DaysOffProps extends Pick<Props, "start" | "days" | "zoom" | "workdays
   covered: number;
 }
 export const DaysOff = memo(function DaysOff({ start, days, zoom, workdays, covered }: DaysOffProps) {
-  const cell = ZOOMS[zoom];
+  const cell = cellOf(zoom);
   const monday = (8 - weekday(start)) % 7;
   return (
     <>
@@ -160,7 +162,7 @@ export const DaysOff = memo(function DaysOff({ start, days, zoom, workdays, cove
           >
             {holiday && zoom === "hari" && (
               <div className="sticky top-17 flex justify-center">
-                <span className="text-destructive/75 max-h-44 truncate text-[11px] leading-4 [writing-mode:vertical-rl]">{holiday}</span>
+                <span className="text-destructive/75 max-h-44 truncate text-[0.6875rem] leading-4 [writing-mode:vertical-rl]">{holiday}</span>
               </div>
             )}
           </div>
@@ -173,7 +175,7 @@ export const DaysOff = memo(function DaysOff({ start, days, zoom, workdays, cove
 /** Rentang yang sedang ditunjuk atau digeser, ditandai di deret tanggal. */
 export function HeaderRange({ start, span, zoom }: { start: string; span: Span | null; zoom: Zoom }) {
   if (!span) return null;
-  const cell = ZOOMS[zoom];
+  const cell = cellOf(zoom);
   return (
     <div
       aria-hidden

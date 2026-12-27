@@ -38,7 +38,7 @@ export function PublicTimelinePage() {
       <div className="mx-auto max-w-6xl p-4 sm:p-8">
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-muted-foreground text-[13px]">{data.workspaceName}</p>
+            <p className="text-muted-foreground text-[0.8125rem]">{data.workspaceName}</p>
             <h1 className="mt-1 flex items-center gap-2.5 text-2xl font-semibold text-balance wrap-anywhere">
               <span className={cn("size-2.5 shrink-0 rounded-full", DOT[data.color])} aria-hidden />
               {data.projectName}
@@ -53,7 +53,7 @@ export function PublicTimelinePage() {
         </header>
 
         <div className="mt-6 max-w-md">
-          <div className="mb-2 flex items-baseline justify-between text-[13px]">
+          <div className="mb-2 flex items-baseline justify-between text-[0.8125rem]">
             <span>
               <span className="font-semibold tabular-nums">{data.total ? Math.round((data.done / data.total) * 100) : 0}%</span> selesai
             </span>
@@ -79,7 +79,7 @@ export function PublicTimelinePage() {
               const items = data.tasks.filter((t) => t.columnId === c.id);
               return (
                 <section key={c.id}>
-                  <h2 className="flex items-center gap-2 border-b pb-2 text-[13px] font-semibold">
+                  <h2 className="flex items-center gap-2 border-b pb-2 text-[0.8125rem] font-semibold">
                     <ColumnGlyph icon={c.icon} /> {c.name}
                     <span className="text-muted-foreground font-normal tabular-nums">{items.length}</span>
                   </h2>
@@ -87,10 +87,10 @@ export function PublicTimelinePage() {
                     {(shown) => (
                       <ul className="mt-2 space-y-2">
                         {shown.map((t) => (
-                          <li key={t.id} className="text-sm sm:text-[13px]">
+                          <li key={t.id} className="text-sm sm:text-[0.8125rem]">
                             <p className="text-pretty wrap-anywhere">{t.title}</p>
                             {(t.startDate ?? t.dueDate) && (
-                              <p className="text-muted-foreground text-[13px] sm:text-xs">
+                              <p className="text-muted-foreground text-[0.8125rem] sm:text-xs">
                                 {dateRange((t.startDate ?? t.dueDate)!, (t.dueDate ?? t.startDate)!)}
                                 {isLate(t, data.today) && <span className="text-destructive"> · lewat tenggat</span>}
                               </p>

@@ -42,11 +42,11 @@ export function TaskLinks({ task, calendar, canEdit, onOpen }: Props) {
   return (
     <section>
       <div className="flex items-center">
-        <h3 className="text-[13px] font-semibold">Tugas terkait</h3>
+        <h3 className="text-[0.8125rem] font-semibold">Tugas terkait</h3>
         {canEdit && <AddLink task={task} />}
       </div>
       {waitsForHidden && (
-        <p className="text-muted-foreground mt-1 text-[13px]">Menunggu tugas di proyek lain yang tidak bisa kamu buka</p>
+        <p className="text-muted-foreground mt-1 text-[0.8125rem]">Menunggu tugas di proyek lain yang tidak bisa kamu buka</p>
       )}
       {HEADINGS.map(([type, heading]) => {
         const links = task.links.filter((l) => l.type === type);
@@ -71,7 +71,7 @@ export function TaskLinks({ task, calendar, canEdit, onOpen }: Props) {
           </div>
         );
       })}
-      {!task.links.length && !waitsForHidden && <p className="text-muted-foreground mt-1 text-[13px] max-md:hidden">Belum ada tugas terkait</p>}
+      {!task.links.length && !waitsForHidden && <p className="text-muted-foreground mt-1 text-[0.8125rem] max-md:hidden">Belum ada tugas terkait</p>}
       <Clash task={task} calendar={calendar} canEdit={canEdit} />
     </section>
   );
@@ -88,7 +88,7 @@ function Clash({ task, calendar, canEdit }: Omit<Props, "onOpen">) {
   const workdays = readCalendar(calendar);
   const next = afterBlocker(now, blocker.endDate!, workdays);
   return (
-    <div className="bg-destructive/8 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-3 py-2 text-[13px]">
+    <div className="bg-destructive/8 mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md px-3 py-2 text-[0.8125rem]">
       <p className="min-w-0 flex-1 basis-56 text-pretty">
         Tugas ini mulai {shortDate(now.start)}, padahal {blocker.title} baru selesai {shortDate(blocker.endDate!)}.
       </p>
@@ -118,7 +118,7 @@ function LinkRow({ link, onOpen, onRemove, removing }: RowProps) {
         <Glyph className={cn("size-4 shrink-0", done ? "text-ok" : "text-muted-foreground")} aria-hidden />
         <span className="sr-only">{done ? "Selesai" : "Belum selesai"}</span>
         <span className="text-muted-foreground shrink-0 text-xs">{code}</span>
-        <span className={cn("truncate text-[13px]", done && "text-muted-foreground line-through")}>{title}</span>
+        <span className={cn("truncate text-[0.8125rem]", done && "text-muted-foreground line-through")}>{title}</span>
       </button>
       {onRemove && (
         <Button
@@ -176,7 +176,7 @@ function LinkForm({ task, close }: { task: TaskDetail; close: () => void }) {
     <>
       <div className="p-2">
         <Select value={type} onValueChange={(value) => setType(value as TaskLinkType)}>
-          <SelectTrigger size="sm" className="w-full text-[13px]" aria-label="Jenis kaitan">
+          <SelectTrigger size="sm" className="w-full text-[0.8125rem]" aria-label="Jenis kaitan">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -201,13 +201,13 @@ function LinkForm({ task, close }: { task: TaskDetail; close: () => void }) {
                   onSelect={() => add.mutate({ type, taskId: t.id }, { onSuccess: close })}
                 >
                   <span className="text-muted-foreground shrink-0 text-xs">{t.code}</span>
-                  <span className="min-w-0 flex-1 truncate text-[13px]">{t.title}</span>
+                  <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{t.title}</span>
                   {t.note && <span className="text-muted-foreground max-w-24 shrink-0 truncate text-xs">{t.note}</span>}
                 </CommandItem>
               ))}
             </CommandGroup>
           ) : (
-            <p className="text-muted-foreground px-3 py-6 text-center text-[13px] break-words" role="status">
+            <p className="text-muted-foreground px-3 py-6 text-center text-[0.8125rem] break-words" role="status">
               {nothing}
             </p>
           )}

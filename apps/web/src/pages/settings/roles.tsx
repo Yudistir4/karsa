@@ -64,7 +64,7 @@ export function RolesSettings() {
             >
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="max-w-full truncate text-[13px] font-medium">{r.name}</span>
+                  <span className="max-w-full truncate text-[0.8125rem] font-medium">{r.name}</span>
                   {r.id === me.role && <span className="text-muted-foreground text-xs">peranmu</span>}
                   {r.system && <Badge variant="secondary">Bawaan</Badge>}
                   {r.external && <Badge variant="outline">Orang luar</Badge>}
@@ -162,7 +162,7 @@ function RoleEditor({ role, roles, close }: { role: Role | null; roles: Role[]; 
     >
       <SheetHeader className="border-b pr-12">
         <SheetTitle className="truncate">{role ? role.name : "Peran baru"}</SheetTitle>
-        <SheetDescription className="text-[13px] text-pretty">
+        <SheetDescription className="text-[0.8125rem] text-pretty">
           {role
             ? (locked ?? `Dipakai ${role.memberCount} orang${role.external ? " dari luar tim" : ""}.`)
             : "Pilih apa saja yang bisa dilakukan orang dengan peran ini."}
@@ -186,7 +186,7 @@ function RoleEditor({ role, roles, close }: { role: Role | null; roles: Role[]; 
         )}
         {!role && (
           <div className="grid gap-1.5">
-            <p className="text-[13px] font-medium">Untuk siapa</p>
+            <p className="text-[0.8125rem] font-medium">Untuk siapa</p>
             <Segmented
               label="Untuk siapa"
               value={external ? "luar" : "tim"}
@@ -224,7 +224,7 @@ function RoleEditor({ role, roles, close }: { role: Role | null; roles: Role[]; 
           </Field>
         )}
         {external && (
-          <p className="text-muted-foreground text-[13px] text-pretty">
+          <p className="text-muted-foreground text-[0.8125rem] text-pretty">
             Orang luar hanya melihat proyek yang dipilihkan untuknya. Yang bisa diatur hanya boleh berkomentar atau tidak.
           </p>
         )}
@@ -233,7 +233,7 @@ function RoleEditor({ role, roles, close }: { role: Role | null; roles: Role[]; 
           if (!shown.length) return null;
           return (
             <fieldset key={title}>
-              <legend className="text-[13px] font-semibold">{title}</legend>
+              <legend className="text-[0.8125rem] font-semibold">{title}</legend>
               <div className="mt-2 divide-y rounded-lg border">
                 {shown.map((p) => (
                   <PermissionRow
@@ -290,7 +290,7 @@ function PermissionRow({
   return (
     <div className="flex items-start gap-3 px-3 py-2.5">
       <div className="min-w-0 flex-1">
-        <Label htmlFor={id} className="text-[13px] leading-snug">
+        <Label htmlFor={id} className="text-[0.8125rem] leading-snug">
           {label}
         </Label>
         <p id={`${id}-hint`} className="text-muted-foreground mt-0.5 text-xs text-pretty">

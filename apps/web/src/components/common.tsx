@@ -53,7 +53,7 @@ export function UserAvatar({ id, name, className }: { id: string; name: string; 
     <span
       aria-hidden
       className={cn(
-        "inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold select-none",
+        "inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[0.625rem] font-semibold select-none",
         "avatar-tone",
         className,
       )}
@@ -76,7 +76,7 @@ export function AvatarStack({ ids, max = 3 }: { ids: string[]; max?: number }) {
             <UserAvatar key={p.id} id={p.id} name={p.name} className="ring-card ring-2" />
           ))}
           {shown.length > max && (
-            <span className="bg-secondary ring-card inline-flex size-6 items-center justify-center rounded-full text-[10px] font-medium ring-2">
+            <span className="bg-secondary ring-card inline-flex size-6 items-center justify-center rounded-full text-[0.625rem] font-medium ring-2">
               +{shown.length - max}
             </span>
           )}
@@ -145,7 +145,7 @@ export function EmptyState({ title, children, action }: { title: string; childre
   return (
     <div className="flex flex-col items-center justify-center gap-1 px-6 py-14 text-center">
       <p className="font-medium">{title}</p>
-      {children && <p className="text-muted-foreground max-w-sm text-[13px] text-pretty">{children}</p>}
+      {children && <p className="text-muted-foreground max-w-sm text-[0.8125rem] text-pretty">{children}</p>}
       {action && <div className="mt-3">{action}</div>}
     </div>
   );

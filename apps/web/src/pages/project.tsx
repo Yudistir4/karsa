@@ -136,7 +136,7 @@ function ProjectView({ projectId }: { projectId: string }) {
       </PageHeader>
 
       {project?.archived && (
-        <div className="bg-muted flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-[13px]">
+        <div className="bg-muted flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-4 py-1.5 text-[0.8125rem]">
           <p className="text-muted-foreground flex-1">Proyek ini diarsipkan, jadi isinya hanya bisa dilihat.</p>
           {project.canManage && <Unarchive projectId={projectId} />}
         </div>
@@ -318,18 +318,18 @@ function DisplayMenu({ view, onChange, subtasks }: { view: ViewOptions; onChange
       <PopoverContent align="end" className="w-72 space-y-4 p-3">
         {subtasks && (
           <div className="flex items-center justify-between">
-            <Label htmlFor="subtugas" className="text-[13px] font-normal">
+            <Label htmlFor="subtugas" className="text-[0.8125rem] font-normal">
               Tampilkan subtugas
             </Label>
             <Switch id="subtugas" checked={view.subtasks} onCheckedChange={(shown) => onChange({ ...view, subtasks: shown })} />
           </div>
         )}
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor="urutan" className="text-[13px] font-normal">
+          <Label htmlFor="urutan" className="text-[0.8125rem] font-normal">
             Urutkan
           </Label>
           <Select value={view.sort} onValueChange={(sort) => onChange({ ...view, sort: sort as SortBy })}>
-            <SelectTrigger id="urutan" size="sm" className="w-40 text-[13px]">
+            <SelectTrigger id="urutan" size="sm" className="w-40 text-[0.8125rem]">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

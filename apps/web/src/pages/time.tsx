@@ -157,7 +157,7 @@ export function TimePage() {
 function Filter({ label, value, onChange, children }: { label: string; value: string; onChange: (value: string) => void; children: ReactNode }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger size="sm" aria-label={label} className="max-w-48 text-[13px]">
+      <SelectTrigger size="sm" aria-label={label} className="max-w-48 text-[0.8125rem]">
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper" align="start">
@@ -175,7 +175,7 @@ function CustomRange({ value: { from, to }, onChange }: { value: Range; onChange
     onChange({ from: from > next ? next : diffDays(from, next) > MAX_GAP ? addDays(next, -MAX_GAP) : from, to: next });
   const button = (label: string, date: string, pick: (date: string) => void) => (
     <DatePicker value={date} max={today()} clearable={false} onChange={(d) => d && pick(d)}>
-      <Button variant="outline" size="sm" aria-label={`${label}: ${longDate(date)}`} className="text-[13px] font-normal">
+      <Button variant="outline" size="sm" aria-label={`${label}: ${longDate(date)}`} className="text-[0.8125rem] font-normal">
         <CalendarDays /> {dateRange(date, date)}
       </Button>
     </DatePicker>
@@ -214,7 +214,7 @@ function PersonBars({ rows }: { rows: { userId: string; minutes: number }[] }) {
       rows={rows.map(({ userId, minutes }) => ({
         id: userId,
         minutes,
-        mark: <UserAvatar id={userId} name={nameOf(userId)} className="size-5 text-[9px]" />,
+        mark: <UserAvatar id={userId} name={nameOf(userId)} className="size-5 text-[0.5625rem]" />,
         name: nameOf(userId),
       }))}
     />
@@ -226,13 +226,13 @@ function Bars({ title, rows }: { title: string; rows: { id: string; name: string
   const longest = Math.max(...rows.map((r) => r.minutes));
   return (
     <section aria-label={title} className="min-w-0">
-      <h2 className="text-[13px] font-semibold">{title}</h2>
+      <h2 className="text-[0.8125rem] font-semibold">{title}</h2>
       <Fold items={rows} limit={6} noun="lainnya" className="mt-1 -ml-2">
         {(shown) => (
           <ul className="mt-2 space-y-3">
             {shown.map((r) => (
               <li key={r.id}>
-                <div className="flex items-center gap-2 text-[13px]">
+                <div className="flex items-center gap-2 text-[0.8125rem]">
                   {r.mark}
                   <span className="min-w-0 flex-1 truncate">{r.name}</span>
                   <span className="shrink-0 tabular-nums">{formatDuration(r.minutes)}</span>
@@ -271,7 +271,7 @@ function Days({ entries, total, showPerson }: { entries: TimeEntry[]; total: num
         {(shown) =>
           shown.map(([date, items], i) => (
             <section key={date} aria-label={longDate(date)}>
-              <div className="flex items-baseline justify-between gap-3 text-[13px]">
+              <div className="flex items-baseline justify-between gap-3 text-[0.8125rem]">
                 <h2 className="font-semibold">{mediumDate(date)}</h2>
                 {!(cut && i === days.length - 1) && <span className="text-muted-foreground tabular-nums">{formatDuration(sum(items))}</span>}
               </div>
@@ -283,7 +283,7 @@ function Days({ entries, total, showPerson }: { entries: TimeEntry[]; total: num
                         <button
                           type="button"
                           onClick={() => panel.open(e.taskId)}
-                          className="hover:bg-accent/50 focus-visible:ring-ring/50 flex w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
+                          className="hover:bg-accent/50 focus-visible:ring-ring/50 flex w-full items-center gap-2.5 px-3 py-2 text-left text-[0.8125rem] outline-none focus-visible:ring-[3px] focus-visible:ring-inset"
                         >
                           {showPerson && <UserAvatar id={e.userId} name={nameOf(e.userId)} />}
                           <span className="min-w-0 flex-1">

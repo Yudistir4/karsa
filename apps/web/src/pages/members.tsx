@@ -1,7 +1,7 @@
 import type { InviteInput, Member, UpdateMemberInput } from "@karsa/shared";
 import { cn } from "cn";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { KeyRound, UserPlus, X } from "lucide-react";
+import { KeyRound, Settings2, UserPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { EmptyState, LoadError, Skeleton, UserAvatar } from "@/components/common";
 import { useConfirm } from "@/components/confirm";
@@ -109,8 +109,8 @@ export function MembersPage() {
       <PageHeader title="Anggota">
         {can(me, "roles.manage") && (
           <Button variant="ghost" size="sm" className="text-muted-foreground" asChild>
-            <Link to="/pengaturan" search={{ tab: "peran" }}>
-              Atur peran
+            <Link to="/pengaturan" search={{ tab: "peran" }} aria-label="Atur peran" title="Atur peran">
+              <Settings2 className="sm:hidden" /> <span className="hidden sm:inline">Atur peran</span>
             </Link>
           </Button>
         )}
@@ -137,7 +137,7 @@ export function MembersPage() {
         {!members && !error && <Skeleton className="m-4 h-60" />}
         {members && !found.length && <EmptyState title="Tidak ada yang cocok">Coba kata lain, atau kosongkan pencariannya.</EmptyState>}
         {found.length > 0 && (
-          <table className="w-full text-[13px]">
+          <table className="w-full text-[0.8125rem]">
             <thead className="text-muted-foreground bg-muted sticky top-0 z-10 text-xs">
               <tr className="[&>th]:h-9 [&>th]:border-b [&>th]:px-4 [&>th]:text-left [&>th]:font-medium">
                 <th scope="col">Nama</th>
@@ -170,10 +170,10 @@ export function MembersPage() {
         )}
         {invites.length > 0 && (
           <section className="p-4">
-            <h2 className="text-[13px] font-semibold">Undangan yang belum dipakai</h2>
+            <h2 className="text-[0.8125rem] font-semibold">Undangan yang belum dipakai</h2>
             <ul className="mt-2 divide-y rounded-lg border">
               {invites.map((i) => (
-                <li key={i.id} className="flex items-center gap-3 px-3 py-2 text-[13px]">
+                <li key={i.id} className="flex items-center gap-3 px-3 py-2 text-[0.8125rem]">
                   <span className="min-w-0 flex-1 truncate">
                     {i.email ?? "Siapa pun yang memegang link"} <span className="text-muted-foreground">· {i.roleName}</span>
                   </span>
@@ -288,17 +288,17 @@ function AccessFields({ value, sharesAll, onChange }: { value: Access; sharesAll
         )}
       </Field>
       {chosen && !chosen.external && !seesAll && sharesAll && (
-        <Label className="gap-3 text-[13px] font-normal">
+        <Label className="gap-3 text-[0.8125rem] font-normal">
           <Switch checked={value.allProjects} onCheckedChange={(allProjects) => onChange({ ...value, allProjects })} />
           Bisa membuka semua proyek
         </Label>
       )}
       {pickProjects && (
         <fieldset>
-          <legend className="text-[13px] font-medium">Proyek yang bisa dibuka</legend>
+          <legend className="text-[0.8125rem] font-medium">Proyek yang bisa dibuka</legend>
           <div className="thin-scroll mt-2 max-h-44 space-y-1 overflow-y-auto rounded-md border p-2">
             {projects.map((p) => (
-              <Label key={p.id} className="hover:bg-accent rounded px-1.5 py-1.5 text-[13px] font-normal">
+              <Label key={p.id} className="hover:bg-accent rounded px-1.5 py-1.5 text-[0.8125rem] font-normal">
                 <Checkbox
                   checked={value.projectIds.includes(p.id)}
                   onCheckedChange={(on) =>
@@ -371,7 +371,7 @@ function InviteForm({ sharesAll, close }: { sharesAll: boolean; close: () => voi
     return (
       <>
         {header}
-        <p className="text-[13px] text-pretty">
+        <p className="text-[0.8125rem] text-pretty">
           Belum ada peran yang bisa kamu berikan. Kamu hanya bisa mengundang orang ke peran yang aksesnya di bawah peranmu.{" "}
           {can(me, "roles.manage") ? (
             <Link to="/pengaturan" search={{ tab: "peran" }} className="font-medium underline underline-offset-4">
@@ -469,14 +469,14 @@ function MemberForm({ member, sharesAll, close, onPassword }: MemberFormProps) {
         </p>
       )}
       {!external && (
-        <Label className="gap-3 text-[13px] font-normal">
+        <Label className="gap-3 text-[0.8125rem] font-normal">
           <Switch checked={tracked} onCheckedChange={setTracked} />
           Ikut absensi
         </Label>
       )}
       {canManage && (
         <>
-          <Label className="gap-3 text-[13px] font-normal">
+          <Label className="gap-3 text-[0.8125rem] font-normal">
             <Switch checked={active} onCheckedChange={setActive} />
             {active ? "Akun aktif" : "Akun nonaktif, tidak bisa masuk"}
           </Label>

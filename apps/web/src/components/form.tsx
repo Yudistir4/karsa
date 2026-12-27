@@ -21,7 +21,7 @@ export function Field({
   const id = useId();
   return (
     <div className={cn("grid content-start gap-1.5", className)}>
-      <Label htmlFor={id} className="text-[13px]">
+      <Label htmlFor={id} className="text-[0.8125rem]">
         {label}
       </Label>
       {children(id)}
@@ -72,7 +72,7 @@ export function Segmented<T extends string>({
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "focus-visible:ring-ring/50 relative inline-flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1 text-xs whitespace-nowrap outline-none pointer-coarse:h-9 pointer-coarse:px-3 pointer-coarse:text-[13px] focus-visible:ring-[3px]",
+            "focus-visible:ring-ring/50 relative inline-flex flex-1 items-center justify-center gap-1.5 rounded px-2.5 py-1 text-xs whitespace-nowrap outline-none pointer-coarse:h-9 pointer-coarse:px-3 pointer-coarse:text-[0.8125rem] focus-visible:ring-[3px]",
             value === o.value ? "font-medium" : "text-muted-foreground hover:text-foreground",
           )}
         >
@@ -148,8 +148,8 @@ export function Section({ title, description, children }: { title: string; descr
   return (
     <section className="grid gap-4 border-b py-7 first:pt-0 last:border-b-0">
       <div>
-        <h2 className="text-[15px] font-semibold">{title}</h2>
-        {description && <p className="text-muted-foreground mt-1 max-w-prose text-[13px] text-pretty">{description}</p>}
+        <h2 className="text-[0.9375rem] font-semibold">{title}</h2>
+        {description && <p className="text-muted-foreground mt-1 max-w-prose text-[0.8125rem] text-pretty">{description}</p>}
       </div>
       {children}
     </section>

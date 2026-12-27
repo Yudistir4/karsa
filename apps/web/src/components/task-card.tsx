@@ -111,7 +111,7 @@ export function TaskCardBody({ task, parent, action, subtasks }: CardBodyProps) 
           <AvatarStack ids={task.assigneeIds} />
         </span>
       </div>
-      <p className={cn("mt-1 text-[13px] leading-snug font-medium text-pretty break-words", task.done && "text-muted-foreground")}>
+      <p className={cn("mt-1 text-[0.8125rem] leading-snug font-medium text-pretty break-words", task.done && "text-muted-foreground")}>
         {task.title}
       </p>
       {task.labelIds.length > 0 && (
