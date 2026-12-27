@@ -154,6 +154,48 @@ describe("klien", () => {
   });
 });
 
+describe("yang tidak boleh bocor", () => {
+  it("percakapan klien ditutup juga kalau proyek tujuannya baru nanti punya klien", async () => {
+    const task = await test.newTask(owner, from, { title: "Penawaran" });
+    await comment(task, "Harga untuk Hendra", true);
+    const empty = await test.newProject("Belum Ada Klien");
+    expect((await transfer(task, { projectId: empty })).hidden).toBe(1);
+    const tono = await test.invite("Tono", { role: "client", projectIds: [empty] });
+    expect(await seenBy(task, tono)).toEqual([]);
+    await transfer(task, { projectId: from, back: true });
+    expect(await seenBy(task, hendra)).toEqual(["Harga untuk Hendra"]);
+  });
+
+  it("kode lama hanya menemukan tugas bagi yang bisa membuka proyek lamanya", async () => {
+    const secret = await test.newProject("Klien Tertutup");
+    const open = await test.newProject("Terbuka");
+    const nina = await test.invite("Nina", { role: "member", allProjects: false, projectIds: [open] });
+    const [wait, task] = [await test.newTask(owner, secret, { title: "Izin gedung" }), await test.newTask(owner, secret, { title: "Pindahan" })];
+    await owner.ok("POST", `/api/tasks/${wait}/links`, { type: "blocks", taskId: task });
+    const old = (await detail(task)).code;
+    await transfer(task, { projectId: open });
+    expect((await owner.ok<SearchResult>("GET", `/api/search?q=${old}`)).tasks).toMatchObject([{ id: task }]);
+    for (const part of [old, old.slice(0, 2), old.slice(0, 3)])
+      expect((await nina.ok<SearchResult>("GET", `/api/search?q=${part}`)).tasks.map((t) => t.id)).not.toContain(task);
+    const key = old.split("-")[0]!;
+    const history = (await detail(task, nina)).activities.map((a) => a.text).join("; ");
+    expect(history).not.toContain(key);
+    expect((await detail(task)).activities.map((a) => a.text).join("; ")).toContain(`${key}-`);
+  });
+
+  it("penghitung waktu tidak menyebut tugas yang sudah tidak bisa dibuka, tapi tetap bisa dihentikan", async () => {
+    const task = await test.newTask(owner, from, { title: "Sedang dihitung" });
+    await sari.ok("POST", "/api/timer", { taskId: task });
+    await transfer(task, { projectId: to });
+    await owner.ok("PATCH", `/api/tasks/${task}`, { title: "Judul rahasia" });
+    const { running } = await sari.ok<{ running: TimeEntry }>("GET", "/api/timer");
+    expect(running.startedAt).toBeTruthy();
+    expect(JSON.stringify(running)).not.toMatch(/Judul rahasia|Tempat Benar|TB-/);
+    expect(JSON.stringify(await sari.ok("POST", "/api/timer/stop"))).not.toMatch(/Judul rahasia|Tempat Benar|TB-/);
+    expect((await sari.ok<{ running: TimeEntry | null }>("GET", "/api/timer")).running).toBeNull();
+  });
+});
+
 describe("hak akses", () => {
   it("harus bisa mengubah kedua proyeknya", async () => {
     const task = await test.newTask(owner, from, { title: "Terkunci" });

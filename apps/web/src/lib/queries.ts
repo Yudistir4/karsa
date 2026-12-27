@@ -42,6 +42,7 @@ import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "./api";
 import { shortDate } from "./format";
+import { forgetRecent } from "./remembered";
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -138,7 +139,10 @@ export const useAppState = () =>
     queryFn: async () => {
       const state = await api.get<AppState>("/state");
       if (state.me) localStorage.setItem(SIGNED_IN, state.me.external ? "klien" : "tim");
-      else localStorage.removeItem(SIGNED_IN);
+      else {
+        localStorage.removeItem(SIGNED_IN);
+        forgetRecent();
+      }
       return state;
     },
     staleTime: Infinity,

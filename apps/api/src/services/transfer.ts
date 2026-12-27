@@ -32,18 +32,21 @@ function matchingLane(old: ColumnRow | undefined, lanes: ColumnRow[]): string | 
   return found?.id ?? null;
 }
 
-/** Ada klien di proyek tujuan yang tidak bisa membuka proyek asalnya. Yang masih diundang ikut dihitung. */
-async function meetsNewClients(tx: Db, now: Date, from: string, to: string): Promise<boolean> {
+/**
+ * Klien kedua proyeknya tidak sama. Dilihat dari dua arah, karena proyek tujuan yang belum punya klien bisa mendapat
+ * klien baru nanti, dan tidak ada lagi yang ingat percakapan siapa yang ikut di dalamnya. Yang masih diundang ikut dihitung.
+ */
+async function clientsDiffer(tx: Db, now: Date, from: string, to: string): Promise<boolean> {
   for (const person of (await loadUsers(tx)).filter((u) => !isStaff(u))) {
     const scope = await projectScope(tx, person);
-    if (scope?.has(to) && !scope.has(from)) return true;
+    if (scope && scope.has(to) !== scope.has(from)) return true;
   }
   const invited = await tx
     .select({ ids: invites.projectIds })
     .from(invites)
     .innerJoin(roles, eq(roles.id, invites.role))
     .where(and(eq(roles.external, true), gt(invites.expiresAt, now)));
-  return invited.some(({ ids }) => ids.includes(to) && !ids.includes(from));
+  return invited.some(({ ids }) => ids.includes(to) !== ids.includes(from));
 }
 
 /**
@@ -73,7 +76,7 @@ export async function transferTask(ctx: Ctx, taskId: string, input: unknown): Pr
     const before = new Map(known.map((o) => [o.taskId, o]));
 
     const released = await releasePeople(tx, to.id, ids);
-    const hidden = (await meetsNewClients(tx, ctx.now, from.id, to.id)) ? await hideFromClients(tx, ids) : { comments: [], files: [] };
+    const hidden = (await clientsDiffer(tx, ctx.now, from.id, to.id)) ? await hideFromClients(tx, ids) : { comments: [], files: [] };
     const mine = <T extends { taskId: string | null }>(rows: T[], id: string) => rows.filter((r) => r.taskId === id);
     const stateOf = (t: TaskRow): OriginState => ({
       columnId: t.columnId,

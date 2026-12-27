@@ -33,4 +33,12 @@ export const recentTasks = (userId: string): RecentTask[] => {
 };
 export const rememberTask = (userId: string, { id, code, title }: RecentTask) =>
   write(recentKey(userId), [{ id, code, title }, ...recentTasks(userId).filter((t) => t.id !== id)].slice(0, RECENT));
+/** Judul tugas tidak boleh tertinggal di perangkat setelah orangnya keluar. */
+export function forgetRecent(): void {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(recentKey(""))) localStorage.removeItem(key);
+  } catch {
+    // Penyimpanan dimatikan, jadi memang tidak ada yang tertinggal.
+  }
+}
 export const forgetTask = (userId: string, id: string) => write(recentKey(userId), recentTasks(userId).filter((t) => t.id !== id));

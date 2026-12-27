@@ -105,9 +105,16 @@ async function requireLoggableTask(ctx: Ctx, taskId: string): Promise<void> {
   if (project.archived) throw new AppError(409, ARCHIVED);
 }
 
+/** Tugasnya bisa saja sudah dipindah ke proyek yang tidak boleh dibuka. Penghitungnya tetap terlihat, isinya tidak. */
+async function withoutClosed(ctx: Ctx, entry: TimeEntry | null): Promise<TimeEntry | null> {
+  const scope = entry && (await projectScope(ctx.db, ctx.user));
+  if (!entry || !scope || scope.has(entry.projectId)) return entry;
+  return { ...entry, taskCode: "", taskTitle: "Tugas yang sudah tidak bisa kamu buka", projectId: "", projectName: "", projectColor: "gray" };
+}
+
 export async function runningTimer(ctx: Ctx): Promise<TimeEntry | null> {
   requireStaff(ctx);
-  return runningOf(ctx.db, ctx.user.id);
+  return withoutClosed(ctx, await runningOf(ctx.db, ctx.user.id));
 }
 
 export async function startTimer(ctx: Ctx, input: unknown): Promise<TimeEntry> {
@@ -139,7 +146,7 @@ export async function stopTimer(ctx: Ctx): Promise<TimeEntry | null> {
   });
   if (running) publish({ type: "timer", userId: ctx.user.id });
   if (stopped) publish({ type: "project", projectId: stopped.projectId });
-  return stopped;
+  return withoutClosed(ctx, stopped);
 }
 
 export async function taskTime(ctx: Ctx, taskId: string): Promise<TimeEntry[]> {

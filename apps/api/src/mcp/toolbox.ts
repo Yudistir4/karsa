@@ -2,7 +2,7 @@ import type { TaskCard } from "@karsa/shared";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import type { Ctx } from "../context.ts";
+import { projectScope, type Ctx } from "../context.ts";
 import { AppError, databaseCode, safeError } from "../lib/errors.ts";
 import type { AppOptions } from "../routes/env.ts";
 import { projects, taskOrigins, tasks } from "../schema.ts";
@@ -78,7 +78,9 @@ export async function taskIdOf(ctx: Ctx, ref: string): Promise<string> {
   const projectId = await projectIdOf(ctx, key);
   const [found] = await ctx.db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.projectId, projectId), eq(tasks.number, Number(number))));
   if (found) return found.id;
-  // Kode lama milik tugas yang sudah pindah proyek.
+  // Kode lama milik tugas yang sudah pindah proyek. Hanya dikenali kalau proyek lamanya boleh dibuka.
+  const scope = await projectScope(ctx.db, ctx.user);
+  if (scope && !scope.has(projectId)) return ref;
   const [moved] = await ctx.db
     .select({ id: taskOrigins.taskId })
     .from(taskOrigins)

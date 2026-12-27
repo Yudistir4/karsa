@@ -14,6 +14,15 @@ export async function logActivity(
   await db.insert(activities).values({ ...entry, userId: ctx.user.id, createdAt: ctx.now });
 }
 
+/** Riwayat bisa menyebut kode tugas dari proyek lain. Yang proyeknya tidak boleh dibuka pembacanya disamarkan. */
+async function hideOtherCodes(ctx: Ctx): Promise<(text: string) => string> {
+  const scope = await projectScope(ctx.db, ctx.user);
+  if (!scope) return (text) => text;
+  const rows = await ctx.db.select({ id: projects.id, key: projects.key }).from(projects);
+  const closed = new Set(rows.filter((p) => !scope.has(p.id)).map((p) => p.key));
+  return (text) => text.replace(/\b([A-Z][A-Z0-9]{1,5})-\d+\b/g, (code, key: string) => (closed.has(key) ? "tugas di proyek lain" : code));
+}
+
 export async function loadActivities(ctx: Ctx, where: SQL | undefined, limit: number): Promise<Activity[]> {
   const rows = await ctx.db
     .select({ activity: activities, number: tasks.number, title: tasks.title, key: projects.key })
@@ -23,12 +32,13 @@ export async function loadActivities(ctx: Ctx, where: SQL | undefined, limit: nu
     .where(where)
     .orderBy(desc(activities.createdAt))
     .limit(limit);
+  const masked = await hideOtherCodes(ctx);
   return rows.map(({ activity: a, number, title, key }) => ({
     id: a.id,
     userId: a.userId,
     taskId: a.taskId,
     projectId: a.projectId,
-    text: a.text,
+    text: masked(a.text),
     taskCode: number === null ? null : `${key}-${number}`,
     taskTitle: title,
     createdAt: a.createdAt.toISOString(),

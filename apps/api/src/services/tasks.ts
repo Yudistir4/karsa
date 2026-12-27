@@ -610,13 +610,13 @@ export async function search(ctx: Ctx, query: string): Promise<SearchResult> {
   const scope = await projectScope(ctx.db, ctx.user);
   if (scope && !scope.size) return { projects: [], tasks: [] };
   const allowed = and(eq(projects.archived, false), scope ? inArray(projects.id, [...scope]) : undefined);
-  /** Yang dulu berkode ini, sebelum dipindah dari proyek lain. */
+  /** Yang dulu berkode ini, sebelum dipindah dari proyek lain. Proyek lamanya harus bisa dibuka, supaya kodenya tidak bisa ditebak-tebak. */
   const former = alias(projects, "former");
   const formerly = ctx.db
     .select({ id: taskOrigins.taskId })
     .from(taskOrigins)
     .innerJoin(former, eq(former.id, taskOrigins.projectId))
-    .where(ilike(sql`${former.key} || '-' || ${taskOrigins.number}`, like));
+    .where(and(scope ? inArray(former.id, [...scope]) : undefined, ilike(sql`${former.key} || '-' || ${taskOrigins.number}`, like)));
   const [foundProjects, foundTasks] = await Promise.all([
     ctx.db
       .select({ id: projects.id, name: projects.name, key: projects.key })
