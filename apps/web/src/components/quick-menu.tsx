@@ -21,6 +21,7 @@ import {
   PinOff,
   Play,
   Plus,
+  RotateCw,
   Settings2,
   Square,
   Tag,
@@ -86,7 +87,7 @@ export const useQuickMenu = () => useContext(QuickMenuContext);
 const LATER = { b: 1, n: 7 } as const;
 /** Tombol yang juga jalan selagi menu sebuah jam terbuka. */
 const BLOCK_KEYS = ["b", "n", "e", "delete"];
-/** Jamnya sudah dijalani tapi tugasnya belum selesai: yang diperlukan melanjutkannya, bukan memindahkannya. */
+/** Jamnya sudah jalan tapi tugasnya belum selesai: bisa dipindah kalau belum dikerjakan, atau dilanjutkan. */
 const isUnfinished = (block: WorkBlock) => block.task?.done === false && hasBegun(block, moment());
 const SPOTS = "[data-tugas],[data-block],[data-proyek],[data-kolom]";
 /** Lama menahan jari sampai menunya muncul. */
@@ -150,8 +151,7 @@ export function QuickMenuProvider({ children }: { children: ReactNode }) {
     if (block?.task && mayPlan(block) && key in LATER) {
       setShown(false);
       const days = LATER[key as keyof typeof LATER];
-      if (isUnfinished(block)) void blocks.resumeOn(block, laterDate(block.date, days, today()));
-      else blocks.update(block, { date: addDays(block.date, days) });
+      blocks.update(block, { date: isUnfinished(block) ? laterDate(block.date, days, today()) : addDays(block.date, days) });
       return true;
     }
     const id = block ? block.task?.id : (holder?.dataset.tugas ?? (target as string));
@@ -278,7 +278,7 @@ export function QuickMenuProvider({ children }: { children: ReactNode }) {
                 press={(key) => press(key, spot.id, menu.at)}
               />
             )}
-            {spot.kind === "jam" && <BlockItems block={spot.block} mayPlan={mayPlan(spot.block)} edit={() => setDraft({ ...spot.block, block: spot.block } as BlockDraft)} remove={() => blocks.remove(spot.block)} move={blocks.update} resume={blocks.resumeOn} copy={blocks.copy} done={(id) => void withTask(id, toggleDone)} />}
+            {spot.kind === "jam" && <BlockItems block={spot.block} mayPlan={mayPlan(spot.block)} edit={() => setDraft({ ...spot.block, block: spot.block } as BlockDraft)} remove={() => blocks.remove(spot.block)} move={blocks.update} moveOn={blocks.moveOn} resumeOn={blocks.resumeOn} copy={blocks.copy} done={(id) => void withTask(id, toggleDone)} />}
             {spot.kind === "proyek" && <ProjectItems project={spot.project} openTrash={() => setTrashOf(spot.project)} />}
             {spot.kind === "kolom" && <ColumnItems id={spot.id} projectId={spot.projectId} />}
           </DropdownMenuContent>
@@ -658,11 +658,12 @@ interface BlockItemsProps {
   edit: () => void;
   remove: () => void;
   move: (block: WorkBlock, next: UpdateBlockInput) => void;
-  resume: (block: WorkBlock, date: string) => unknown;
+  moveOn: (block: WorkBlock, date: string) => unknown;
+  resumeOn: (block: WorkBlock, date: string) => unknown;
   copy: (block: WorkBlock, next: UpdateBlockInput) => void;
   done: (taskId: string) => void;
 }
-function BlockItems({ block, mayPlan, edit, remove, move, resume, copy, done }: BlockItemsProps) {
+function BlockItems({ block, mayPlan, edit, remove, move, moveOn, resumeOn, copy, done }: BlockItemsProps) {
   const now = today();
   const unfinished = isUnfinished(block);
   const target = (days: number) => (unfinished ? laterDate(block.date, days, now) : addDays(block.date, days));
@@ -694,27 +695,30 @@ function BlockItems({ block, mayPlan, edit, remove, move, resume, copy, done }: 
       {mayPlan && (
         <>
           <DropdownMenuSeparator />
+          {unfinished && (
+            <Do icon={CalendarCheck2} onSelect={() => void moveOn(block, now)}>
+              Ke jam kosong hari ini
+            </Do>
+          )}
+          <Do icon={ArrowRight} hint="B" onSelect={() => move(block, { date: target(1) })}>
+            {unfinished || block.date === now ? "Ke besok" : "Sehari kemudian"} {later(1)}
+          </Do>
+          <Do icon={CalendarArrowUp} hint="N" onSelect={() => move(block, { date: target(7) })}>
+            {unfinished || block.date === now ? "Ke minggu depan" : "Seminggu kemudian"} {later(7)}
+          </Do>
+          <DropdownMenuSeparator />
           {unfinished ? (
             <>
-              <Do icon={CalendarCheck2} onSelect={() => void resume(block, now)}>
-                Lanjutkan hari ini
+              <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Lanjutkan, jam ini tetap tercatat</DropdownMenuLabel>
+              <Do icon={RotateCw} onSelect={() => void resumeOn(block, now)}>
+                Hari ini
               </Do>
-              <Do icon={ArrowRight} hint="B" onSelect={() => void resume(block, target(1))}>
-                Lanjutkan besok {later(1)}
-              </Do>
-              <Do icon={CalendarArrowUp} hint="N" onSelect={() => void resume(block, target(7))}>
-                Lanjutkan minggu depan {later(7)}
+              <Do icon={RotateCw} onSelect={() => void resumeOn(block, target(1))}>
+                Besok {later(1)}
               </Do>
             </>
           ) : (
             <>
-              <Do icon={ArrowRight} hint="B" onSelect={() => move(block, { date: target(1) })}>
-                {block.date === now ? "Ke besok" : "Sehari kemudian"} {later(1)}
-              </Do>
-              <Do icon={CalendarArrowUp} hint="N" onSelect={() => move(block, { date: target(7) })}>
-                {block.date === now ? "Ke minggu depan" : "Seminggu kemudian"} {later(7)}
-              </Do>
-              <DropdownMenuSeparator />
               <Do icon={Copy} onSelect={() => copy(block, { date: target(1) })}>
                 Salin ke {mediumDate(target(1))}
               </Do>

@@ -2,7 +2,7 @@ import { addDays, formatDuration, localTime, readCalendar, toMinutes, weekStart,
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowRight, CalendarArrowUp, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Plus } from "lucide-react";
+import { ArrowRight, CalendarArrowUp, ChevronDown, ChevronLeft, ChevronRight, Ellipsis, Plus, RotateCw } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BlockDialog, type BlockDraft } from "@/components/block-dialog";
 import { DOT, LoadError, Skeleton, UserAvatar } from "@/components/common";
@@ -15,7 +15,7 @@ import { DatePicker } from "@/components/pickers";
 import { PageHeader } from "@/components/shell";
 import { TaskScope } from "@/components/task-scope";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { taskOf, useBlockEdit } from "@/hooks/use-block-edit";
 import { useNow } from "@/hooks/use-now";
@@ -318,13 +318,13 @@ export function SchedulePage() {
 }
 
 /** Pekerjaan sehari yang tidak sempat, dipindah sekaligus. */
-function DayMenu({ day, left, begun, shift }: { day: string; left: WorkBlock[]; begun: boolean; shift: (blocks: WorkBlock[], date: string) => void }) {
+function DayMenu({ day, left, begun, shift }: { day: string; left: WorkBlock[]; begun: boolean; shift: (blocks: WorkBlock[], date: string, keep?: boolean) => void }) {
   const now = today();
-  const move = (days: number, name: string) => {
+  const move = (days: number, name: string, keep = false) => {
     const date = begun ? laterDate(day, days, now) : addDays(day, days);
     return (
-      <DropdownMenuItem onSelect={() => shift(left, date)}>
-        {days === 1 ? <ArrowRight /> : <CalendarArrowUp />} {name}
+      <DropdownMenuItem onSelect={() => shift(left, date, keep)}>
+        {keep ? <RotateCw /> : days === 1 ? <ArrowRight /> : <CalendarArrowUp />} {name}
         <span className="text-muted-foreground ml-auto text-xs">{mediumDate(date)}</span>
       </DropdownMenuItem>
     );
@@ -336,16 +336,23 @@ function DayMenu({ day, left, begun, shift }: { day: string; left: WorkBlock[]; 
           variant="ghost"
           size="icon-xs"
           className="text-muted-foreground ml-auto opacity-0 group-hover/kepala:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-          aria-label={`${begun ? "Lanjutkan" : "Pindahkan"} pekerjaan ${dayMonth(day)}`}
-          title={`${begun ? "Lanjutkan" : "Pindahkan"} yang belum selesai`}
+          aria-label={`Pindahkan pekerjaan ${dayMonth(day)}`}
+          title="Pindahkan yang belum selesai"
         >
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">{begun ? "Lanjutkan" : "Pindahkan"} {left.length} yang belum selesai</DropdownMenuLabel>
-        {move(1, begun ? "Besok" : "Sehari kemudian")}
-        {move(7, begun ? "Minggu depan" : "Seminggu kemudian")}
+        <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Pindahkan {left.length} yang belum selesai</DropdownMenuLabel>
+        {move(1, begun ? "Ke besok" : "Sehari kemudian")}
+        {move(7, begun ? "Ke minggu depan" : "Seminggu kemudian")}
+        {begun && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Lanjutkan, jam lamanya tetap tercatat</DropdownMenuLabel>
+            {move(1, "Besok", true)}
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -373,7 +380,7 @@ interface UnplannedInput {
   minutes: number;
   workdays: Workdays;
 }
-/** Tugas yang sudah dijalani tapi belum selesai, dan belum ada jam lanjutannya. */
+/** Tugas yang jamnya sudah lewat tapi belum selesai, dan belum ada jam berikutnya. */
 function unfinished({ blocks, person, from, to, now, minutes }: UnplannedInput): Set<string> {
   if (now < from || to < now) return new Set();
   const at: Moment = { date: now, minutes };
@@ -383,7 +390,7 @@ function unfinished({ blocks, person, from, to, now, minutes }: UnplannedInput):
 }
 /**
  * Tugas yang jadwalnya kena rentang ini tapi belum punya jam di dalamnya. Yang lewat tenggat ikut di hari ini, dan yang
- * perlu dilanjutkan paling atas.
+ * jamnya sudah lewat tapi belum selesai paling atas.
  */
 function unplanned(input: UnplannedInput, every: boolean): MyTask[] {
   const { all, blocks, person, alone, from, to, now } = input;
@@ -461,7 +468,7 @@ function Waiting({ mode, onPlace, ...input }: UnplannedInput & { mode: Mode; onP
                 <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
                   <span className={cn("size-2 shrink-0 rounded-full", DOT[t.projectColor])} aria-hidden />
                   <span className="truncate">{t.projectName}</span>
-                  {left.has(t.id) ? <span className="text-foreground shrink-0">· lanjutkan</span> : t.estimateMin ? <span className="shrink-0">· {formatDuration(t.estimateMin)}</span> : null}
+                  {left.has(t.id) ? <span className="text-foreground shrink-0">· belum selesai</span> : t.estimateMin ? <span className="shrink-0">· {formatDuration(t.estimateMin)}</span> : null}
                   {due && <span className={cn("ml-auto shrink-0", DUE_TONE[due.tone])}>{due.text}</span>}
                 </span>
               </button>

@@ -66,7 +66,7 @@ const GROUPS: [name: string, note: string, rows: Row[]][] = [
       [["Shift", "→"], "Di balok Gantt: ubah tenggatnya saja", "tasks.edit"],
       [["B"], "Di jadwal per jam: pindah ke hari berikutnya"],
       [["N"], "Di jadwal per jam: pindah ke minggu berikutnya"],
-      [["Ctrl"], "Ditahan sambil menggeser jam: salin, bukan pindah"],
+      [["Ctrl"], "Ditahan sambil menggeser jam: jam lamanya tetap, untuk melanjutkan atau menyalin"],
     ],
   ],
 ];

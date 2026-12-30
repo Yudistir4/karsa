@@ -23,7 +23,7 @@ export function scheduleTools({ ctx, read, add, change }: Toolbox): void {
   );
   change(
     "update_hours",
-    "Pindahkan atau ubah lamanya rencana jam. Hanya isian yang dikirim yang berubah. Jam yang sudah dijalani jangan dipindah, itu catatannya: kalau belum selesai, buat jam baru dengan plan_hours.",
+    "Pindahkan atau ubah lamanya rencana jam. Hanya isian yang dikirim yang berubah. Yang belum sempat dikerjakan boleh dipindah. Yang sudah dijalani tapi belum selesai dibiarkan sebagai catatan, lanjutannya dibuat dengan plan_hours.",
     { blockId, date: day.optional(), start: start.optional(), end: end.optional(), userId: z.string().optional() },
     ({ blockId: id, ...input }) => blocks.updateBlock(ctx, id, input),
   );

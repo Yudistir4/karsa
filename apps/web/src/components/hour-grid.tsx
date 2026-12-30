@@ -55,8 +55,7 @@ interface Props {
   /** Garis jam sekarang. */
   now: { date: string; minutes: number };
   onCreate: (column: GridColumn, slot: Slot, taskId?: string) => void;
-  /** `exact`: selalu yang ini yang pindah, walau jamnya sudah dijalani. */
-  onChange: (block: WorkBlock, next: Place, exact?: boolean) => void;
+  onChange: (block: WorkBlock, next: Place) => void;
   /** Digeser sambil menahan Ctrl atau Alt: yang asli tetap di tempatnya. */
   onCopy: (block: WorkBlock, next: Place) => void;
   /** Tugas tanpa jam dijatuhkan ke sebuah tanggal, bukan ke jamnya. */
@@ -225,16 +224,26 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
       update(null);
       latest.current.go(began.current);
     };
+    /** Ctrl ditekan atau dilepas selagi kursornya diam. */
+    const mode = (e: globalThis.KeyboardEvent) => {
+      if (!isCopyKey(e) || !dragging.current) return;
+      e.preventDefault();
+      update({ ...dragging.current, copy: e.ctrlKey || e.altKey });
+    };
     const touched = press.current?.el;
     el.addEventListener("touchmove", hold, { passive: false });
     touched?.addEventListener("touchmove", hold, { passive: false });
     window.addEventListener("keydown", cancel, true);
+    window.addEventListener("keydown", mode);
+    window.addEventListener("keyup", mode);
     return () => {
       cancelAnimationFrame(frame);
       carry.clear();
       el.removeEventListener("touchmove", hold);
       touched?.removeEventListener("touchmove", hold);
       window.removeEventListener("keydown", cancel, true);
+      window.removeEventListener("keydown", mode);
+      window.removeEventListener("keyup", mode);
     };
   }, [active, carry]);
 
@@ -323,10 +332,10 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
     // Klik yang menyusul geseran bukan perintah membuka jadwal.
     setTimeout(() => (suppressClick.current = false), 0);
   };
-  const move = (block: WorkBlock, next: Place, exact = false) => {
+  const move = (block: WorkBlock, next: Place) => {
     if (same(block, next)) return;
-    if (exact || !isContinuing(block, next, now)) setSettled({ ...block, ...next });
-    onChange(block, next, exact);
+    setSettled({ ...block, ...next });
+    onChange(block, next);
   };
   const onClick = (e: React.MouseEvent) => {
     if (suppressClick.current) return e.stopPropagation();
@@ -355,14 +364,14 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
       e.preventDefault();
       const next = addDays(block.date, days);
       refocus.current = block.id;
-      move(block, { start: block.start, end: block.end, userId: block.userId, date: next }, true);
+      move(block, { start: block.start, end: block.end, userId: block.userId, date: next });
       if (!columns.some((c) => c.date === next)) go(next);
       return;
     }
     const by = e.key === "ArrowDown" ? SNAP : e.key === "ArrowUp" ? -SNAP : 0;
     if (!by) return;
     e.preventDefault();
-    move(block, { ...dragSlot(block, e.shiftKey ? "end" : "move", by), date: block.date, userId: block.userId }, true);
+    move(block, { ...dragSlot(block, e.shiftKey ? "end" : "move", by), date: block.date, userId: block.userId });
   };
 
   const placed = settled ? [...blocks.filter((b) => b.id !== settled.id), settled] : blocks;
@@ -373,15 +382,15 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
   const mixed = hasToday && columns.some((c) => !c.today);
   const carrying = drag?.part === "move" || drag?.part === "task" ? drag : null;
   const target = ghost ? { ...ghost, date: columns[columnOf(drag)]!.date } : drag?.block && drag.under.date ? { ...drag.block, date: drag.under.date } : null;
-  /** Yang dibawa sudah dijalani: aslinya tidak ikut pindah. */
-  const continuing = Boolean(drag?.block && target && !drag.copy && isContinuing(drag.block, target, now));
+  /** Yang dibawa sudah dijalani, jadi bisa dilanjutkan. Baru benar dilanjutkan kalau Ctrl ditahan. */
+  const resumable = Boolean(drag?.block && target && isContinuing(drag.block, target, now));
   /** Keterangan di samping kursor, saat yang dibawa sedang tidak di atas jamnya. */
   const note = !carrying || ghost
     ? null
     : carrying.under.bin
       ? "Lepas untuk mengosongkan jamnya"
       : carrying.under.date
-        ? `${carrying.copy ? "Salin ke" : continuing ? "Lanjutkan" : "Ke"} ${mediumDate(carrying.under.date)}${carrying.block ? `, ${carrying.block.start}` : ", jam kosong pertama"}`
+        ? `${carrying.copy ? (resumable ? "Lanjutkan" : "Salin ke") : "Ke"} ${mediumDate(carrying.under.date)}${carrying.block ? `, ${carrying.block.start}` : ", jam kosong pertama"}`
         : "Lepas untuk batal";
 
   return (
@@ -452,7 +461,7 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
                     {own.map((b) => {
                       const { lane, of } = place.get(b)!;
                       // Yang sedang digeser tetap di tempat asalnya: kalau dihapus, layar sentuh kehilangan pegangannya dan geserannya batal.
-                      return <Block key={b.id} block={b} lane={lane} of={of} clash={overlapping(own, b).length > 0} movable={mayMove(b)} lifted={b.id === drag?.block?.id && !drag.copy && !continuing} now={now} />;
+                      return <Block key={b.id} block={b} lane={lane} of={of} clash={overlapping(own, b).length > 0} movable={mayMove(b)} lifted={b.id === drag?.block?.id && !drag.copy} now={now} />;
                     })}
                     {here && (
                       <div
@@ -467,7 +476,7 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
                           {here.start}–{here.end}
                         </span>{" "}
                         <span className="text-muted-foreground">
-                          {drag!.copy && drag!.block ? "Salinan " : continuing && "Lanjutan "}
+                          {drag!.copy && drag!.block && (resumable ? "Lanjutan " : "Salinan ")}
                           {drag!.block?.task?.title ?? drag!.title}
                         </span>
                       </div>
@@ -488,6 +497,7 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
       </div>
       {side}
       {note && <Carried x={pointer.current.x} y={pointer.current.y} title={carrying!.block?.task?.title ?? carrying!.title ?? ""} note={note} />}
+      {resumable && <HoldHint held={drag!.copy} />}
     </div>
   );
 }
@@ -510,6 +520,27 @@ export function Edge({ side, name, onTurn }: { side: "left" | "right"; name: str
       <Arrow className="size-5" />
       <span className={cn("[writing-mode:vertical-rl]", side === "left" && "opacity-0 group-data-menunggu/tepi:opacity-100")}>{name}</span>
     </button>
+  );
+}
+export const isCopyKey = (e: { key: string }) => e.key === "Control" || e.key === "Alt";
+/** Muncul hanya selama jam yang sudah dijalani digeser ke nanti: satu-satunya saat tombolnya perlu diingat. */
+export function HoldHint({ held }: { held: boolean }) {
+  return (
+    <p
+      role="status"
+      className={cn(
+        "bg-popover text-popover-foreground pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full border px-3.5 py-2 text-xs whitespace-nowrap shadow-lg pointer-coarse:hidden",
+        held && "border-brand",
+      )}
+    >
+      {held ? (
+        "Dilanjutkan. Jam lamanya tetap tercatat"
+      ) : (
+        <>
+          Sudah sempat dikerjakan? Tahan <kbd className="bg-secondary rounded border px-1 font-sans font-medium">Ctrl</kbd> untuk melanjutkan
+        </>
+      )}
+    </p>
   );
 }
 /** Yang sedang dibawa, menempel di kursor. */

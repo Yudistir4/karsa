@@ -98,8 +98,8 @@ export const hasEnded = (b: Session, now: Moment) => b.date < now.date || (b.dat
 export const hasBegun = (b: Session, now: Moment) => b.date < now.date || (b.date === now.date && toMinutes(b.start) + SNAP <= now.minutes);
 
 /**
- * Jam yang sudah dijalani adalah catatan. Kalau tugasnya belum selesai lalu digeser ke nanti, yang dimaksud melanjutkannya:
- * jam lamanya tetap di tempatnya, dan lanjutannya jadi sesi baru.
+ * Jamnya sudah dijalani tapi tugasnya belum selesai, dan `to` ada sesudahnya. Kalau yang lama sengaja ditinggal di tempatnya
+ * (Ctrl ditahan), artinya melanjutkan, bukan menyalin. Geseran biasa selalu memindahkan.
  */
 export function isContinuing(block: WorkBlock, to: Session, now: Moment): boolean {
   if (!block.task || block.task.done || !hasBegun(block, now) || hasEnded(to, now)) return false;

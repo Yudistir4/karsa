@@ -13,7 +13,7 @@ import { textScale } from "@/lib/text-size";
 import { besides } from "./block-dialog";
 import { DOT } from "./common";
 import { isRecord, nextText, SessionTick } from "./done-tick";
-import { Carried, Edge, type Turn } from "./hour-grid";
+import { Carried, Edge, HoldHint, isCopyKey, type Turn } from "./hour-grid";
 
 interface Props {
   month: string;
@@ -73,10 +73,20 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
       press.current = null;
       setDrag(null);
     };
+    /** Ctrl ditekan atau dilepas selagi kursornya diam. */
+    const mode = (e: KeyboardEvent) => {
+      if (!isCopyKey(e)) return;
+      e.preventDefault();
+      setDrag((d) => d && { ...d, copy: e.ctrlKey || e.altKey });
+    };
     window.addEventListener("keydown", cancel, true);
+    window.addEventListener("keydown", mode);
+    window.addEventListener("keyup", mode);
     return () => {
       carry.clear();
       window.removeEventListener("keydown", cancel, true);
+      window.removeEventListener("keydown", mode);
+      window.removeEventListener("keyup", mode);
     };
   }, [active, carry]);
 
@@ -112,8 +122,8 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
     else if (taskId && under.date) onPlace(taskId, under.date);
   };
   const at = moment();
-  /** Yang dibawa sudah dijalani: aslinya tidak ikut pindah. */
-  const continuing = Boolean(drag?.block && drag.under.date && !drag.copy && isContinuing(drag.block, { ...drag.block, date: drag.under.date }, at));
+  /** Yang dibawa sudah dijalani, jadi bisa dilanjutkan. Baru benar dilanjutkan kalau Ctrl ditahan. */
+  const resumable = Boolean(drag?.block && drag.under.date && isContinuing(drag.block, { ...drag.block, date: drag.under.date }, at));
   const chip = (b: WorkBlock) => {
     const ended = hasEnded(b, at);
     const record = isRecord(b, ended);
@@ -126,7 +136,7 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
           "bg-card has-focus-visible:ring-ring/50 relative flex h-5.5 w-full items-center gap-1.5 overflow-hidden rounded border text-xs has-focus-visible:ring-[3px]",
           b.task && canEdit && "cursor-grab",
           b.task?.done ? "opacity-55 hover:opacity-100" : record ? "opacity-70 hover:opacity-100" : ended && "opacity-80 hover:opacity-100",
-          drag?.block?.id === b.id && !drag.copy && !continuing && "opacity-35",
+          drag?.block?.id === b.id && !drag.copy && "opacity-35",
         )}
       >
         {b.task && <span aria-hidden className={cn("absolute inset-0 opacity-12 dark:opacity-20", DOT[b.task.projectColor])} />}
@@ -149,7 +159,7 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
     : drag.under.bin
       ? "Lepas untuk mengosongkan jamnya"
       : drag.under.date
-        ? `${drag.copy ? "Salin ke" : continuing ? "Lanjutkan" : "Ke"} ${mediumDate(drag.under.date)}${drag.block ? `, ${drag.block.start}` : ", jam kosong pertama"}`
+        ? `${drag.copy ? (resumable ? "Lanjutkan" : "Salin ke") : "Ke"} ${mediumDate(drag.under.date)}${drag.block ? `, ${drag.block.start}` : ", jam kosong pertama"}`
         : "Lepas untuk batal";
 
   return (
@@ -258,6 +268,7 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
       </div>
       {side}
       {drag && <Carried x={drag.x} y={drag.y} title={drag.title} note={note} />}
+      {resumable && <HoldHint held={drag!.copy} />}
     </div>
   );
 }
