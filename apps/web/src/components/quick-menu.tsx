@@ -47,6 +47,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useBlockEdit } from "@/hooks/use-block-edit";
+import { useLiveTask } from "@/hooks/use-live-task";
 import { usePin } from "@/hooks/use-pin";
 import { taskUrl, useTaskActions } from "@/hooks/use-task-actions";
 import { useTaskPanel } from "@/hooks/use-task-panel";
@@ -392,16 +393,6 @@ function useMouseAndFinger(latest: { current: Latest }, { current: finger }: { c
       window.removeEventListener("mousedown", onMouseDown, true);
     };
   }, [latest, finger]);
-}
-
-/** Tugasnya ikut berubah selama menunya terbuka, misalnya setelah satu label dicentang. */
-function useLiveTask(id: string): { task: TaskCard | undefined; board: Board | undefined } {
-  const client = useQueryClient();
-  const cached = useMemo(() => findTask(client, id), [client, id]);
-  const { data: detail } = useTask(cached ? undefined : id);
-  const first = cached ?? detail;
-  const { data: board } = useBoard(first?.projectId);
-  return { task: board?.tasks.find((t) => t.id === id) ?? first, board };
 }
 
 const Hint = ({ children }: { children: ReactNode }) => <DropdownMenuShortcut className="tracking-normal pointer-coarse:hidden">{children}</DropdownMenuShortcut>;

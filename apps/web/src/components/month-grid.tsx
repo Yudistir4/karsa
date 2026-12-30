@@ -9,7 +9,9 @@ import { calendarDays } from "@/lib/board-view";
 import { longDate, mediumDate, weekdayName } from "@/lib/format";
 import { isDraft } from "@/lib/queries";
 import { textScale } from "@/lib/text-size";
+import { besides } from "./block-dialog";
 import { DOT } from "./common";
+import { DoneTick } from "./done-tick";
 import { Carried, Edge, type Turn } from "./hour-grid";
 
 interface Props {
@@ -25,7 +27,7 @@ interface Props {
   onCopy: (block: WorkBlock, date: string) => void;
   onRemove: (block: WorkBlock) => void;
   onPlace: (taskId: string, date: string) => void;
-  onOpen: (block: WorkBlock) => void;
+  onOpen: (block: WorkBlock, at: DOMRect) => void;
   onCreate: (date: string) => void;
   onDay: (date: string) => void;
   side?: ReactNode;
@@ -109,25 +111,30 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
     else if (taskId && under.date) onPlace(taskId, under.date);
   };
   const chip = (b: WorkBlock) => (
-    <button
+    <div
       key={b.id}
-      type="button"
       {...(b.task && !isDraft(b.id) ? { "data-block": b.id } : {})}
-      disabled={!b.task}
       title={`${b.start}–${b.end} ${b.task?.title ?? "Terisi"}`}
-      onClick={() => b.task && onOpen(b)}
       className={cn(
-        "bg-card focus-visible:ring-ring/50 relative flex h-5.5 w-full items-center gap-1.5 overflow-hidden rounded border pr-1.5 text-left text-xs outline-none focus-visible:ring-[3px]",
+        "bg-card has-focus-visible:ring-ring/50 relative flex h-5.5 w-full items-center gap-1.5 overflow-hidden rounded border text-xs has-focus-visible:ring-[3px]",
         b.task && canEdit && "cursor-grab",
-        (b.date < now || b.task?.done) && "opacity-60 hover:opacity-100",
+        b.task?.done ? "opacity-55 hover:opacity-100" : b.date < now && "opacity-80 hover:opacity-100",
         drag?.block?.id === b.id && !drag.copy && "opacity-35",
       )}
     >
       {b.task && <span aria-hidden className={cn("absolute inset-0 opacity-12 dark:opacity-20", DOT[b.task.projectColor])} />}
       <span aria-hidden className={cn("relative h-full w-1 shrink-0", b.task ? DOT[b.task.projectColor] : "bg-foreground/20")} />
-      <span className="text-muted-foreground relative shrink-0 tabular-nums">{b.start}</span>
-      <span className={cn("relative truncate", b.task?.done && "text-muted-foreground line-through")}>{b.task?.title ?? "Terisi"}</span>
-    </button>
+      {b.task && <DoneTick id={b.task.id} done={b.task.done} className="size-3.5" />}
+      <button
+        type="button"
+        disabled={!b.task}
+        onClick={(e) => b.task && onOpen(b, besides(e.currentTarget.parentElement!, { x: e.clientX, y: e.clientY }))}
+        className="relative flex h-full min-w-0 flex-1 cursor-[inherit] items-center gap-1.5 pr-1.5 text-left outline-none"
+      >
+        <span className="text-muted-foreground shrink-0 tabular-nums">{b.start}</span>
+        <span className={cn("truncate", b.task?.done && "text-muted-foreground line-through")}>{b.task?.title ?? "Terisi"}</span>
+      </button>
+    </div>
   );
   const note = !drag
     ? ""

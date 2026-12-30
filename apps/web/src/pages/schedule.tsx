@@ -6,6 +6,7 @@ import { ArrowRight, CalendarArrowUp, ChevronDown, ChevronLeft, ChevronRight, El
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BlockDialog, type BlockDraft } from "@/components/block-dialog";
 import { DOT, LoadError, Skeleton, UserAvatar } from "@/components/common";
+import { DoneTick } from "@/components/done-tick";
 import { Segmented } from "@/components/form";
 import { HourGrid, type GridColumn, type Turn } from "@/components/hour-grid";
 import { MiniCalendar, WeekStrip } from "@/components/mini-calendar";
@@ -84,6 +85,12 @@ export function SchedulePage() {
     for (const [a, b] of near) void client.prefetchQuery(load.blocks(a!, b!));
   }, [client, mode, month, monday]);
 
+  // Kolom proyeknya dimuat lebih dulu, supaya centangnya langsung jadi.
+  const shownProjects = [...new Set((loaded ?? []).flatMap((b) => (b.task && b.userId === planner ? [b.task.projectId] : [])))].sort().join();
+  useEffect(() => {
+    for (const id of shownProjects.split(",")) if (id) void client.prefetchQuery(load.board(id));
+  }, [client, shownProjects]);
+
   const goneOn = (userId: string, day: string) => away.some((a) => !a.pending && a.userId === userId && a.startDate <= day && day <= a.endDate);
   const columns: GridColumn[] = useMemo(() => {
     const column = (userId: string, day: string, title: ReactNode): GridColumn => {
@@ -153,7 +160,9 @@ export function SchedulePage() {
     if (task) edit.create({ taskId, userId: planner, date: day, ...(await roomOn(day, lengthOf(task))) }, task.title, taskOf(task));
   };
   const drawOn = async (day: string) => setDraft({ date: day, userId: planner, ...(await roomOn(day, DEFAULT_LENGTH)) });
-  const open = (block: WorkBlock) => setDraft({ ...block, block, ...(block.task ? { task: block.task } : {}) } as BlockDraft);
+  const open = (block: WorkBlock, at: DOMRect) => setDraft({ ...block, block, at, ...(block.task ? { task: block.task } : {}) } as BlockDraft);
+  /** Menekan tempat kosong selagi kartunya terbuka hanya menutup kartunya, bukan sekaligus membuat jam baru. */
+  const cardOpen = draft?.at !== undefined;
   /** Hari ini kalau sedang tampil, kalau tidak hari pertamanya. */
   const nearest = from <= now && now <= to ? now : from;
 
@@ -272,7 +281,7 @@ export function SchedulePage() {
           onRemove={edit.remove}
           onPlace={(taskId, day) => void placeOn(taskId, day)}
           onOpen={open}
-          onCreate={(day) => void drawOn(day)}
+          onCreate={(day) => !cardOpen && void drawOn(day)}
           onDay={openDay}
           side={side}
         />
@@ -297,7 +306,7 @@ export function SchedulePage() {
             onCreate={(column, slot, taskId) => {
               const task = all?.tasks.find((t) => t.id === taskId);
               if (task) edit.create({ taskId: task.id, userId: column.userId, date: column.date, ...slot }, task.title, taskOf(task));
-              else setDraft({ date: column.date, userId: column.userId, ...slot });
+              else if (!cardOpen) setDraft({ date: column.date, userId: column.userId, ...slot });
             }}
             side={side}
           />
@@ -417,7 +426,8 @@ function Waiting({ mode, onPlace, ...input }: UnplannedInput & { mode: Mode; onP
         {tasks.map((t) => {
           const due = t.dueDate ? dueLabel(t.dueDate, t.done) : null;
           return (
-            <li key={t.id}>
+            <li key={t.id} className="hover:bg-accent flex items-start rounded-md pl-2">
+              <DoneTick id={t.id} done={t.done} className="mt-2" />
               <button
                 type="button"
                 data-task={t.id}
@@ -425,16 +435,14 @@ function Waiting({ mode, onPlace, ...input }: UnplannedInput & { mode: Mode; onP
                 data-title={t.title}
                 data-length={lengthOf(t)}
                 onClick={() => onPlace(t)}
-                className="hover:bg-accent focus-visible:ring-ring/50 flex w-full cursor-grab items-start gap-2 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-[3px]"
+                className="focus-visible:ring-ring/50 min-w-0 flex-1 cursor-grab rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-[3px]"
               >
-                <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", DOT[t.projectColor])} aria-hidden />
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-[0.8125rem]">{t.title}</span>
-                  <span className="text-muted-foreground flex gap-1.5 text-xs">
-                    <span className="truncate">{t.projectName}</span>
-                    {t.estimateMin ? <span className="shrink-0">· {formatDuration(t.estimateMin)}</span> : null}
-                    {due && <span className={cn("ml-auto shrink-0", DUE_TONE[due.tone])}>{due.text}</span>}
-                  </span>
+                <span className="line-clamp-2 text-[0.8125rem]">{t.title}</span>
+                <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
+                  <span className={cn("size-2 shrink-0 rounded-full", DOT[t.projectColor])} aria-hidden />
+                  <span className="truncate">{t.projectName}</span>
+                  {t.estimateMin ? <span className="shrink-0">· {formatDuration(t.estimateMin)}</span> : null}
+                  {due && <span className={cn("ml-auto shrink-0", DUE_TONE[due.tone])}>{due.text}</span>}
                 </span>
               </button>
             </li>

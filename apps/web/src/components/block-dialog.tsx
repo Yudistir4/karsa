@@ -1,25 +1,36 @@
 import { formatDuration, type AllTasks, type MyTask, type TaskCard, type WorkBlock } from "@karsa/shared";
 import { cn } from "cn";
-import { CalendarDays, Plus, Trash2 } from "lucide-react";
-import { useDeferredValue, useMemo, useState } from "react";
+import { CalendarDays, Check, ChevronDown, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { keepForToast } from "@/components/ui/layer";
+import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { taskOf, useBlockEdit } from "@/hooks/use-block-edit";
+import { useLiveTask } from "@/hooks/use-live-task";
+import { useTaskActions } from "@/hooks/use-task-actions";
 import { api } from "@/lib/api";
 import { minutesOf, overlapping } from "@/lib/day-plan";
 import { mediumDate, today } from "@/lib/format";
 import { span } from "@/lib/gantt";
 import { can, TASK_KEYS, useAllTasks, useBlocks, useMe, useOnlyPerson, usePersonName, useProjects, useSend, useTeam } from "@/lib/queries";
 import { lastProject, rememberProject } from "@/lib/remembered";
-import { DOT } from "./common";
-import { DatePicker } from "./pickers";
+import { ColumnGlyph, DOT } from "./common";
+import { ColumnPicker, DatePicker } from "./pickers";
 
 /** Jadwal yang diubah, atau yang baru akan dibuat. */
-export type BlockDraft = Pick<WorkBlock, "date" | "start" | "end" | "userId"> & { block?: WorkBlock; task?: { id: string; title: string } };
+export type BlockDraft = Pick<WorkBlock, "date" | "start" | "end" | "userId"> & { block?: WorkBlock; task?: { id: string; title: string }; at?: DOMRect };
+
+/** Tempat kartunya muncul: di samping baloknya, atau di titik yang ditekan kalau baloknya selebar layar. */
+export function besides(el: Element, point?: { x: number; y: number }): DOMRect {
+  const box = el.getBoundingClientRect();
+  if (box.width < window.innerWidth / 3) return box;
+  return new DOMRect(point?.x ?? box.left + 48, point?.y ?? box.top + 20, 0, 0);
+}
 
 /** Jam baru untuk tugas ini, di hari pertamanya yang belum lewat. */
 export function planDraft(task: TaskCard, userId: string): BlockDraft {
@@ -34,16 +45,89 @@ interface Props {
   onOpenTask?: (id: string) => void;
 }
 export function BlockDialog({ draft, onClose, onOpenTask }: Props) {
+  // Di HP tidak ada tempat di samping baloknya.
+  const card = draft?.at && window.innerWidth >= 640 ? draft : null;
+  const form = (shown: BlockDraft) => (
+    <BlockForm key={`${shown.block?.id}-${shown.date}-${shown.start}`} draft={shown} inCard={shown === card} close={onClose} {...(onOpenTask ? { onOpenTask } : {})} />
+  );
   return (
-    <Dialog open={draft !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">
-        {draft && <BlockForm key={`${draft.block?.id}-${draft.date}-${draft.start}`} draft={draft} close={onClose} {...(onOpenTask ? { onOpenTask } : {})} />}
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog open={draft !== null && !card} onOpenChange={(open) => !open && onClose()}>
+        <DialogContent className="sm:max-w-md">{draft && !card && form(draft)}</DialogContent>
+      </Dialog>
+      {card && (
+        <BlockCard key={card.block?.id} id={card.block?.id ?? ""} at={card.at!} label={card.task?.title ?? ""} onClose={onClose}>
+          {form(card)}
+        </BlockCard>
+      )}
+    </>
+  );
+}
+/** Kartu di samping baloknya. Balok lain tetap bisa langsung ditekan tanpa menutup yang ini dulu. */
+function BlockCard({ id, at, label, onClose, children }: { id: string; at: DOMRect; label: string; onClose: () => void; children: ReactNode }) {
+  const anchor = useRef({ getBoundingClientRect: () => at });
+  return (
+    <Popover open onOpenChange={(open) => !open && onClose()}>
+      <PopoverAnchor virtualRef={anchor} />
+      <PopoverContent
+        side={at.width ? "right" : "bottom"}
+        align="start"
+        sideOffset={8}
+        aria-label={label}
+        className="w-88"
+        onInteractOutside={keepForToast}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-block="${id}"]`)?.focus({ preventScroll: true });
+        }}
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.currentTarget as HTMLElement).focus();
+        }}
+      >
+        {children}
+      </PopoverContent>
+    </Popover>
   );
 }
 
-function BlockForm({ draft, close, onOpenTask }: { draft: BlockDraft; close: () => void; onOpenTask?: (id: string) => void }) {
+/** Yang paling sering diubah dari jadwal: tugasnya sudah selesai, atau pindah tahap. */
+function BlockStatus({ taskId, done, close }: { taskId: string; done: boolean; close: () => void }) {
+  const actions = useTaskActions();
+  const { task, board } = useLiveTask(taskId);
+  if (task && !actions.canEdit(task)) return null;
+  const finished = task?.done ?? done;
+  const next = board?.columns.find((c) => c.isDone !== finished);
+  const column = board?.columns.find((c) => c.id === task?.columnId);
+  return (
+    <div className="flex gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant={finished ? "outline" : "default"}
+        className="flex-1 pointer-coarse:h-11"
+        disabled={!task || !next}
+        onClick={() => {
+          actions.move(task!, next!);
+          close();
+        }}
+      >
+        {finished ? <RotateCcw /> : <Check />} {finished ? "Buka lagi" : "Tandai selesai"}
+      </Button>
+      {task && board && (
+        <ColumnPicker align="end" columns={board.columns} value={task.columnId} onChange={(id) => actions.move(task, board.columns.find((c) => c.id === id) ?? null)}>
+          <Button type="button" variant="outline" size="sm" aria-label="Status tugas" className="max-w-40 font-normal pointer-coarse:h-11">
+            <ColumnGlyph icon={column?.icon ?? "pause"} />
+            <span className="truncate">{column?.name ?? "Backlog"}</span>
+            <ChevronDown className="text-muted-foreground" />
+          </Button>
+        </ColumnPicker>
+      )}
+    </div>
+  );
+}
+
+function BlockForm({ draft, inCard, close, onOpenTask }: { draft: BlockDraft; inCard: boolean; close: () => void; onOpenTask?: (id: string) => void }) {
   const me = useMe();
   const team = useTeam();
   const nameOf = usePersonName();
@@ -67,13 +151,16 @@ function BlockForm({ draft, close, onOpenTask }: { draft: BlockDraft; close: () 
     edit.create({ taskId: picked.id, date, start, end, userId }, picked.title, "projectName" in picked ? taskOf(picked) : undefined);
     close();
   };
+  const changed = !block || block.date !== date || block.start !== start || block.end !== end || block.userId !== userId;
   const save = () => {
     if (!valid || !task) return;
     if (!block) return create(task);
-    if (block.date !== date || block.start !== start || block.end !== end || block.userId !== userId) edit.update(block, { date, start, end, userId });
+    if (changed) edit.update(block, { date, start, end, userId });
     close();
   };
 
+  const title = task?.title ?? "Kerjakan apa?";
+  const about = block?.task ? `${block.task.projectName} · ${block.task.code}` : task ? "Sisihkan jam untuk mengerjakannya" : "Atur jamnya, lalu pilih tugasnya";
   return (
     <form
       className="grid min-w-0 gap-4"
@@ -82,12 +169,18 @@ function BlockForm({ draft, close, onOpenTask }: { draft: BlockDraft; close: () 
         save();
       }}
     >
-      <DialogHeader>
-        <DialogTitle className="pr-6 text-left">{task?.title ?? "Kerjakan apa?"}</DialogTitle>
-        <DialogDescription className="text-left">
-          {block?.task ? `${block.task.projectName} · ${block.task.code}` : task ? "Sisihkan jam untuk mengerjakannya" : "Atur jamnya, lalu pilih tugasnya"}
-        </DialogDescription>
-      </DialogHeader>
+      {inCard ? (
+        <div>
+          <h2 className="font-semibold text-pretty break-words">{title}</h2>
+          <p className="text-muted-foreground mt-0.5 text-[0.8125rem]">{about}</p>
+        </div>
+      ) : (
+        <DialogHeader>
+          <DialogTitle className="pr-6 text-left">{title}</DialogTitle>
+          <DialogDescription className="text-left">{about}</DialogDescription>
+        </DialogHeader>
+      )}
+      {block?.task && onOpenTask && <BlockStatus taskId={block.task.id} done={block.task.done} close={close} />}
       <fieldset disabled={!canSave} className="grid gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <DatePicker value={date} clearable={false} onChange={(next) => next && setDate(next)}>
@@ -155,7 +248,7 @@ function BlockForm({ draft, close, onOpenTask }: { draft: BlockDraft; close: () 
               Buka tugas
             </Button>
           )}
-          {canSave && (
+          {canSave && changed && (
             <Button type="submit" size="sm" disabled={!valid}>
               Simpan
             </Button>

@@ -1,13 +1,15 @@
 import { addDays, formatDuration, toClock, toMinutes, type WorkBlock } from "@karsa/shared";
 import { cn } from "cn";
-import { Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { NOTHING, useCarry, type Under } from "@/hooks/use-carry";
 import { clickSlot, drawSlot, dragSlot, lanes, overlapping, SNAP, type Slot } from "@/lib/day-plan";
 import { mediumDate } from "@/lib/format";
 import { isDraft } from "@/lib/queries";
 import { sized } from "@/lib/text-size";
+import { besides } from "./block-dialog";
 import { DOT } from "./common";
+import { DoneTick } from "./done-tick";
 import { calm } from "./flip";
 import { useQuickMenu } from "./quick-menu";
 
@@ -58,7 +60,7 @@ interface Props {
   onCopy: (block: WorkBlock, next: Place) => void;
   /** Tugas tanpa jam dijatuhkan ke sebuah tanggal, bukan ke jamnya. */
   onPlace: (taskId: string, date: string) => void;
-  onOpen: (block: WorkBlock) => void;
+  onOpen: (block: WorkBlock, at: DOMRect) => void;
   onRemove: (block: WorkBlock) => void;
   /** Daftar di samping. Isinya yang bertanda `data-task` bisa ditarik ke jamnya. */
   side?: ReactNode;
@@ -327,10 +329,9 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
   };
   const onClick = (e: React.MouseEvent) => {
     if (suppressClick.current) return e.stopPropagation();
+    if ((e.target as HTMLElement).closest("[data-centang]")) return;
     const { block, inGrid } = find(e.target);
-    const tick = (e.target as HTMLElement).closest("[data-selesai]")?.closest<HTMLElement>("[data-block]");
-    if (tick) return void menu.press("e", tick, { x: e.clientX, y: e.clientY });
-    if (block) return block.task ? onOpen(block) : undefined;
+    if (block) return block.task ? onOpen(block, besides((e.target as HTMLElement).closest("[data-block]")!, { x: e.clientX, y: e.clientY })) : undefined;
     if (!inGrid) return;
     const { at, column } = where(e.clientX, e.clientY);
     const target = columns[column]!;
@@ -341,7 +342,7 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
     if (!block?.task) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      return onOpen(block);
+      return onOpen(block, besides(e.target as HTMLElement));
     }
     if (!mayMove(block)) return;
     if (e.key === "Delete" || e.key === "Backspace") {
@@ -531,6 +532,7 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
   const { task } = block;
   const [start, end] = [toMinutes(block.start), toMinutes(block.end)];
   const height = Math.max(px(end - start) - 2, sized(16));
+  const [tall, roomy] = [height >= sized(30), height >= sized(46)];
   const time = `${block.start}–${block.end}`;
   const current = block.date === now.date && start <= now.minutes && now.minutes < end;
   const past = block.date < now.date || (block.date === now.date && end <= now.minutes);
@@ -556,42 +558,32 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
       aria-description={movable ? "Panah atas atau bawah menggeser 15 menit, kiri atau kanan sehari, Shift dan kanan seminggu, Shift dan bawah mengubah lamanya, Delete menghapus" : undefined}
       title={`${time} ${task.title}`}
       className={cn(
-        "group/blok bg-card focus-visible:ring-ring/50 absolute z-[5] flex overflow-hidden rounded-md border text-left text-xs leading-tight outline-none [-webkit-touch-callout:none] focus-visible:ring-[3px]",
+        "group/blok @container/jam bg-card focus-visible:ring-ring/50 absolute z-[5] flex overflow-hidden rounded-md border text-left text-xs leading-tight outline-none [-webkit-touch-callout:none] focus-visible:ring-[3px]",
         movable ? "cursor-grab" : "cursor-pointer",
         current && "border-brand ring-brand ring-1",
         clash && "border-destructive",
-        (past || task.done) && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
+        // Yang sudah lewat tapi belum dicentang tetap cukup jelas, karena masih perlu diurus.
+        task.done ? "opacity-55 hover:opacity-100 focus-visible:opacity-100" : past && "opacity-80 hover:opacity-100 focus-visible:opacity-100",
         lifted && "opacity-35",
       )}
       style={style}
     >
       <span className={cn("absolute inset-0 opacity-12 dark:opacity-20", DOT[task.projectColor])} aria-hidden />
       <span className={cn("relative w-1 shrink-0", DOT[task.projectColor])} aria-hidden />
-      <span className={cn("@container relative min-w-0 flex-1 px-1.5", height >= sized(30) ? "py-1" : "flex items-center gap-1.5")}>
-        <span className={cn("block truncate font-medium", height >= sized(62) && "line-clamp-2 whitespace-normal", task.done && "text-muted-foreground line-through")}>{task.title}</span>
-        {(height >= sized(30) || of === 1) && (
-          <span className={cn("block truncate tabular-nums", height < sized(30) && "hidden @[9.5rem]:block", of > 1 && "text-[0.6875rem] tracking-tight", clash ? "text-destructive" : "text-muted-foreground")}>
-            {time}
-            {current && <span className="text-brand hidden font-medium @[9.5rem]:inline"> · sisa {formatDuration(end - now.minutes)}</span>}
-          </span>
-        )}
-        {height >= sized(76) && <span className="text-muted-foreground block truncate">{task.projectName}</span>}
-      </span>
-      {(movable || task.done) && height >= sized(30) && (
-        <button
-          type="button"
-          tabIndex={-1}
-          {...(movable ? { "data-selesai": "" } : {})}
-          aria-label={task.done ? "Buka lagi tugasnya" : "Tandai tugasnya selesai"}
-          title={task.done ? "Buka lagi" : "Tandai selesai"}
-          className={cn(
-            "z-1 grid size-4.5 shrink-0 cursor-pointer place-items-center rounded-full border transition-opacity",
-            task.done ? "bg-ok border-ok text-background relative mt-1 mr-1" : "bg-card border-foreground/40 absolute top-1 right-1 text-transparent opacity-0 hover:border-ok hover:text-ok group-hover/blok:opacity-100 pointer-coarse:hidden",
+      {/* Kalau baloknya sempit karena berdempetan, judulnya pindah ke bawah centangnya. */}
+      <div className={cn("flex min-w-0 flex-1", roomy && "@max-[5rem]/jam:flex-col")}>
+        {height >= sized(20) && <DoneTick id={task.id} done={task.done} className={cn("ml-1.5", tall ? "mt-1" : "self-center", !roomy && "@max-[5rem]/jam:hidden")} />}
+        <span className={cn("@container relative min-w-0 flex-1 px-1.5 @max-[5rem]/jam:w-full @max-[5rem]/jam:px-1", tall ? "py-1" : "flex items-center gap-1.5")}>
+          <span className={cn("block truncate font-medium", height >= sized(62) && "line-clamp-2 whitespace-normal", task.done && "text-muted-foreground line-through")}>{task.title}</span>
+          {(tall || of === 1) && (
+            <span className={cn("block truncate tabular-nums", !tall && "hidden @[9.5rem]:block", roomy && height < sized(80) && "@max-[5rem]/jam:hidden", of > 1 && "text-[0.6875rem] tracking-tight", clash ? "text-destructive" : "text-muted-foreground")}>
+              {time}
+              {current && <span className="text-brand hidden font-medium @[9.5rem]:inline"> · sisa {formatDuration(end - now.minutes)}</span>}
+            </span>
           )}
-        >
-          <Check className="size-3" strokeWidth={3} />
-        </button>
-      )}
+          {height >= sized(76) && <span className="text-muted-foreground block truncate @max-[5rem]/jam:hidden">{task.projectName}</span>}
+        </span>
+      </div>
       {movable && (
         <>
           <span data-part="start" className="absolute inset-x-0 top-0 h-1.5 cursor-ns-resize" />

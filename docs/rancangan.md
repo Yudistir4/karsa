@@ -53,6 +53,7 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Induk tidak dihitung** saat subtugasnya dipegang orang yang sama, karena pekerjaannya itu-itu juga.
 - **Tugas tanpa penanggung jawab** dianggap milik satu-satunya anggota kalau timnya cuma satu orang.
 - **Jadwal per jam adalah rencana, bukan catatan waktu.** Disimpan terpisah (`work_blocks`), tidak mengubah tanggal tugas, dan tidak masuk laporan waktu.
+- **Menandai selesai cukup sekali tekan dari jadwal.** Centangnya selalu tampak di baloknya, juga di HP. Menekan baloknya membuka kartu kecil di sampingnya: selesai, ganti status, dan jamnya, tanpa membuka tugasnya. Menekan tempat kosong selagi kartunya terbuka hanya menutup kartunya.
 - **Jadwal orang lain untuk proyek yang tidak bisa dibuka** tetap terlihat, tapi hanya "Terisi" tanpa nama tugasnya. Jadi orang tahu jamnya terpakai tanpa tahu untuk apa.
 - **Kotak yang sedang digeser tidak dihapus dari tempat asalnya** (`components/hour-grid.tsx`). Di layar sentuh, menghapusnya membuat browser membatalkan geserannya. Kalau minggunya berganti selagi diseret, kotaknya memang hilang, jadi geserannya dipegang oleh pembungkusnya (`setPointerCapture`) dan pendengar sentuhnya dipasang di elemen yang disentuh.
 - **Menyeret ke minggu lain lewat tepi** (`hooks/use-carry.ts`): kursor yang diam sebentar di tombol bertanda `data-tahan` menekannya. Tempat menaruh cukup diberi `data-tanggal` atau `data-buang`, jadi kalender kecil, deret hari, dan tampilan bulan memakai cara yang sama.
