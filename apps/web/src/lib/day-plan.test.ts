@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { busyMinutes, clickSlot, dragSlot, drawSlot, freeSlot, lanes } from "./day-plan";
+import type { WorkBlock } from "@karsa/shared";
+import { busyMinutes, clickSlot, distance, dragSlot, drawSlot, freeSlot, lanes, withBlock } from "./day-plan";
 
 const at = (start: string, end: string) => ({ start, end });
 
@@ -39,4 +40,30 @@ describe("jadwal dalam sehari", () => {
     // Tidak muat sampai jam pulang: setelah yang terakhir.
     expect(freeSlot([a, d], 240, 540, 1020)).toEqual(at("14:00", "18:00"));
   });
+});
+
+describe("pindah ke minggu lain", () => {
+  const block = (id: string, date: string): WorkBlock => ({ id, userId: "a", date, start: "09:00", end: "10:00", task: null });
+  const week = ["2026-12-28", "2027-01-03"] as const;
+  const next = ["2027-01-04", "2027-01-10"] as const;
+  const moved = block("satu", "2027-01-06");
+  it("hilang dari minggu lama dan muncul di minggu tujuannya", () => {
+    expect(withBlock([block("satu", "2026-12-30"), block("dua", "2026-12-31")], week, moved).map((b) => b.id)).toEqual(["dua"]);
+    expect(withBlock([], next, moved)).toEqual([moved]);
+  });
+  it("di minggu yang sama cukup berganti isinya, tanpa jadi dua", () => {
+    const later = block("satu", "2027-01-03");
+    expect(withBlock([block("satu", "2026-12-30")], week, later)).toEqual([later]);
+  });
+  it("daftar jam satu tugas hanya mengubah yang memang ada di sana", () => {
+    expect(withBlock([block("satu", "2026-12-30")], null, moved)).toEqual([moved]);
+    expect(withBlock([block("dua", "2026-12-30")], null, moved).map((b) => b.id)).toEqual(["dua"]);
+  });
+});
+
+it("menyebut jaraknya dari sekarang", () => {
+  expect(distance("2026-12-31", "2026-12-30", "hari")).toBe("Besok");
+  expect(distance("2027-01-04", "2026-12-30", "hari")).toBe("5 hari lagi");
+  expect(distance("2027-01-04", "2026-12-28", "minggu")).toBe("Minggu depan");
+  expect(distance("2026-12-14", "2026-12-28", "minggu")).toBe("2 minggu lalu");
 });

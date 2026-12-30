@@ -30,7 +30,7 @@ const shownFor = () => (window.matchMedia("(pointer: coarse)").matches ? 6000 : 
  * Kabar sesudah mengubah sesuatu yang masih bisa dikembalikan. Yang dikembalikan: cara menariknya lagi, dipakai kalau
  * perubahannya ternyata ditolak server.
  */
-export function toastUndo(title: string, undo: () => void, options: { id?: string; description?: string } = {}): () => void {
+export function toastUndo(title: string, undo: () => void, options: { id?: string; description?: string; cancel?: { label: string; onClick: () => void } } = {}): () => void {
   const step: Step = { undo, at: Date.now() };
   const run = () => {
     drop(step);

@@ -1,9 +1,14 @@
-import { toMinutes, type WorkBlock } from "@karsa/shared";
+import { addDays, formatDuration, toClock, toMinutes, type WorkBlock } from "@karsa/shared";
 import { cn } from "cn";
+import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { NOTHING, useCarry, type Under } from "@/hooks/use-carry";
 import { clickSlot, drawSlot, dragSlot, lanes, overlapping, SNAP, type Slot } from "@/lib/day-plan";
+import { mediumDate } from "@/lib/format";
+import { isDraft } from "@/lib/queries";
 import { sized } from "@/lib/text-size";
 import { DOT } from "./common";
+import { calm } from "./flip";
 import { useQuickMenu } from "./quick-menu";
 
 /** Tinggi satu jam. */
@@ -13,6 +18,8 @@ const px = (minutes: number) => (minutes / 60) * hour();
 const HOLD = 280;
 /** Tepi yang membuat jamnya bergulir sendiri selama digeser. */
 const EDGE = 36;
+/** Sejauh ini jari mengusap ke samping sampai harinya berganti. */
+const SWIPE = 56;
 
 /** Satu lajur: satu orang di satu hari. */
 export interface GridColumn {
@@ -23,9 +30,22 @@ export interface GridColumn {
   label: string;
   /** Akhir pekan, hari libur, atau sedang cuti. */
   off: boolean;
+  today: boolean;
+  past: boolean;
   canEdit: boolean;
 }
+/** Minggu atau hari di sebelah yang sedang tampil. */
+export interface Turn {
+  days: number;
+  back: string;
+  next: string;
+}
 interface Props {
+  date: string;
+  turn: Turn;
+  go: (date: string) => void;
+  /** Bertambah tiap "Hari ini" ditekan: gulir ke jam sekarang. */
+  jump: number;
   columns: GridColumn[];
   blocks: WorkBlock[];
   /** Jam kerja tim. */
@@ -34,6 +54,10 @@ interface Props {
   now: { date: string; minutes: number };
   onCreate: (column: GridColumn, slot: Slot, taskId?: string) => void;
   onChange: (block: WorkBlock, next: Place) => void;
+  /** Digeser sambil menahan Ctrl atau Alt: yang asli tetap di tempatnya. */
+  onCopy: (block: WorkBlock, next: Place) => void;
+  /** Tugas tanpa jam dijatuhkan ke sebuah tanggal, bukan ke jamnya. */
+  onPlace: (taskId: string, date: string) => void;
   onOpen: (block: WorkBlock) => void;
   onRemove: (block: WorkBlock) => void;
   /** Daftar di samping. Isinya yang bertanda `data-task` bisa ditarik ke jamnya. */
@@ -57,34 +81,81 @@ interface Drag {
   at: number;
   /** Kursornya sedang di atas jam, bukan di luar. */
   inside: boolean;
+  /** Di atas jam, atau tepat di atas maupun di bawahnya. */
+  beside: boolean;
+  /** Tanggal atau tempat lain di luar jamnya yang sedang ditunjuk. */
+  under: Under;
+  copy: boolean;
 }
 interface Press {
   x: number;
   y: number;
   touch: boolean;
   pointerId: number;
-  start: Omit<Drag, "at" | "inside"> | null;
+  start: Omit<Drag, "at" | "inside" | "beside" | "under" | "copy"> | null;
+  /** Layar sentuh terus mengirim geserannya ke elemen ini, juga setelah minggunya berganti dan elemennya hilang. */
+  el: HTMLElement;
   timer?: number;
 }
 
-export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpen, onRemove, side }: Props) {
+export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onCreate, onChange, onCopy, onPlace, onOpen, onRemove, side }: Props) {
+  const root = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const press = useRef<Press | null>(null);
   const pointer = useRef({ x: 0, y: 0 });
   const suppressClick = useRef(false);
   const menu = useQuickMenu();
+  const carry = useCarry();
+  /** Tanggal yang tampil saat geseran dimulai. Dibatalkan berarti kembali ke sana. */
+  const began = useRef(date);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragging = useRef<Drag | null>(null);
   /** Hasil geseran, dipakai sampai data yang baru tampil. */
-  const [settled, setSettled] = useState<(Place & { id: string }) | null>(null);
+  const [settled, setSettled] = useState<WorkBlock | null>(null);
   useEffect(() => setSettled(null), [blocks]);
 
   const firstShown = Math.max(0, toMinutes(work.start) - 60);
+  const hasToday = columns.some((c) => c.today);
+  const jumped = useRef<number | null>(null);
   useLayoutEffect(() => {
+    const el = scroller.current;
+    const pressed = jumped.current !== null;
+    // Minggu yang memuat hari ini bisa baru tampil sesaat setelah tombolnya ditekan.
+    if (!el || jumped.current === jump || (pressed && !hasToday)) return;
+    jumped.current = jump;
+    // Mulai dari awal jam kerja, kecuali jam sekarang jadi tidak kelihatan.
+    const top = Math.max(0, px(firstShown) - 10);
+    const line = px(now.minutes);
+    const seen = !hasToday || line < top + el.clientHeight - sized(120);
+    // Di HP seminggu tidak muat, jadi lajur hari ini ikut dituju.
+    const [column, gutter] = [el.querySelector("[data-hari-ini]"), el.querySelector("[data-angka-jam]")].map((x) => x?.getBoundingClientRect());
+    const hidden = column && gutter && (column.left < gutter.right || column.right > el.getBoundingClientRect().right);
     // Kurung kurawal: scrollTo di Chrome baru mengembalikan Promise.
-    scroller.current?.scrollTo({ top: Math.max(0, px(firstShown) - 10) });
-  }, [firstShown]);
+    el.scrollTo({
+      top: pressed || !seen ? Math.max(0, line - el.clientHeight / 3) : top,
+      left: el.scrollLeft + (hidden ? column.left - gutter.right : 0),
+      behavior: pressed && !calm() ? "smooth" : "instant",
+    });
+  }, [jump, hasToday]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Berbalik ke minggu depan selagi menyeret di HP: mulai lagi dari Senin, bukan dari ujung kanan yang tadi ditunggu.
+  const turned = useRef(date);
+  useLayoutEffect(() => {
+    const before = turned.current;
+    turned.current = date;
+    if (before !== date && dragging.current) scroller.current!.scrollLeft = date > before ? 0 : scroller.current!.scrollWidth;
+  }, [date]);
+  /** Balok yang dipindah dengan panah tetap difokus, walau dibuat baru di lajur lain. */
+  const refocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    const el = root.current?.querySelector<HTMLElement>(`[data-block="${refocus.current}"]`);
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: "nearest", inline: "nearest" });
+    refocus.current = null;
+  });
 
   const update = (next: Drag | null) => {
     dragging.current = next;
@@ -95,18 +166,27 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
     const box = grid.current!.getBoundingClientRect();
     const view = scroller.current!.getBoundingClientRect();
     const column = Math.floor(((x - box.left) / box.width) * columns.length);
+    const beside = x >= view.left && x <= view.right;
     return {
+      beside,
       at: ((y - box.top) / hour()) * 60,
       column: Math.max(0, Math.min(columns.length - 1, column)),
       inside: x >= Math.max(box.left, view.left) && x <= Math.min(box.right, view.right) && y >= view.top && y <= view.bottom,
     };
   };
-  const latest = useRef(where);
-  latest.current = where;
+  /** Yang ditunjuk sekarang, termasuk di luar jamnya. Tepinya baru membalik minggu setelah tidak ada lagi yang bisa digulir. */
+  const point = (current: Pick<Drag, "part">, x: number, y: number, scrolling = false) => ({
+    ...where(x, y),
+    under: current.part === "move" || current.part === "task" ? carry.look(x, y, { bin: current.part === "move", turn: !scrolling }) : NOTHING,
+  });
+  const latest = useRef({ point, go });
+  latest.current = { point, go };
 
   const slotOf = (d: Drag): Slot | null => {
     if (d.part === "new") return drawSlot(d.from, d.at);
     if (d.part === "task") return d.inside ? dragSlot(clickSlot(0, d.length), "move", d.at - d.length / 2) : null;
+    // Di luar jamnya, geseran hanya berlaku kalau kursornya masih sejajar dengan lajurnya.
+    if (d.part === "move" && (d.under.date || d.under.bin || !d.beside)) return null;
     return dragSlot(d.block!, d.part, d.at - d.from);
   };
   /** Mengubah lamanya tidak pernah memindahkan harinya. */
@@ -120,12 +200,15 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
     const tick = () => {
       const current = dragging.current;
       if (!current) return;
-      const { top, bottom } = el.getBoundingClientRect();
+      const { top, bottom, left, right } = el.getBoundingClientRect();
       const { x, y } = pointer.current;
       const by = y > bottom - EDGE ? 1 : y < top + EDGE + 40 ? -1 : 0;
-      if (by && current.inside) {
-        el.scrollTop += by * 5;
-        update({ ...current, ...latest.current(x, y) });
+      const across = current.part !== "move" && current.part !== "task" ? 0 : x > right - EDGE ? 1 : x < left + EDGE ? -1 : 0;
+      if (current.inside && (by || across)) {
+        const before = [el.scrollTop, el.scrollLeft];
+        el.scrollBy(across * 8, by * 5);
+        const aside = before[1] !== el.scrollLeft;
+        if (aside || before[0] !== el.scrollTop) update({ ...current, ...latest.current.point(current, x, y, aside) });
       }
       frame = requestAnimationFrame(tick);
     };
@@ -137,15 +220,20 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
       suppressClick.current = true;
       press.current = null;
       update(null);
+      latest.current.go(began.current);
     };
+    const touched = press.current?.el;
     el.addEventListener("touchmove", hold, { passive: false });
+    touched?.addEventListener("touchmove", hold, { passive: false });
     window.addEventListener("keydown", cancel, true);
     return () => {
       cancelAnimationFrame(frame);
+      carry.clear();
       el.removeEventListener("touchmove", hold);
+      touched?.removeEventListener("touchmove", hold);
       window.removeEventListener("keydown", cancel, true);
     };
-  }, [active]);
+  }, [active, carry]);
 
   const find = (target: EventTarget) => {
     const el = target as HTMLElement;
@@ -153,12 +241,15 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
     const task = el.closest<HTMLElement>("[data-task]")?.dataset;
     return { block, task, part: el.closest<HTMLElement>("[data-part]")?.dataset.part as Part | undefined, inGrid: grid.current!.contains(el) };
   };
-  const mayMove = (block: WorkBlock) => block.task !== null && (columns.find((c) => c.date === block.date && c.userId === block.userId)?.canEdit ?? false);
+  const mayMove = (block: WorkBlock) => block.task !== null && !isDraft(block.id) && (columns.find((c) => c.date === block.date && c.userId === block.userId)?.canEdit ?? false);
 
   const onPointerDown = (e: PointerEvent) => {
     if (e.button !== 0 || press.current) return;
     const touch = e.pointerType === "touch";
-    const { block, task, part, inGrid } = find(e.target);
+    const el = e.target as HTMLElement;
+    const { block, task, part, inGrid } = find(el);
+    // Satu lajur di HP: usapan ke samping mengganti harinya.
+    swipe.current = touch && columns.length === 1 && scroller.current!.contains(el) ? { x: e.clientX, y: e.clientY } : null;
     const { at, column } = where(e.clientX, e.clientY);
     let start: Press["start"] = null;
     if (block) {
@@ -168,19 +259,23 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
     else if (inGrid && !touch && columns[column]!.canEdit) start = { part: "new", from: at, origin: column, column, length: 0 };
     else return;
     pointer.current = { x: e.clientX, y: e.clientY };
-    press.current = { x: e.clientX, y: e.clientY, touch, pointerId: e.pointerId, start };
+    press.current = { x: e.clientX, y: e.clientY, touch, pointerId: e.pointerId, start, el };
+    began.current = date;
     if (touch) {
       const from = start;
       press.current.timer = window.setTimeout(() => {
         navigator.vibrate?.(12);
-        update({ ...from, at: from.from, inside: true });
+        swipe.current = null;
+        root.current?.setPointerCapture(e.pointerId);
+        update({ ...from, at: from.from, inside: true, beside: true, under: NOTHING, copy: false });
       }, HOLD);
     }
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     pointer.current = { x: e.clientX, y: e.clientY };
     const current = dragging.current;
-    if (current) return update({ ...current, ...where(e.clientX, e.clientY) });
+    const copy = e.ctrlKey || e.altKey;
+    if (current) return update({ ...current, ...point(current, e.clientX, e.clientY), copy });
     const pressed = press.current;
     if (!pressed || Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < (pressed.touch ? 9 : 4)) return;
     if (pressed.touch) {
@@ -190,9 +285,15 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
     }
     e.currentTarget.setPointerCapture(pressed.pointerId);
     suppressClick.current = true;
-    if (pressed.start) update({ ...pressed.start, ...where(e.clientX, e.clientY) });
+    if (pressed.start) update({ ...pressed.start, ...point(pressed.start, e.clientX, e.clientY), copy });
   };
-  const release = (done: boolean) => {
+  const release = (done: boolean, at?: { x: number; y: number }) => {
+    const from = swipe.current;
+    swipe.current = null;
+    if (from && done && at && !dragging.current && Math.abs(at.x - from.x) > SWIPE && Math.abs(at.x - from.x) > 2 * Math.abs(at.y - from.y)) {
+      suppressClick.current = true;
+      go(addDays(date, at.x < from.x ? turn.days : -turn.days));
+    }
     clearTimeout(press.current?.timer);
     const held = press.current;
     press.current = null;
@@ -202,11 +303,17 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
       update(null);
       const slot = slotOf(now);
       const column = columns[columnOf(now)]!;
-      if (done && slot && column.canEdit) {
+      const { date: day, bin } = now.under;
+      const put = (block: WorkBlock, next: Place) => (now.copy ? onCopy(block, next) : move(block, next));
+      if (done && now.block && bin) onRemove(now.block);
+      else if (done && now.block && day) put(now.block, { start: now.block.start, end: now.block.end, userId: now.block.userId, date: day });
+      else if (done && now.taskId && day) onPlace(now.taskId, day);
+      else if (done && !slot) go(began.current);
+      else if (done && slot && column.canEdit) {
         const next = { ...slot, date: column.date, userId: column.userId };
         // Dengan jari: ditahan lalu dilepas di tempat yang sama berarti minta menunya.
         if (now.block && held?.touch && same(now.block, next)) menu.open({ kind: "jam", block: now.block }, held);
-        else if (now.block) move(now.block, next);
+        else if (now.block) put(now.block, next);
         else onCreate(column, slot, now.taskId);
       }
     }
@@ -215,12 +322,14 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
   };
   const move = (block: WorkBlock, next: Place) => {
     if (same(block, next)) return;
-    setSettled({ id: block.id, ...next });
+    setSettled({ ...block, ...next });
     onChange(block, next);
   };
   const onClick = (e: React.MouseEvent) => {
     if (suppressClick.current) return e.stopPropagation();
     const { block, inGrid } = find(e.target);
+    const tick = (e.target as HTMLElement).closest("[data-selesai]")?.closest<HTMLElement>("[data-block]");
+    if (tick) return void menu.press("e", tick, { x: e.clientX, y: e.clientY });
     if (block) return block.task ? onOpen(block) : undefined;
     if (!inGrid) return;
     const { at, column } = where(e.clientX, e.clientY);
@@ -239,46 +348,79 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
       e.preventDefault();
       return onRemove(block);
     }
+    const days = (e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0) * (e.shiftKey ? 7 : 1);
+    if (days) {
+      e.preventDefault();
+      const next = addDays(block.date, days);
+      refocus.current = block.id;
+      move(block, { start: block.start, end: block.end, userId: block.userId, date: next });
+      if (!columns.some((c) => c.date === next)) go(next);
+      return;
+    }
     const by = e.key === "ArrowDown" ? SNAP : e.key === "ArrowUp" ? -SNAP : 0;
     if (!by) return;
     e.preventDefault();
     move(block, { ...dragSlot(block, e.shiftKey ? "end" : "move", by), date: block.date, userId: block.userId });
   };
 
-  const placed = settled ? blocks.map((b) => (b.id === settled.id ? { ...b, ...settled } : b)) : blocks;
+  const placed = settled ? [...blocks.filter((b) => b.id !== settled.id), settled] : blocks;
   const ghost = drag && slotOf(drag);
   const hours = Array.from({ length: 24 }, (_, i) => i);
   const [workStart, workEnd] = [toMinutes(work.start), toMinutes(work.end)];
+  /** Hari ini baru perlu dibedakan kalau ada hari lain di sebelahnya. */
+  const mixed = hasToday && columns.some((c) => !c.today);
+  const carrying = drag?.part === "move" || drag?.part === "task" ? drag : null;
+  /** Keterangan di samping kursor, saat yang dibawa sedang tidak di atas jamnya. */
+  const note = !carrying || ghost
+    ? null
+    : carrying.under.bin
+      ? "Lepas untuk mengosongkan jamnya"
+      : carrying.under.date
+        ? `${carrying.copy ? "Salin ke" : "Ke"} ${mediumDate(carrying.under.date)}${carrying.block ? `, ${carrying.block.start}` : ", jam kosong pertama"}`
+        : "Lepas untuk batal";
 
   return (
     <div
+      ref={root}
       className={cn("flex min-h-0 flex-1 flex-col select-none lg:flex-row", drag && (drag.part === "start" || drag.part === "end" ? "**:cursor-ns-resize!" : "**:cursor-grabbing!"))}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={() => release(true)}
+      onPointerUp={(e) => release(true, { x: e.clientX, y: e.clientY })}
       onPointerCancel={() => release(false)}
-      onClickCapture={(e) => suppressClick.current && e.stopPropagation()}
+      onClickCapture={(e) => suppressClick.current && !carry.pressing() && e.stopPropagation()}
       onClick={onClick}
       onKeyDown={onKeyDown}
       onContextMenu={(e) => press.current?.touch && e.preventDefault()}
     >
-      <div ref={scroller} className="thin-scroll isolate order-2 min-h-0 flex-1 overflow-auto lg:order-1">
+      <div className="relative order-2 flex min-h-0 min-w-0 flex-1 lg:order-1">
+      {carrying && (
+        <>
+          <Edge side="left" name={turn.back} onTurn={() => go(addDays(date, -turn.days))} />
+          <Edge side="right" name={turn.next} onTurn={() => go(addDays(date, turn.days))} />
+        </>
+      )}
+      <div ref={scroller} className={cn("thin-scroll isolate min-h-0 min-w-0 flex-1 overflow-auto", columns.length === 1 && "touch-pan-y")}>
         <div className="min-w-full" style={{ width: columns.length > 1 ? `max(100%, ${3 + columns.length * 7}rem)` : "100%" }}>
           <div className="bg-background sticky top-0 z-30 flex border-b">
-            <div className="bg-background sticky left-0 z-10 w-12 shrink-0" />
+            <div data-angka-jam="" className="bg-background sticky left-0 z-10 w-12 shrink-0" />
             {columns.map((c) => (
-              <div key={c.key} className="min-w-0 flex-1 border-l px-2 py-1.5">
-                {c.head}
+              <div key={c.key} className={cn("group/kepala min-w-0 flex-1 border-l", c.past && "text-muted-foreground")} {...(c.today ? { "data-hari-ini": "" } : {})}>
+                <div className={cn("h-full border-t-2 px-2 py-1.5", c.today && mixed ? "border-brand bg-brand/14 dark:bg-brand/24" : "border-transparent")}>{c.head}</div>
               </div>
             ))}
           </div>
           <div className="flex" style={{ height: 24 * hour() }}>
             <div aria-hidden className="bg-background text-muted-foreground sticky left-0 z-20 w-12 shrink-0 text-right text-[0.6875rem] tabular-nums">
               {hours.slice(1).map((h) => (
-                <span key={h} className="absolute right-2 -translate-y-1/2" style={{ top: h * hour() }}>
+                <span key={h} className={cn("absolute right-2 -translate-y-1/2", hasToday && Math.abs(h * 60 - now.minutes) < 16 && "invisible")} style={{ top: h * hour() }}>
                   {String(h).padStart(2, "0")}:00
                 </span>
               ))}
+              {hasToday && (
+                <span className="bg-brand text-background absolute right-1 -translate-y-1/2 rounded px-1 font-semibold" style={{ top: px(now.minutes) }}>
+                  {toClock(now.minutes)}
+                </span>
+              )}
             </div>
             <div ref={grid} className="relative flex min-w-0 flex-1">
               {columns.map((c, i) => {
@@ -290,7 +432,7 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
                   <section
                     key={c.key}
                     aria-label={c.label}
-                    className={cn("relative min-w-0 flex-1 border-l", c.canEdit && "cursor-copy", c.off && "bg-foreground/[0.045]")}
+                    className={cn("relative min-w-0 flex-1 border-l", c.canEdit && "cursor-copy", c.today && mixed ? "bg-brand/8 dark:bg-brand/13" : c.off && "bg-foreground/[0.045]")}
                     style={{
                       backgroundImage: "linear-gradient(to bottom, var(--border) 1px, transparent 1px)",
                       backgroundSize: `100% ${hour()}px`,
@@ -305,7 +447,7 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
                     {own.map((b) => {
                       const { lane, of } = place.get(b)!;
                       // Yang sedang digeser tetap di tempat asalnya: kalau dihapus, layar sentuh kehilangan pegangannya dan geserannya batal.
-                      return <Block key={b.id} block={b} lane={lane} of={of} clash={overlapping(own, b).length > 0} movable={mayMove(b)} lifted={b.id === drag?.block?.id} />;
+                      return <Block key={b.id} block={b} lane={lane} of={of} clash={overlapping(own, b).length > 0} movable={mayMove(b)} lifted={b.id === drag?.block?.id && !drag.copy} now={now} />;
                     })}
                     {here && (
                       <div
@@ -319,10 +461,14 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
                         <span className="font-medium tabular-nums">
                           {here.start}–{here.end}
                         </span>{" "}
-                        <span className="text-muted-foreground">{drag!.block?.task?.title ?? drag!.title}</span>
+                        <span className="text-muted-foreground">
+                          {drag!.copy && drag!.block && "Salinan "}
+                          {drag!.block?.task?.title ?? drag!.title}
+                        </span>
                       </div>
                     )}
-                    {c.date === now.date && (
+                    {hasToday && !c.today && <div aria-hidden className="bg-brand/35 pointer-events-none absolute inset-x-0 h-px" style={{ top: px(now.minutes) }} />}
+                    {c.today && (
                       <div aria-hidden className="bg-brand pointer-events-none absolute inset-x-0 z-10 h-0.5" style={{ top: px(now.minutes) - 1 }}>
                         <span className="bg-brand absolute top-1/2 -left-1 size-2 -translate-y-1/2 rounded-full" />
                       </div>
@@ -334,7 +480,39 @@ export function HourGrid({ columns, blocks, work, now, onCreate, onChange, onOpe
           </div>
         </div>
       </div>
+      </div>
       {side}
+      {note && <Carried x={pointer.current.x} y={pointer.current.y} title={carrying!.block?.task?.title ?? carrying!.title ?? ""} note={note} />}
+    </div>
+  );
+}
+
+/** Tepi yang membalik ke minggu atau hari sebelahnya selama kursor yang membawa sesuatu diam di sana. */
+export function Edge({ side, name, onTurn }: { side: "left" | "right"; name: string; onTurn: () => void }) {
+  const Arrow = side === "left" ? ChevronLeft : ChevronRight;
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      data-tahan=""
+      onClick={onTurn}
+      className={cn(
+        "group/tepi text-brand border-brand/40 data-menunggu:bg-background/85 absolute inset-y-0 z-40 flex w-9 flex-col items-center gap-2 border-dashed pt-4 text-xs font-medium",
+        // Yang kiri menumpang di angka jamnya, jadi keterangannya baru muncul saat dituju.
+        side === "left" ? "left-0 border-r" : "bg-background/85 right-0 border-l",
+      )}
+    >
+      <Arrow className="size-5" />
+      <span className={cn("[writing-mode:vertical-rl]", side === "left" && "opacity-0 group-data-menunggu/tepi:opacity-100")}>{name}</span>
+    </button>
+  );
+}
+/** Yang sedang dibawa, menempel di kursor. */
+export function Carried({ x, y, title, note }: { x: number; y: number; title: string; note: string }) {
+  return (
+    <div className="kartu-dibawa bg-card border-brand pointer-events-none fixed z-50 w-52 rounded-md border px-2 py-1.5 text-xs" style={{ left: Math.min(x + 12, window.innerWidth - sized(216)), top: y + 14 }}>
+      <span className="block truncate font-medium">{title}</span>
+      <span className="text-brand block tabular-nums">{note}</span>
     </div>
   );
 }
@@ -347,12 +525,15 @@ interface BlockProps {
   movable: boolean;
   /** Sedang digeser; gambarnya ada di bawah kursor. */
   lifted: boolean;
+  now: { date: string; minutes: number };
 }
-function Block({ block, lane, of, clash, movable, lifted }: BlockProps) {
+function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
   const { task } = block;
   const [start, end] = [toMinutes(block.start), toMinutes(block.end)];
   const height = Math.max(px(end - start) - 2, sized(16));
   const time = `${block.start}–${block.end}`;
+  const current = block.date === now.date && start <= now.minutes && now.minutes < end;
+  const past = block.date < now.date || (block.date === now.date && end <= now.minutes);
   const style = { top: px(start) + 1, height, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` };
   if (!task)
     return (
@@ -372,22 +553,45 @@ function Block({ block, lane, of, clash, movable, lifted }: BlockProps) {
       data-block={block.id}
       {...(movable ? { "data-seret": "" } : {})}
       aria-label={`${time}, ${task.title}, ${task.projectName}${clash ? ", bertumpuk" : ""}${task.done ? ", selesai" : ""}`}
-      aria-description={movable ? "Panah atas atau bawah menggeser 15 menit, Shift dan panah mengubah lamanya, Delete menghapus" : undefined}
+      aria-description={movable ? "Panah atas atau bawah menggeser 15 menit, kiri atau kanan sehari, Shift dan kanan seminggu, Shift dan bawah mengubah lamanya, Delete menghapus" : undefined}
       title={`${time} ${task.title}`}
       className={cn(
         "group/blok bg-card focus-visible:ring-ring/50 absolute z-[5] flex overflow-hidden rounded-md border text-left text-xs leading-tight outline-none [-webkit-touch-callout:none] focus-visible:ring-[3px]",
         movable ? "cursor-grab" : "cursor-pointer",
+        current && "border-brand ring-brand ring-1",
         clash && "border-destructive",
+        (past || task.done) && "opacity-60 hover:opacity-100 focus-visible:opacity-100",
         lifted && "opacity-35",
       )}
       style={style}
     >
-      <span className={cn("w-1 shrink-0", DOT[task.projectColor])} aria-hidden />
-      <span className={cn("min-w-0 flex-1 px-1.5", height >= sized(30) ? "py-1" : "flex items-center gap-1.5")}>
+      <span className={cn("absolute inset-0 opacity-12 dark:opacity-20", DOT[task.projectColor])} aria-hidden />
+      <span className={cn("relative w-1 shrink-0", DOT[task.projectColor])} aria-hidden />
+      <span className={cn("@container relative min-w-0 flex-1 px-1.5", height >= sized(30) ? "py-1" : "flex items-center gap-1.5")}>
         <span className={cn("block truncate font-medium", height >= sized(62) && "line-clamp-2 whitespace-normal", task.done && "text-muted-foreground line-through")}>{task.title}</span>
-        {(height >= sized(30) || of === 1) && <span className={cn("block truncate tabular-nums", of > 1 && "text-[0.6875rem] tracking-tight", clash ? "text-destructive" : "text-muted-foreground")}>{time}</span>}
+        {(height >= sized(30) || of === 1) && (
+          <span className={cn("block truncate tabular-nums", height < sized(30) && "hidden @[9.5rem]:block", of > 1 && "text-[0.6875rem] tracking-tight", clash ? "text-destructive" : "text-muted-foreground")}>
+            {time}
+            {current && <span className="text-brand hidden font-medium @[9.5rem]:inline"> · sisa {formatDuration(end - now.minutes)}</span>}
+          </span>
+        )}
         {height >= sized(76) && <span className="text-muted-foreground block truncate">{task.projectName}</span>}
       </span>
+      {(movable || task.done) && height >= sized(30) && (
+        <button
+          type="button"
+          tabIndex={-1}
+          {...(movable ? { "data-selesai": "" } : {})}
+          aria-label={task.done ? "Buka lagi tugasnya" : "Tandai tugasnya selesai"}
+          title={task.done ? "Buka lagi" : "Tandai selesai"}
+          className={cn(
+            "z-1 grid size-4.5 shrink-0 cursor-pointer place-items-center rounded-full border transition-opacity",
+            task.done ? "bg-ok border-ok text-background relative mt-1 mr-1" : "bg-card border-foreground/40 absolute top-1 right-1 text-transparent opacity-0 hover:border-ok hover:text-ok group-hover/blok:opacity-100 pointer-coarse:hidden",
+          )}
+        >
+          <Check className="size-3" strokeWidth={3} />
+        </button>
+      )}
       {movable && (
         <>
           <span data-part="start" className="absolute inset-x-0 top-0 h-1.5 cursor-ns-resize" />

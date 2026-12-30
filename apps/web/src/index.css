@@ -275,11 +275,41 @@ html:active-view-transition-type(pindah-halaman) {
 [data-sonner-toast] {
   pointer-events: auto;
 }
+/* Warna bawaan kabar hanya cocok untuk mode terang: di mode gelap isinya tidak terbaca. */
+[data-sonner-toaster] [data-sonner-toast][data-styled] {
+  [data-description] {
+    color: var(--muted-foreground);
+  }
+  [data-action] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  [data-cancel] {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+}
 
 /* Tugas yang menunya atau isiannya sedang terbuka, supaya jelas pilihannya untuk tugas yang mana. */
 [data-ditunjuk]:not([data-tombol]) {
   outline: 2px solid color-mix(in oklab, var(--ring) 70%, transparent);
   outline-offset: -2px;
+}
+/* Selama sesuatu diseret: tanggal yang akan menerimanya, dan tombol yang tertekan sendiri kalau kursornya tetap di sana. */
+[data-sasaran] {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+  background-color: color-mix(in oklab, var(--brand) 22%, transparent);
+}
+[data-tahan] {
+  background-image: linear-gradient(color-mix(in oklab, var(--brand) 32%, transparent) 0 0);
+  background-repeat: no-repeat;
+  background-size: 100% 0%;
+  background-position: bottom;
+}
+[data-menunggu] {
+  background-size: 100% 100%;
+  transition: background-size 550ms linear;
 }
 /* Ditahan dengan jari berarti membuka menu, bukan memilih tulisannya. */
 @media (pointer: coarse) {

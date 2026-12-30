@@ -31,8 +31,12 @@ export function shiftMonth(month: string, by: number): string {
   return at.toISOString().slice(0, 7);
 }
 
+/** Bulan dan tahun yang sama cukup disebut sekali: "4 – 10 Jan 2027". */
 export function dateRange(start: string, end: string): string {
-  return start === end ? shortDate(start) : `${shortDate(start)} – ${shortDate(end)}`;
+  if (start === end) return shortDate(start);
+  const [day, month] = shortDate(start).split(" ");
+  const from = start.slice(0, 7) === end.slice(0, 7) ? day : start.slice(0, 4) === end.slice(0, 4) ? `${day} ${month}` : shortDate(start);
+  return `${from} – ${shortDate(end)}`;
 }
 
 export function ago(iso: string): string {

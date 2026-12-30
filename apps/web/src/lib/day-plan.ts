@@ -1,4 +1,4 @@
-import { hoursOverlap, toClock, toMinutes } from "@karsa/shared";
+import { diffDays, hoursOverlap, toClock, toMinutes, type WorkBlock } from "@karsa/shared";
 
 /** Jam digeser per seperempat jam. */
 export const SNAP = 15;
@@ -89,3 +89,20 @@ export function freeSlot(blocks: Slot[], length: number, from: number, to: numbe
 }
 
 export const overlapping = <T extends Slot>(blocks: T[], block: Slot): T[] => blocks.filter((b) => b !== block && hoursOverlap(b, block));
+
+/** Tanggal pertama dan terakhir yang dimuat sebuah daftar. null = semua jam satu tugas. */
+export type Range = readonly [from: string, to: string] | null;
+/** Daftar setelah satu jam berubah atau ditambahkan. Kalau pindah ke minggu lain, hilang di sini dan muncul di sana. */
+export function withBlock(list: WorkBlock[], range: Range, block: WorkBlock): WorkBlock[] {
+  const known = list.some((b) => b.id === block.id);
+  if (range ? block.date < range[0] || block.date > range[1] : !known) return known ? list.filter((b) => b.id !== block.id) : list;
+  return known ? list.map((b) => (b.id === block.id ? block : b)) : [...list, block];
+}
+
+/** "Minggu depan", "2 hari lalu": seberapa jauh dari sekarang. */
+export function distance(from: string, now: string, unit: "hari" | "minggu"): string {
+  const away = diffDays(now, from) / (unit === "hari" ? 1 : 7);
+  if (unit === "hari" && Math.abs(away) <= 1) return ["Kemarin", "Hari ini", "Besok"][away + 1]!;
+  if (Math.abs(away) <= 1) return ["Minggu lalu", "Minggu ini", "Minggu depan"][away + 1]!;
+  return away > 0 ? `${away} ${unit} lagi` : `${-away} ${unit} lalu`;
+}

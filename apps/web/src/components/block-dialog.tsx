@@ -8,7 +8,7 @@ import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useBlockEdit } from "@/hooks/use-block-edit";
+import { taskOf, useBlockEdit } from "@/hooks/use-block-edit";
 import { api } from "@/lib/api";
 import { minutesOf, overlapping } from "@/lib/day-plan";
 import { mediumDate, today } from "@/lib/format";
@@ -63,8 +63,8 @@ function BlockForm({ draft, close, onOpenTask }: { draft: BlockDraft; close: () 
   const mayPickPerson = can(me, "tasks.edit") && team.length > 1;
   const canSave = block ? block.userId === me.id || can(me, "tasks.edit") : true;
 
-  const create = (picked: { id: string; title: string }) => {
-    edit.create({ taskId: picked.id, date, start, end, userId }, picked.title);
+  const create = (picked: { id: string; title: string } | MyTask) => {
+    edit.create({ taskId: picked.id, date, start, end, userId }, picked.title, "projectName" in picked ? taskOf(picked) : undefined);
     close();
   };
   const save = () => {
@@ -185,7 +185,7 @@ interface ChoiceProps {
   name: string;
   date: string;
   disabled: boolean;
-  onPick: (task: { id: string; title: string }) => void;
+  onPick: (task: { id: string; title: string } | MyTask) => void;
 }
 function TaskChoice({ userId, name, date, disabled, onPick }: ChoiceProps) {
   const me = useMe();
