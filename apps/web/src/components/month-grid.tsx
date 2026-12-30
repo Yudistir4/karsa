@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useCarry, type Under } from "@/hooks/use-carry";
 import { calendarDays } from "@/lib/board-view";
-import { longDate, mediumDate, weekdayName } from "@/lib/format";
+import { hasEnded, isContinuing } from "@/lib/day-plan";
+import { longDate, mediumDate, moment, weekdayName } from "@/lib/format";
 import { isDraft } from "@/lib/queries";
 import { textScale } from "@/lib/text-size";
 import { besides } from "./block-dialog";
 import { DOT } from "./common";
-import { DoneTick } from "./done-tick";
+import { isRecord, nextText, SessionTick } from "./done-tick";
 import { Carried, Edge, type Turn } from "./hour-grid";
 
 interface Props {
@@ -110,38 +111,45 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
     else if (block && under.date && under.date !== block.date) onMove(block, under.date);
     else if (taskId && under.date) onPlace(taskId, under.date);
   };
-  const chip = (b: WorkBlock) => (
-    <div
-      key={b.id}
-      {...(b.task && !isDraft(b.id) ? { "data-block": b.id } : {})}
-      title={`${b.start}–${b.end} ${b.task?.title ?? "Terisi"}`}
-      className={cn(
-        "bg-card has-focus-visible:ring-ring/50 relative flex h-5.5 w-full items-center gap-1.5 overflow-hidden rounded border text-xs has-focus-visible:ring-[3px]",
-        b.task && canEdit && "cursor-grab",
-        b.task?.done ? "opacity-55 hover:opacity-100" : b.date < now && "opacity-80 hover:opacity-100",
-        drag?.block?.id === b.id && !drag.copy && "opacity-35",
-      )}
-    >
-      {b.task && <span aria-hidden className={cn("absolute inset-0 opacity-12 dark:opacity-20", DOT[b.task.projectColor])} />}
-      <span aria-hidden className={cn("relative h-full w-1 shrink-0", b.task ? DOT[b.task.projectColor] : "bg-foreground/20")} />
-      {b.task && <DoneTick id={b.task.id} done={b.task.done} className="size-3.5" />}
-      <button
-        type="button"
-        disabled={!b.task}
-        onClick={(e) => b.task && onOpen(b, besides(e.currentTarget.parentElement!, { x: e.clientX, y: e.clientY }))}
-        className="relative flex h-full min-w-0 flex-1 cursor-[inherit] items-center gap-1.5 pr-1.5 text-left outline-none"
+  const at = moment();
+  /** Yang dibawa sudah dijalani: aslinya tidak ikut pindah. */
+  const continuing = Boolean(drag?.block && drag.under.date && !drag.copy && isContinuing(drag.block, { ...drag.block, date: drag.under.date }, at));
+  const chip = (b: WorkBlock) => {
+    const ended = hasEnded(b, at);
+    const record = isRecord(b, ended);
+    return (
+      <div
+        key={b.id}
+        {...(b.task && !isDraft(b.id) ? { "data-block": b.id } : {})}
+        title={`${b.start}–${b.end} ${b.task?.title ?? "Terisi"}${record ? `, dilanjutkan ${nextText(b.next!)}` : ""}`}
+        className={cn(
+          "bg-card has-focus-visible:ring-ring/50 relative flex h-5.5 w-full items-center gap-1.5 overflow-hidden rounded border text-xs has-focus-visible:ring-[3px]",
+          b.task && canEdit && "cursor-grab",
+          b.task?.done ? "opacity-55 hover:opacity-100" : record ? "opacity-70 hover:opacity-100" : ended && "opacity-80 hover:opacity-100",
+          drag?.block?.id === b.id && !drag.copy && !continuing && "opacity-35",
+        )}
       >
-        <span className="text-muted-foreground shrink-0 tabular-nums">{b.start}</span>
-        <span className={cn("truncate", b.task?.done && "text-muted-foreground line-through")}>{b.task?.title ?? "Terisi"}</span>
-      </button>
-    </div>
-  );
+        {b.task && <span aria-hidden className={cn("absolute inset-0 opacity-12 dark:opacity-20", DOT[b.task.projectColor])} />}
+        <span aria-hidden className={cn("relative h-full w-1 shrink-0", b.task ? DOT[b.task.projectColor] : "bg-foreground/20")} />
+        <SessionTick block={b} ended={ended} className="size-3.5" />
+        <button
+          type="button"
+          disabled={!b.task}
+          onClick={(e) => b.task && onOpen(b, besides(e.currentTarget.parentElement!, { x: e.clientX, y: e.clientY }))}
+          className="relative flex h-full min-w-0 flex-1 cursor-[inherit] items-center gap-1.5 pr-1.5 text-left outline-none"
+        >
+          <span className="text-muted-foreground shrink-0 tabular-nums">{b.start}</span>
+          <span className={cn("truncate", b.task?.done && "text-muted-foreground line-through")}>{b.task?.title ?? "Terisi"}</span>
+        </button>
+      </div>
+    );
+  };
   const note = !drag
     ? ""
     : drag.under.bin
       ? "Lepas untuk mengosongkan jamnya"
       : drag.under.date
-        ? `${drag.copy ? "Salin ke" : "Ke"} ${mediumDate(drag.under.date)}${drag.block ? `, ${drag.block.start}` : ", jam kosong pertama"}`
+        ? `${drag.copy ? "Salin ke" : continuing ? "Lanjutkan" : "Ke"} ${mediumDate(drag.under.date)}${drag.block ? `, ${drag.block.start}` : ", jam kosong pertama"}`
         : "Lepas untuk batal";
 
   return (

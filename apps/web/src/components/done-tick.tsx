@@ -1,5 +1,7 @@
+import type { WorkBlock } from "@karsa/shared";
 import { cn } from "cn";
-import { Check } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
+import { mediumDate } from "@/lib/format";
 import { can, useMe } from "@/lib/queries";
 import { useQuickMenu } from "./quick-menu";
 
@@ -32,5 +34,20 @@ export function DoneTick({ id, done, className }: { id: string; done: boolean; c
     >
       {mark}
     </button>
+  );
+}
+
+/** Sesi yang sudah lewat dan ada lanjutannya. Tinggal catatan, jadi tidak minta dicentang lagi. */
+export const isRecord = (block: WorkBlock, ended: boolean) => ended && block.next !== undefined && block.task?.done === false;
+export const nextText = ({ date, start }: NonNullable<WorkBlock["next"]>) => `${mediumDate(date)}, ${start}`;
+
+/** Centang di sebuah jam kerja. Hanya sesi terakhirnya yang menunggu dicentang. */
+export function SessionTick({ block, ended, className }: { block: WorkBlock; ended: boolean; className?: string }) {
+  if (!block.task) return null;
+  if (!isRecord(block, ended)) return <DoneTick id={block.task.id} done={block.task.done} {...(className ? { className } : {})} />;
+  return (
+    <span title={`Dilanjutkan ${nextText(block.next!)}`} className={cn("bg-foreground/12 text-muted-foreground relative z-1 grid size-4 shrink-0 place-items-center rounded-full", className)}>
+      <ArrowRight className="size-2.5" strokeWidth={3} aria-hidden />
+    </span>
   );
 }

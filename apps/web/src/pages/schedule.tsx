@@ -6,7 +6,7 @@ import { ArrowRight, CalendarArrowUp, ChevronDown, ChevronLeft, ChevronRight, El
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BlockDialog, type BlockDraft } from "@/components/block-dialog";
 import { DOT, LoadError, Skeleton, UserAvatar } from "@/components/common";
-import { DoneTick } from "@/components/done-tick";
+import { DoneTick, isRecord } from "@/components/done-tick";
 import { Segmented } from "@/components/form";
 import { HourGrid, type GridColumn, type Turn } from "@/components/hour-grid";
 import { MiniCalendar, WeekStrip } from "@/components/mini-calendar";
@@ -22,7 +22,7 @@ import { useNow } from "@/hooks/use-now";
 import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { calendarDays } from "@/lib/board-view";
-import { busyMinutes, DEFAULT_LENGTH, distance, freeSlot, type Slot } from "@/lib/day-plan";
+import { busyMinutes, DEFAULT_LENGTH, distance, freeSlot, hasBegun, hasEnded, laterDate, type Moment, type Slot } from "@/lib/day-plan";
 import { dateRange, dayMonth, dueLabel, mediumDate, monthName, shiftMonth, TIME_ZONE, today, weekdayName } from "@/lib/format";
 import { span } from "@/lib/gantt";
 import { can, isDraft, load, useAllTasks, useAway, useBlocks, useMe, useOnlyPerson, usePersonName, useSettings, useTeam } from "@/lib/queries";
@@ -118,7 +118,7 @@ export function SchedulePage() {
     };
     if (mode === "minggu")
       return Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((day) => {
-        const left = (loaded ?? []).filter((b) => b.userId === person && b.date === day && b.task && !b.task.done && !isDraft(b.id));
+        const left = (loaded ?? []).filter((b) => b.userId === person && b.date === day && b.task && !b.task.done && !isDraft(b.id) && !isRecord(b, hasEnded(b, { date: now, minutes })));
         return column(
           person,
           day,
@@ -128,7 +128,7 @@ export function SchedulePage() {
               <span className={cn("tabular-nums", day === now && "bg-primary text-primary-foreground grid size-6 shrink-0 place-items-center rounded-full font-semibold")}>{Number(day.slice(8))}</span>
               {day === now && <span className="text-brand hidden text-xs whitespace-nowrap @[7.5rem]:inline">Hari ini</span>}
             </button>
-            {left.length > 0 && mayPlan(person) && <DayMenu day={day} left={left} shift={edit.shift} />}
+            {left.length > 0 && mayPlan(person) && <DayMenu day={day} left={left} begun={left.every((b) => hasBegun(b, { date: now, minutes }))} shift={edit.shift} />}
           </span>,
         );
       });
@@ -183,7 +183,7 @@ export function SchedulePage() {
         <MiniCalendar from={from} to={to} now={now} person={everyone ? null : person} workdays={workdays} onPick={toDate} />
       </div>
       {!everyone && mayPlan(person) && all && workdays && (
-        <Waiting all={all} blocks={loaded ?? []} person={person} alone={alone} from={from} to={to} now={now} workdays={workdays} mode={mode} onPlace={(task) => void placeOn(task.id, dayFor(task, mode, date, from, to, now))} />
+        <Waiting all={all} blocks={loaded ?? []} person={person} alone={alone} from={from} to={to} now={now} minutes={minutes} workdays={workdays} mode={mode} onPlace={(task) => void placeOn(task.id, dayFor(task, mode, date, from, to, now))} />
       )}
     </aside>
   );
@@ -312,19 +312,23 @@ export function SchedulePage() {
           />
         </>
       )}
-      <BlockDialog draft={draft} onClose={() => setDraft(null)} onOpenTask={panel.open} />
+      <BlockDialog draft={draft} onClose={() => setDraft(null)} onOpenTask={panel.open} onGo={toDate} />
     </>
   );
 }
 
 /** Pekerjaan sehari yang tidak sempat, dipindah sekaligus. */
-function DayMenu({ day, left, shift }: { day: string; left: WorkBlock[]; shift: (blocks: WorkBlock[], days: number) => void }) {
-  const move = (days: number, name: string) => (
-    <DropdownMenuItem onSelect={() => shift(left, days)}>
-      {days === 1 ? <ArrowRight /> : <CalendarArrowUp />} {name}
-      <span className="text-muted-foreground ml-auto text-xs">{mediumDate(addDays(day, days))}</span>
-    </DropdownMenuItem>
-  );
+function DayMenu({ day, left, begun, shift }: { day: string; left: WorkBlock[]; begun: boolean; shift: (blocks: WorkBlock[], date: string) => void }) {
+  const now = today();
+  const move = (days: number, name: string) => {
+    const date = begun ? laterDate(day, days, now) : addDays(day, days);
+    return (
+      <DropdownMenuItem onSelect={() => shift(left, date)}>
+        {days === 1 ? <ArrowRight /> : <CalendarArrowUp />} {name}
+        <span className="text-muted-foreground ml-auto text-xs">{mediumDate(date)}</span>
+      </DropdownMenuItem>
+    );
+  };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -332,16 +336,16 @@ function DayMenu({ day, left, shift }: { day: string; left: WorkBlock[]; shift: 
           variant="ghost"
           size="icon-xs"
           className="text-muted-foreground ml-auto opacity-0 group-hover/kepala:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 pointer-coarse:opacity-100"
-          aria-label={`Pindahkan pekerjaan ${dayMonth(day)}`}
-          title="Pindahkan yang belum selesai"
+          aria-label={`${begun ? "Lanjutkan" : "Pindahkan"} pekerjaan ${dayMonth(day)}`}
+          title={`${begun ? "Lanjutkan" : "Pindahkan"} yang belum selesai`}
         >
           <Ellipsis />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
-        <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">Pindahkan {left.length} yang belum selesai</DropdownMenuLabel>
-        {move(1, "Sehari kemudian")}
-        {move(7, "Seminggu kemudian")}
+        <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">{begun ? "Lanjutkan" : "Pindahkan"} {left.length} yang belum selesai</DropdownMenuLabel>
+        {move(1, begun ? "Besok" : "Sehari kemudian")}
+        {move(7, begun ? "Minggu depan" : "Seminggu kemudian")}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -366,23 +370,38 @@ interface UnplannedInput {
   from: string;
   to: string;
   now: string;
+  minutes: number;
   workdays: Workdays;
 }
-/** Tugas yang jadwalnya kena rentang ini tapi belum punya jam di dalamnya. Yang lewat tenggat ikut di hari ini. */
-function unplanned({ all, blocks, person, alone, from, to, now }: UnplannedInput, every: boolean): MyTask[] {
+/** Tugas yang sudah dijalani tapi belum selesai, dan belum ada jam lanjutannya. */
+function unfinished({ blocks, person, from, to, now, minutes }: UnplannedInput): Set<string> {
+  if (now < from || to < now) return new Set();
+  const at: Moment = { date: now, minutes };
+  const own = blocks.filter((b) => b.userId === person && b.task && !b.task.done);
+  const waiting = new Set(own.filter((b) => !hasEnded(b, at)).map((b) => b.task!.id));
+  return new Set(own.filter((b) => !b.next && hasEnded(b, at) && !waiting.has(b.task!.id)).map((b) => b.task!.id));
+}
+/**
+ * Tugas yang jadwalnya kena rentang ini tapi belum punya jam di dalamnya. Yang lewat tenggat ikut di hari ini, dan yang
+ * perlu dilanjutkan paling atas.
+ */
+function unplanned(input: UnplannedInput, every: boolean): MyTask[] {
+  const { all, blocks, person, alone, from, to, now } = input;
   if (to < now && !every) return [];
+  const left = unfinished(input);
   const planned = new Set(blocks.filter((b) => b.userId === person && from <= b.date && b.date <= to).map((b) => b.task?.id));
   const parents = new Set(all.tasks.map((t) => t.parentId));
   const today = from <= now && now <= to;
   return all.tasks
     .filter((t) => {
+      if (left.has(t.id)) return true;
       if (planned.has(t.id) || parents.has(t.id)) return false;
       if (!t.assigneeIds.includes(person) && !(alone === person && !t.assigneeIds.length)) return false;
       const s = span(t);
       if (every || !s) return every;
       return (s.start <= to && from <= s.end) || (today && s.end < now);
     })
-    .sort((a, b) => (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"));
+    .sort((a, b) => Number(left.has(b.id)) - Number(left.has(a.id)) || (a.dueDate ?? "9").localeCompare(b.dueDate ?? "9"));
 }
 
 const DUE_TONE = { late: "text-destructive", soon: "text-warn", normal: "" } as const;
@@ -394,6 +413,7 @@ function Waiting({ mode, onPlace, ...input }: UnplannedInput & { mode: Mode; onP
   const { from, to, now } = input;
   const near = unplanned(input, false);
   const tasks = every ? unplanned(input, true) : near;
+  const left = unfinished(input);
   const here = from <= now && now <= to ? SPAN_NAME[mode] : { hari: "Hari itu", minggu: "Minggu itu", bulan: "Bulan itu" }[mode];
   return (
     <div data-buang="" className="flex min-h-0 flex-1 flex-col">
@@ -441,7 +461,7 @@ function Waiting({ mode, onPlace, ...input }: UnplannedInput & { mode: Mode; onP
                 <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
                   <span className={cn("size-2 shrink-0 rounded-full", DOT[t.projectColor])} aria-hidden />
                   <span className="truncate">{t.projectName}</span>
-                  {t.estimateMin ? <span className="shrink-0">· {formatDuration(t.estimateMin)}</span> : null}
+                  {left.has(t.id) ? <span className="text-foreground shrink-0">· lanjutkan</span> : t.estimateMin ? <span className="shrink-0">· {formatDuration(t.estimateMin)}</span> : null}
                   {due && <span className={cn("ml-auto shrink-0", DUE_TONE[due.tone])}>{due.text}</span>}
                 </span>
               </button>

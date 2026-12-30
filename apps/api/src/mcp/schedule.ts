@@ -17,13 +17,13 @@ export function scheduleTools({ ctx, read, add, change }: Toolbox): void {
   );
   add(
     "plan_hours",
-    "Sisihkan jam untuk mengerjakan sebuah tugas di satu hari. Tanggal mulai dan tenggat tugasnya tidak ikut berubah. Lihat list_schedule dulu supaya jamnya tidak bertumpuk.",
+    "Sisihkan jam untuk mengerjakan sebuah tugas di satu hari. Tanggal mulai dan tenggat tugasnya tidak ikut berubah. Lihat list_schedule dulu supaya jamnya tidak bertumpuk. Pekerjaan yang belum selesai dilanjutkan dengan jam baru untuk tugas yang sama.",
     { taskId: taskRef, date: day, start, end, userId },
     async ({ taskId, ...input }) => blocks.createBlock(ctx, { ...input, taskId: await taskIdOf(ctx, taskId) }),
   );
   change(
     "update_hours",
-    "Pindahkan atau ubah lamanya rencana jam. Hanya isian yang dikirim yang berubah.",
+    "Pindahkan atau ubah lamanya rencana jam. Hanya isian yang dikirim yang berubah. Jam yang sudah dijalani jangan dipindah, itu catatannya: kalau belum selesai, buat jam baru dengan plan_hours.",
     { blockId, date: day.optional(), start: start.optional(), end: end.optional(), userId: z.string().optional() },
     ({ blockId: id, ...input }) => blocks.updateBlock(ctx, id, input),
   );

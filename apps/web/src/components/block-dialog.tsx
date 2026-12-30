@@ -1,6 +1,6 @@
-import { formatDuration, type AllTasks, type MyTask, type TaskCard, type WorkBlock } from "@karsa/shared";
+import { addDays, formatDuration, type AllTasks, type MyTask, type TaskCard, type WorkBlock } from "@karsa/shared";
 import { cn } from "cn";
-import { CalendarDays, Check, ChevronDown, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronDown, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,14 +12,16 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { taskOf, useBlockEdit } from "@/hooks/use-block-edit";
 import { useLiveTask } from "@/hooks/use-live-task";
+import { useNow } from "@/hooks/use-now";
 import { useTaskActions } from "@/hooks/use-task-actions";
 import { api } from "@/lib/api";
-import { minutesOf, overlapping } from "@/lib/day-plan";
-import { mediumDate, today } from "@/lib/format";
+import { hasBegun, minutesOf, nextSession, overlapping, type Slot } from "@/lib/day-plan";
+import { mediumDate, moment, today } from "@/lib/format";
 import { span } from "@/lib/gantt";
-import { can, TASK_KEYS, useAllTasks, useBlocks, useMe, useOnlyPerson, usePersonName, useProjects, useSend, useTeam } from "@/lib/queries";
+import { can, TASK_KEYS, useAllTasks, useBlocks, useMe, useOnlyPerson, usePersonName, useProjects, useSend, useSettings, useTeam } from "@/lib/queries";
 import { lastProject, rememberProject } from "@/lib/remembered";
 import { ColumnGlyph, DOT } from "./common";
+import { nextText } from "./done-tick";
 import { ColumnPicker, DatePicker } from "./pickers";
 
 /** Jadwal yang diubah, atau yang baru akan dibuat. */
@@ -43,12 +45,14 @@ interface Props {
   onClose: () => void;
   /** Membuka tugasnya. Tidak diisi di panel tugas itu sendiri. */
   onOpenTask?: (id: string) => void;
+  /** Menuju hari sesi lanjutannya. */
+  onGo?: (date: string) => void;
 }
-export function BlockDialog({ draft, onClose, onOpenTask }: Props) {
+export function BlockDialog({ draft, onClose, onOpenTask, onGo }: Props) {
   // Di HP tidak ada tempat di samping baloknya.
   const card = draft?.at && window.innerWidth >= 640 ? draft : null;
   const form = (shown: BlockDraft) => (
-    <BlockForm key={`${shown.block?.id}-${shown.date}-${shown.start}`} draft={shown} inCard={shown === card} close={onClose} {...(onOpenTask ? { onOpenTask } : {})} />
+    <BlockForm key={`${shown.block?.id}-${shown.date}-${shown.start}`} draft={shown} inCard={shown === card} close={onClose} {...(onOpenTask ? { onOpenTask } : {})} {...(onGo ? { onGo } : {})} />
   );
   return (
     <>
@@ -127,12 +131,93 @@ function BlockStatus({ taskId, done, close }: { taskId: string; done: boolean; c
   );
 }
 
-function BlockForm({ draft, inCard, close, onOpenTask }: { draft: BlockDraft; inCard: boolean; close: () => void; onOpenTask?: (id: string) => void }) {
+/** Jamnya sudah dijalani tapi tugasnya belum selesai: lanjut kapan? Jam yang ini tidak ikut berubah. */
+function BlockNext({ block, close, onOther, onGo }: { block: WorkBlock & { task: object }; close: () => void; onOther: (date: string, slot: Slot) => void; onGo?: (date: string) => void }) {
+  const edit = useBlockEdit();
+  const now = moment(useNow());
+  const tomorrow = addDays(now.date, 1);
+  const { data: settings } = useSettings();
+  const { data: listNow } = useBlocks(now.date, now.date);
+  const { data: listNext } = useBlocks(tomorrow, tomorrow);
+  const { next } = block;
+  if (next)
+    return (
+      <p className="text-muted-foreground flex items-center gap-1.5 text-[0.8125rem]">
+        <ArrowRight className="size-3.5 shrink-0" /> Dilanjutkan
+        {onGo ? (
+          <button
+            type="button"
+            className="text-foreground cursor-pointer font-medium tabular-nums underline-offset-4 hover:underline"
+            onClick={() => {
+              close();
+              onGo(next.date);
+            }}
+          >
+            {nextText(next)}
+          </button>
+        ) : (
+          <span className="tabular-nums">{nextText(next)}</span>
+        )}
+      </p>
+    );
+  const on = (list: WorkBlock[] | undefined, date: string) => (list && settings ? nextSession(list, block, date, settings, now) : null);
+  const choices = [
+    { name: "Hari ini", date: now.date, slot: on(listNow, now.date) },
+    { name: "Besok", date: tomorrow, slot: on(listNext, tomorrow) },
+  ].flatMap(({ slot, ...c }) => (slot ? [{ ...c, slot }] : []));
+  const [first] = choices;
+  return (
+    <div className="grid gap-1.5">
+      <p className="text-[0.8125rem]">
+        Belum selesai? <span className="text-muted-foreground">Lanjutkan, jam ini tetap tercatat.</span>
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {choices.map(({ name, date, slot }) => (
+          <Button
+            key={name}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="px-2.5 font-normal pointer-coarse:h-11"
+            title={`${slot.start}–${slot.end}`}
+            onClick={() => {
+              edit.resume(block, { userId: block.userId, date, ...slot });
+              close();
+            }}
+          >
+            {name} <span className="tabular-nums">{slot.start}</span>
+          </Button>
+        ))}
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="text-muted-foreground px-2.5 font-normal pointer-coarse:h-11"
+          disabled={!listNext || !settings}
+          onClick={() => onOther(first?.date ?? tomorrow, first?.slot ?? { start: block.start, end: block.end })}
+        >
+          Jam lain…
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+interface FormProps {
+  draft: BlockDraft;
+  inCard: boolean;
+  close: () => void;
+  onOpenTask?: (id: string) => void;
+  onGo?: (date: string) => void;
+}
+function BlockForm({ draft, inCard, close, onOpenTask, onGo }: FormProps) {
   const me = useMe();
   const team = useTeam();
   const nameOf = usePersonName();
   const edit = useBlockEdit();
-  const { block } = draft;
+  /** Sesi yang sedang dilanjutkan di jam lain. Isian di bawahnya jadi milik sesi barunya. */
+  const [before, setBefore] = useState<WorkBlock | null>(null);
+  const block = before ? undefined : draft.block;
   const [date, setDate] = useState(draft.date);
   const [start, setStart] = useState(draft.start);
   // Kotak jam bawaan browser tidak mengenal 24:00, jadi tengah malam ditulis 00:00.
@@ -142,7 +227,7 @@ function BlockForm({ draft, inCard, close, onOpenTask }: { draft: BlockDraft; in
   const valid = Boolean(start && endText && end > start);
   const { data: others = [] } = useBlocks(date, date);
   const clash = valid ? overlapping(others.filter((b) => b.userId === userId && b.id !== block?.id), { start, end }) : [];
-  const task = block?.task ?? draft.task;
+  const task = draft.block?.task ?? draft.task;
   const mine = userId === me.id;
   const mayPickPerson = can(me, "tasks.edit") && team.length > 1;
   const canSave = block ? block.userId === me.id || can(me, "tasks.edit") : true;
@@ -154,13 +239,18 @@ function BlockForm({ draft, inCard, close, onOpenTask }: { draft: BlockDraft; in
   const changed = !block || block.date !== date || block.start !== start || block.end !== end || block.userId !== userId;
   const save = () => {
     if (!valid || !task) return;
+    if (before) {
+      edit.resume(before, { date, start, end, userId });
+      return close();
+    }
     if (!block) return create(task);
     if (changed) edit.update(block, { date, start, end, userId });
     close();
   };
 
   const title = task?.title ?? "Kerjakan apa?";
-  const about = block?.task ? `${block.task.projectName} · ${block.task.code}` : task ? "Sisihkan jam untuk mengerjakannya" : "Atur jamnya, lalu pilih tugasnya";
+  const goesOn = block?.task && canSave && !block.task.done && hasBegun(block, moment()) ? (block as WorkBlock & { task: object }) : null;
+  const about = before ? "Lanjutkan di jam lain. Jam lamanya tetap tercatat." : block?.task ? `${block.task.projectName} · ${block.task.code}` : task ? "Sisihkan jam untuk mengerjakannya" : "Atur jamnya, lalu pilih tugasnya";
   return (
     <form
       className="grid min-w-0 gap-4"
@@ -181,7 +271,20 @@ function BlockForm({ draft, inCard, close, onOpenTask }: { draft: BlockDraft; in
         </DialogHeader>
       )}
       {block?.task && onOpenTask && <BlockStatus taskId={block.task.id} done={block.task.done} close={close} />}
-      <fieldset disabled={!canSave} className="grid gap-3">
+      {goesOn && (
+        <BlockNext
+          block={goesOn}
+          close={close}
+          {...(onGo ? { onGo } : {})}
+          onOther={(day, slot) => {
+            setBefore(goesOn);
+            setDate(day);
+            setStart(slot.start);
+            setEnd(slot.end === "24:00" ? "00:00" : slot.end);
+          }}
+        />
+      )}
+      <fieldset disabled={!canSave} className={cn("grid gap-3", goesOn && "border-t pt-4")}>
         <div className="flex flex-wrap items-center gap-2">
           <DatePicker value={date} clearable={false} onChange={(next) => next && setDate(next)}>
             <Button type="button" variant="outline" size="sm" className="h-9 font-normal pointer-coarse:h-11">
@@ -250,7 +353,7 @@ function BlockForm({ draft, inCard, close, onOpenTask }: { draft: BlockDraft; in
           )}
           {canSave && changed && (
             <Button type="submit" size="sm" disabled={!valid}>
-              Simpan
+              {before ? "Lanjutkan" : "Simpan"}
             </Button>
           )}
         </DialogFooter>

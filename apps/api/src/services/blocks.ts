@@ -14,7 +14,7 @@ import {
   type AllTasks,
   type WorkBlock,
 } from "@karsa/shared";
-import { and, asc, eq, gte, lte, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
 import { can, getSettings, loadUser, loadUsers, isStaff, projectScope, requireStaff, workCalendar, type Ctx } from "../context.ts";
 import type { Db } from "../db.ts";
 import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
@@ -29,9 +29,21 @@ const MAX_PER_DAY = 40;
 const BLOCK = "Jadwal";
 const ARCHIVED = "Proyek ini sudah diarsipkan";
 
+/** Jam lain setelah ini, untuk tugas dan orang yang sama: "2027-01-04 540". */
+const nextSession = sql<string | null>`(
+  select later.date::text || ' ' || later.start_min from work_blocks later
+  where later.task_id = ${workBlocks.taskId} and later.user_id = ${workBlocks.userId}
+    and (later.date, later.start_min) > (${workBlocks.date}, ${workBlocks.startMin})
+  order by later.date, later.start_min limit 1
+)`;
+const sessionAt = (text: string): NonNullable<WorkBlock["next"]> => {
+  const [date, start] = text.split(" ");
+  return { date: date!, start: toClock(Number(start)) };
+};
+
 const blockRows = (db: Db, where: SQL | undefined) =>
   db
-    .select({ block: workBlocks, task: { id: tasks.id, number: tasks.number, title: tasks.title }, done: columns.isDone, project: projects })
+    .select({ block: workBlocks, next: nextSession, task: { id: tasks.id, number: tasks.number, title: tasks.title }, done: columns.isDone, project: projects })
     .from(workBlocks)
     .innerJoin(tasks, eq(tasks.id, workBlocks.taskId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -41,7 +53,7 @@ const blockRows = (db: Db, where: SQL | undefined) =>
 type BlockRow = Awaited<ReturnType<typeof blockRows>>[number];
 
 /** Yang proyeknya tidak boleh dibuka tetap ikut, tanpa isinya: jamnya memang terisi. */
-const toBlock = ({ block, task, done, project }: BlockRow, scope: Set<string> | null): WorkBlock => ({
+const toBlock = ({ block, next, task, done, project }: BlockRow, scope: Set<string> | null): WorkBlock => ({
   id: block.id,
   userId: block.userId,
   date: block.date,
@@ -59,6 +71,7 @@ const toBlock = ({ block, task, done, project }: BlockRow, scope: Set<string> | 
           projectName: project.name,
           projectColor: project.color,
         },
+  ...(next && !(scope && !scope.has(project.id)) && { next: sessionAt(next) }),
 });
 
 /** Jadwal per jam satu tim di sebuah rentang. */

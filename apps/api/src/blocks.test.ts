@@ -43,6 +43,16 @@ describe("jadwal per jam", () => {
     expect(await day(owner)).toEqual([]);
   });
 
+  it("tiap sesi menyebut sesi berikutnya untuk tugas dan orang yang sama", async () => {
+    const first = await plan(owner, {});
+    const later = await plan(owner, { date: "2026-12-23", start: "08:00", end: "09:00" });
+    const same = await plan(owner, { start: "15:00", end: "16:00" });
+    const other = await plan(budi, { start: "11:00", end: "12:00" });
+    const next = async () => Object.fromEntries((await owner.ok<WorkBlock[]>("GET", `/api/tasks/${task}/blocks`)).map((b) => [b.id, b.next]));
+    expect(await next()).toEqual({ [first.id]: { date: DAY, start: "15:00" }, [same.id]: { date: "2026-12-23", start: "08:00" }, [later.id]: undefined, [other.id]: undefined });
+    for (const { id } of [same, first, later, other]) await owner.ok("DELETE", `/api/blocks/${id}`);
+  });
+
   it("menolak jam yang tidak masuk akal", async () => {
     for (const bad of [{ start: "10:00", end: "10:00" }, { start: "24:00", end: "24:00" }, { start: "9:00" }, { end: "25:00" }, { date: "2026-02-30" }])
       expect([bad, (await owner.fails("POST", "/api/blocks", { taskId: task, date: DAY, start: "09:00", end: "10:00", ...bad }))[0]]).toEqual([bad, 400]);

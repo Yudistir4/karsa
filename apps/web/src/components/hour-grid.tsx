@@ -3,13 +3,13 @@ import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { NOTHING, useCarry, type Under } from "@/hooks/use-carry";
-import { clickSlot, drawSlot, dragSlot, lanes, overlapping, SNAP, type Slot } from "@/lib/day-plan";
+import { clickSlot, drawSlot, dragSlot, hasEnded, isContinuing, lanes, overlapping, SNAP, type Slot } from "@/lib/day-plan";
 import { mediumDate } from "@/lib/format";
 import { isDraft } from "@/lib/queries";
 import { sized } from "@/lib/text-size";
 import { besides } from "./block-dialog";
 import { DOT } from "./common";
-import { DoneTick } from "./done-tick";
+import { isRecord, nextText, SessionTick } from "./done-tick";
 import { calm } from "./flip";
 import { useQuickMenu } from "./quick-menu";
 
@@ -55,7 +55,8 @@ interface Props {
   /** Garis jam sekarang. */
   now: { date: string; minutes: number };
   onCreate: (column: GridColumn, slot: Slot, taskId?: string) => void;
-  onChange: (block: WorkBlock, next: Place) => void;
+  /** `exact`: selalu yang ini yang pindah, walau jamnya sudah dijalani. */
+  onChange: (block: WorkBlock, next: Place, exact?: boolean) => void;
   /** Digeser sambil menahan Ctrl atau Alt: yang asli tetap di tempatnya. */
   onCopy: (block: WorkBlock, next: Place) => void;
   /** Tugas tanpa jam dijatuhkan ke sebuah tanggal, bukan ke jamnya. */
@@ -322,10 +323,10 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
     // Klik yang menyusul geseran bukan perintah membuka jadwal.
     setTimeout(() => (suppressClick.current = false), 0);
   };
-  const move = (block: WorkBlock, next: Place) => {
+  const move = (block: WorkBlock, next: Place, exact = false) => {
     if (same(block, next)) return;
-    setSettled({ ...block, ...next });
-    onChange(block, next);
+    if (exact || !isContinuing(block, next, now)) setSettled({ ...block, ...next });
+    onChange(block, next, exact);
   };
   const onClick = (e: React.MouseEvent) => {
     if (suppressClick.current) return e.stopPropagation();
@@ -354,14 +355,14 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
       e.preventDefault();
       const next = addDays(block.date, days);
       refocus.current = block.id;
-      move(block, { start: block.start, end: block.end, userId: block.userId, date: next });
+      move(block, { start: block.start, end: block.end, userId: block.userId, date: next }, true);
       if (!columns.some((c) => c.date === next)) go(next);
       return;
     }
     const by = e.key === "ArrowDown" ? SNAP : e.key === "ArrowUp" ? -SNAP : 0;
     if (!by) return;
     e.preventDefault();
-    move(block, { ...dragSlot(block, e.shiftKey ? "end" : "move", by), date: block.date, userId: block.userId });
+    move(block, { ...dragSlot(block, e.shiftKey ? "end" : "move", by), date: block.date, userId: block.userId }, true);
   };
 
   const placed = settled ? [...blocks.filter((b) => b.id !== settled.id), settled] : blocks;
@@ -371,13 +372,16 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
   /** Hari ini baru perlu dibedakan kalau ada hari lain di sebelahnya. */
   const mixed = hasToday && columns.some((c) => !c.today);
   const carrying = drag?.part === "move" || drag?.part === "task" ? drag : null;
+  const target = ghost ? { ...ghost, date: columns[columnOf(drag)]!.date } : drag?.block && drag.under.date ? { ...drag.block, date: drag.under.date } : null;
+  /** Yang dibawa sudah dijalani: aslinya tidak ikut pindah. */
+  const continuing = Boolean(drag?.block && target && !drag.copy && isContinuing(drag.block, target, now));
   /** Keterangan di samping kursor, saat yang dibawa sedang tidak di atas jamnya. */
   const note = !carrying || ghost
     ? null
     : carrying.under.bin
       ? "Lepas untuk mengosongkan jamnya"
       : carrying.under.date
-        ? `${carrying.copy ? "Salin ke" : "Ke"} ${mediumDate(carrying.under.date)}${carrying.block ? `, ${carrying.block.start}` : ", jam kosong pertama"}`
+        ? `${carrying.copy ? "Salin ke" : continuing ? "Lanjutkan" : "Ke"} ${mediumDate(carrying.under.date)}${carrying.block ? `, ${carrying.block.start}` : ", jam kosong pertama"}`
         : "Lepas untuk batal";
 
   return (
@@ -448,7 +452,7 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
                     {own.map((b) => {
                       const { lane, of } = place.get(b)!;
                       // Yang sedang digeser tetap di tempat asalnya: kalau dihapus, layar sentuh kehilangan pegangannya dan geserannya batal.
-                      return <Block key={b.id} block={b} lane={lane} of={of} clash={overlapping(own, b).length > 0} movable={mayMove(b)} lifted={b.id === drag?.block?.id && !drag.copy} now={now} />;
+                      return <Block key={b.id} block={b} lane={lane} of={of} clash={overlapping(own, b).length > 0} movable={mayMove(b)} lifted={b.id === drag?.block?.id && !drag.copy && !continuing} now={now} />;
                     })}
                     {here && (
                       <div
@@ -463,7 +467,7 @@ export function HourGrid({ date, turn, go, jump, columns, blocks, work, now, onC
                           {here.start}–{here.end}
                         </span>{" "}
                         <span className="text-muted-foreground">
-                          {drag!.copy && drag!.block && "Salinan "}
+                          {drag!.copy && drag!.block ? "Salinan " : continuing && "Lanjutan "}
                           {drag!.block?.task?.title ?? drag!.title}
                         </span>
                       </div>
@@ -535,7 +539,8 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
   const [tall, roomy] = [height >= sized(30), height >= sized(46)];
   const time = `${block.start}–${block.end}`;
   const current = block.date === now.date && start <= now.minutes && now.minutes < end;
-  const past = block.date < now.date || (block.date === now.date && end <= now.minutes);
+  const past = hasEnded(block, now);
+  const record = isRecord(block, past);
   const style = { top: px(start) + 1, height, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` };
   if (!task)
     return (
@@ -554,7 +559,7 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
       tabIndex={0}
       data-block={block.id}
       {...(movable ? { "data-seret": "" } : {})}
-      aria-label={`${time}, ${task.title}, ${task.projectName}${clash ? ", bertumpuk" : ""}${task.done ? ", selesai" : ""}`}
+      aria-label={`${time}, ${task.title}, ${task.projectName}${clash ? ", bertumpuk" : ""}${task.done ? ", selesai" : record ? `, dilanjutkan ${nextText(block.next!)}` : ""}`}
       aria-description={movable ? "Panah atas atau bawah menggeser 15 menit, kiri atau kanan sehari, Shift dan kanan seminggu, Shift dan bawah mengubah lamanya, Delete menghapus" : undefined}
       title={`${time} ${task.title}`}
       className={cn(
@@ -563,7 +568,7 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
         current && "border-brand ring-brand ring-1",
         clash && "border-destructive",
         // Yang sudah lewat tapi belum dicentang tetap cukup jelas, karena masih perlu diurus.
-        task.done ? "opacity-55 hover:opacity-100 focus-visible:opacity-100" : past && "opacity-80 hover:opacity-100 focus-visible:opacity-100",
+        task.done ? "opacity-55 hover:opacity-100 focus-visible:opacity-100" : record ? "opacity-70 hover:opacity-100 focus-visible:opacity-100" : past && "opacity-80 hover:opacity-100 focus-visible:opacity-100",
         lifted && "opacity-35",
       )}
       style={style}
@@ -572,7 +577,7 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
       <span className={cn("relative w-1 shrink-0", DOT[task.projectColor])} aria-hidden />
       {/* Kalau baloknya sempit karena berdempetan, judulnya pindah ke bawah centangnya. */}
       <div className={cn("flex min-w-0 flex-1", roomy && "@max-[5rem]/jam:flex-col")}>
-        {height >= sized(20) && <DoneTick id={task.id} done={task.done} className={cn("ml-1.5", tall ? "mt-1" : "self-center", !roomy && "@max-[5rem]/jam:hidden")} />}
+        {height >= sized(20) && <SessionTick block={block} ended={past} className={cn("ml-1.5", tall ? "mt-1" : "self-center", !roomy && "@max-[5rem]/jam:hidden")} />}
         <span className={cn("@container relative min-w-0 flex-1 px-1.5 @max-[5rem]/jam:w-full @max-[5rem]/jam:px-1", tall ? "py-1" : "flex items-center gap-1.5")}>
           <span className={cn("block truncate font-medium", height >= sized(62) && "line-clamp-2 whitespace-normal", task.done && "text-muted-foreground line-through")}>{task.title}</span>
           {(tall || of === 1) && (

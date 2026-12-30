@@ -310,6 +310,8 @@ export interface WorkBlock {
   end: string;
   /** null = proyeknya tidak bisa dibuka yang meminta; yang terlihat hanya bahwa orangnya terisi. */
   task: { id: string; code: string; title: string; done: boolean; projectId: string; projectName: string; projectColor: LabelColor } | null;
+  /** Sesi berikutnya: jam lain setelah ini, untuk tugas dan orang yang sama. */
+  next?: { date: string; start: string };
 }
 
 export interface Notification {

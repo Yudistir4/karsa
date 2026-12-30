@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkBlock } from "@karsa/shared";
-import { busyMinutes, clickSlot, distance, dragSlot, drawSlot, freeSlot, lanes, withBlock } from "./day-plan";
+import { busyMinutes, clickSlot, distance, dragSlot, drawSlot, freeSlot, isContinuing, lanes, laterDate, nextSession, withBlock } from "./day-plan";
 
 const at = (start: string, end: string) => ({ start, end });
 
@@ -66,4 +66,36 @@ it("menyebut jaraknya dari sekarang", () => {
   expect(distance("2027-01-04", "2026-12-30", "hari")).toBe("5 hari lagi");
   expect(distance("2027-01-04", "2026-12-28", "minggu")).toBe("Minggu depan");
   expect(distance("2026-12-14", "2026-12-28", "minggu")).toBe("2 minggu lalu");
+});
+
+describe("melanjutkan yang belum selesai", () => {
+  const now = { date: "2026-12-31", minutes: 16 * 60 + 5 };
+  const session = (date: string, start: string, end: string, done = false) => ({ id: "a", userId: "u", date, start, end, task: { id: "t", done } }) as WorkBlock;
+  const to = (date: string, start: string, end: string) => ({ date, start, end });
+  const today = session("2026-12-31", "14:00", "16:00");
+
+  it("jam yang sudah dijalani tidak ikut pindah kalau digeser ke nanti", () => {
+    expect(isContinuing(today, to("2027-01-01", "09:00", "11:00"), now)).toBe(true);
+    expect(isContinuing(today, to("2026-12-31", "16:00", "18:00"), now)).toBe(true);
+    expect(isContinuing(session("2026-12-31", "15:00", "17:00"), to("2027-01-01", "15:00", "17:00"), now)).toBe(true);
+  });
+  it("membetulkan catatan, yang belum mulai, dan yang sudah selesai tetap dipindah", () => {
+    expect(isContinuing(today, to("2026-12-31", "13:00", "15:00"), now)).toBe(false);
+    expect(isContinuing(today, to("2026-12-31", "14:15", "16:15"), now)).toBe(false);
+    expect(isContinuing(session("2026-12-29", "09:00", "10:00"), to("2026-12-30", "09:00", "10:00"), now)).toBe(false);
+    expect(isContinuing(session("2026-12-31", "16:00", "17:00"), to("2027-01-01", "16:00", "17:00"), now)).toBe(false);
+    expect(isContinuing(session("2026-12-31", "14:00", "16:00", true), to("2027-01-01", "09:00", "11:00"), now)).toBe(false);
+  });
+  it("lanjutannya masuk jam kosong pertama, tidak sebelum sekarang", () => {
+    const work = { workStart: "09:00", workEnd: "17:00" };
+    expect(nextSession([today], today, "2026-12-31", work, now)).toEqual(at("16:15", "18:15"));
+    expect(nextSession([], today, "2027-01-01", work, now)).toEqual(at("09:00", "11:00"));
+    expect(nextSession([{ ...session("2027-01-01", "09:00", "10:30"), id: "b" }], today, "2027-01-01", work, now)).toEqual(at("10:30", "12:30"));
+    expect(nextSession([today], today, "2026-12-31", work, { ...now, minutes: 23 * 60 })).toBeNull();
+  });
+  it("harinya tidak pernah yang sudah lewat", () => {
+    expect(laterDate("2026-12-28", 1, now.date)).toBe("2027-01-01");
+    expect(laterDate("2026-12-28", 7, now.date)).toBe("2027-01-04");
+    expect(laterDate("2026-12-31", 1, now.date)).toBe("2027-01-01");
+  });
 });

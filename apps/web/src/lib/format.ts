@@ -1,7 +1,9 @@
-import { diffDays, localDate, type DayStatus, type Priority, type WorkMode } from "@karsa/shared";
+import { diffDays, localDate, localTime, toMinutes, type DayStatus, type Priority, type WorkMode } from "@karsa/shared";
 
 export const TIME_ZONE = "Asia/Jakarta";
 export const today = () => localDate(new Date(), TIME_ZONE);
+/** Hari dan menitnya, menurut jam tim. */
+export const moment = (at = new Date()) => ({ date: localDate(at, TIME_ZONE), minutes: toMinutes(localTime(at, TIME_ZONE)) });
 
 const dayFormat = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("id-ID", { timeZone: "UTC", ...options });
 const LONG = dayFormat({ weekday: "long", day: "numeric", month: "long", year: "numeric" });

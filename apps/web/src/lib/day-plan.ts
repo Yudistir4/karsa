@@ -1,4 +1,4 @@
-import { diffDays, hoursOverlap, toClock, toMinutes, type WorkBlock } from "@karsa/shared";
+import { addDays, diffDays, hoursOverlap, toClock, toMinutes, type WorkBlock } from "@karsa/shared";
 
 /** Jam digeser per seperempat jam. */
 export const SNAP = 15;
@@ -87,6 +87,38 @@ export function freeSlot(blocks: Slot[], length: number, from: number, to: numbe
   at = Math.min(at, DAY_END - length);
   return slot(at, at + length);
 }
+
+export interface Moment {
+  date: string;
+  minutes: number;
+}
+type Session = Pick<WorkBlock, "date" | "start" | "end">;
+export const hasEnded = (b: Session, now: Moment) => b.date < now.date || (b.date === now.date && toMinutes(b.end) <= now.minutes);
+/** Beberapa menit pertama belum dihitung: orang masih sering menggesernya karena belum jadi mulai. */
+export const hasBegun = (b: Session, now: Moment) => b.date < now.date || (b.date === now.date && toMinutes(b.start) + SNAP <= now.minutes);
+
+/**
+ * Jam yang sudah dijalani adalah catatan. Kalau tugasnya belum selesai lalu digeser ke nanti, yang dimaksud melanjutkannya:
+ * jam lamanya tetap di tempatnya, dan lanjutannya jadi sesi baru.
+ */
+export function isContinuing(block: WorkBlock, to: Session, now: Moment): boolean {
+  if (!block.task || block.task.done || !hasBegun(block, now) || hasEnded(to, now)) return false;
+  return to.date > block.date || (to.date === block.date && to.start >= block.end);
+}
+
+/** Jam kosong pertama hari itu untuk melanjutkannya, selama sesi yang ini. null = sudah tidak muat. `list`: semua jam hari itu. */
+export function nextSession(list: WorkBlock[], block: WorkBlock, day: string, work: { workStart: string; workEnd: string }, now: Moment): Slot | null {
+  const own = list.filter((b) => b.userId === block.userId && b.date === day);
+  const isToday = day === now.date;
+  const from = isToday ? Math.max(now.minutes, toMinutes(work.workStart)) : toMinutes(work.workStart);
+  const found = freeSlot(own, minutesOf(block), from, isToday ? DAY_END : toMinutes(work.workEnd));
+  return toMinutes(found.start) < from || overlapping(own, found).length ? null : found;
+}
+/** Sekian hari setelahnya, tapi tidak pernah di hari yang sudah lewat atau hari ini. */
+export const laterDate = (date: string, days: number, now: string) => {
+  const next = addDays(date, days);
+  return next > now ? next : addDays(now, 1);
+};
 
 export const overlapping = <T extends Slot>(blocks: T[], block: Slot): T[] => blocks.filter((b) => b !== block && hoursOverlap(b, block));
 
