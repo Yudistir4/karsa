@@ -1,6 +1,13 @@
 # Merakit aplikasi desktop untuk Mac dan Windows. Dijalankan sendiri dari halaman Actions, hasilnya diunduh dari sana.
 name: Aplikasi desktop
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: Mesin perakit Mac. Pilih yang Intel kalau antreannya panjang, hasilnya sama.
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
 permissions:
   contents: read
 jobs:
@@ -9,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nama: mac, os: macos-latest, hasil: "apps/desktop/target/universal-apple-darwin/release/bundle/dmg/*.dmg", target: "--target universal-apple-darwin" }
+          - { nama: mac, os: "${{ inputs.mac }}", hasil: "apps/desktop/target/universal-apple-darwin/release/bundle/dmg/*.dmg", target: "--target universal-apple-darwin" }
           - { nama: windows, os: windows-latest, hasil: "apps/desktop/target/release/bundle/nsis/*.exe", target: "" }
     runs-on: ${{ matrix.os }}
     steps:
@@ -24,7 +31,7 @@ jobs:
         working-directory: apps/desktop
       - run: npx --yes @tauri-apps/cli@2 build ${{ matrix.target }}
         working-directory: apps/desktop
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: karsa-${{ matrix.nama }}
           path: ${{ matrix.hasil }}
