@@ -98,7 +98,8 @@ export function createApp(options: AppOptions) {
     c.header("Cache-Control", "no-store");
   });
 
-  app.get("/api/health", (c) => c.json(OK));
+  // Boleh dibaca dari mana saja: aplikasi desktop memeriksa alamatnya di sini sebelum membukanya.
+  app.get("/api/health", (c) => c.json({ ...OK, app: "karsa" }, 200, { "Access-Control-Allow-Origin": "*" }));
 
   app.get("/api/state", async (c) => {
     const token = sessionOf(c);

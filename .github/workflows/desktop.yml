@@ -1,0 +1,30 @@
+# Merakit aplikasi desktop untuk Mac dan Windows. Dijalankan sendiri dari halaman Actions, hasilnya diunduh dari sana.
+name: Aplikasi desktop
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  rakit:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nama: mac, os: macos-latest, hasil: "apps/desktop/target/universal-apple-darwin/release/bundle/dmg/*.dmg", target: "--target universal-apple-darwin" }
+          - { nama: windows, os: windows-latest, hasil: "apps/desktop/target/release/bundle/nsis/*.exe", target: "" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - if: matrix.nama == 'mac'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo test --locked
+        working-directory: apps/desktop
+      - run: npx --yes @tauri-apps/cli@2 build ${{ matrix.target }}
+        working-directory: apps/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: karsa-${{ matrix.nama }}
+          path: ${{ matrix.hasil }}
+          if-no-files-found: error

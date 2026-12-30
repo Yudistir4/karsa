@@ -1,0 +1,98 @@
+/* Warnanya sama dengan Karsa: apps/web/src/index.css. */
+:root {
+  color-scheme: light dark;
+  --kartu: light-dark(#fff, oklch(0.228 0.006 165));
+  --tinta: light-dark(oklch(0.215 0.012 165), oklch(0.955 0.004 150));
+  --redup: light-dark(oklch(0.49 0.012 165), oklch(0.68 0.01 160));
+  --garis: light-dark(oklch(0.875 0.006 150), oklch(1 0 0 / 14%));
+  --merek: light-dark(oklch(0.405 0.075 163), oklch(0.925 0.008 150));
+  --di-merek: light-dark(oklch(0.985 0.006 150), oklch(0.215 0.03 165));
+  --salah: light-dark(oklch(0.54 0.19 27), oklch(0.7 0.165 25));
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  overflow: hidden;
+}
+body {
+  margin: 0;
+  color: var(--tinta);
+  font:
+    14px/1.45 "Segoe UI Variable Text",
+    system-ui,
+    sans-serif;
+  user-select: none;
+}
+main {
+  width: 320px;
+  padding: 16px;
+  background: var(--kartu);
+  border: 1px solid var(--garis);
+  border-radius: 14px;
+}
+p {
+  margin: 0;
+  color: var(--redup);
+  font-size: 13px;
+}
+form:not([hidden]) {
+  display: grid;
+  gap: 10px;
+}
+label {
+  font-weight: 500;
+}
+.pilihan {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+  font-size: 13px;
+}
+input:not([type="checkbox"]) {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--garis);
+  border-radius: 8px;
+}
+input[type="checkbox"] {
+  margin: 0;
+  accent-color: oklch(0.5 0.105 160);
+}
+button {
+  height: 36px;
+  padding: 0 14px;
+  font: inherit;
+  font-weight: 500;
+  color: var(--di-merek);
+  background: var(--merek);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.6;
+}
+#ganti {
+  height: 28px;
+  margin-top: 10px;
+  color: inherit;
+  font-size: 13px;
+  background: transparent;
+  border: 1px solid var(--garis);
+}
+#salah {
+  color: var(--salah);
+}
+:focus-visible {
+  outline: 2px solid oklch(0.6 0.05 163);
+  outline-offset: 1px;
+}
+[hidden] {
+  display: none !important;
+}

@@ -1,0 +1,6 @@
+{
+  "identifier": "awal",
+  "description": "Layar isian alamat, yang dibawa aplikasinya sendiri. Izin untuk halaman dari server dibuat di src/main.rs.",
+  "windows": ["sekarang"],
+  "permissions": ["core:window:allow-start-dragging", "allow-keadaan", "allow-rapikan", "allow-simpan", "allow-masuk", "allow-ukuran", "allow-sembunyi"]
+}

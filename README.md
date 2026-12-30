@@ -9,6 +9,7 @@ Manajemen proyek dan absensi untuk tim kecil, dipasang di server sendiri. Cara k
 - **Jadwal per jam**: atur jam berapa sampai jam berapa mengerjakan tugas apa, untuk sehari, seminggu, atau sebulan, sendiri atau satu tim. Pekerjaannya bisa diseret ke minggu lain, dan yang belum selesai dilanjutkan di jam lain tanpa menghapus jam yang sudah dijalani.
 - **Serba cepat**: klik kanan (atau tahan di HP) di tugas, proyek, dan jadwal mana pun, pintasan papan ketik untuk hampir semuanya (tekan `?`), dan tugas yang dihapus bisa dikembalikan selama 30 hari. Tugas yang salah tempat tinggal dipindah ke proyek lain.
 - **Bisa dipasang di HP** seperti aplikasi biasa (PWA), dan tampilannya mengikuti HP, tablet, sampai layar lebar.
+- **Jendela kecil di Windows dan Mac**: selalu di atas, menampilkan tugas yang dijadwalkan di jam ini dan sisa waktunya. Lihat [aplikasi desktop](docs/aplikasi-desktop.md).
 - **Waktu**: penghitung waktu di tiap tugas, perkiraan, laporan per orang dan proyek, unduh CSV.
 - **Absensi**: masuk dan pulang untuk tim remote, di kantor, atau campuran, jenis izin dan jatah cuti yang bisa diatur, bukti izin, hari libur nasional, kalender siapa yang tidak masuk, rekap bulanan.
 - **Peran**: buat peran sendiri dan pilih aksesnya satu per satu.

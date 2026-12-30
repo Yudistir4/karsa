@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Karsa</title>
+    <link rel="stylesheet" href="awal.css" />
+    <script type="module" src="awal.js"></script>
+  </head>
+  <body>
+    <main id="kotak">
+      <p id="menyambung">Menyambung ke Karsa…</p>
+      <button type="button" id="ganti" hidden>Ganti alamat</button>
+      <form id="isian" hidden>
+        <label for="alamat">Alamat Karsa timmu</label>
+        <input id="alamat" name="alamat" placeholder="karsa.contoh.com" autocomplete="url" autocapitalize="none" spellcheck="false" required />
+        <p id="salah" role="alert" hidden></p>
+        <label class="pilihan"><input type="checkbox" id="otomatis" /> Buka saat komputer nyala</label>
+        <button type="submit" id="lanjut">Sambungkan</button>
+      </form>
+    </main>
+  </body>
+</html>

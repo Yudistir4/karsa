@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkBlock } from "@karsa/shared";
-import { busyMinutes, clickSlot, distance, dragSlot, drawSlot, freeSlot, isContinuing, lanes, laterDate, nextSession, withBlock } from "./day-plan";
+import { busyMinutes, clickSlot, distance, dragSlot, drawSlot, focusAt, freeSlot, isContinuing, lanes, laterDate, nextSession, withBlock } from "./day-plan";
 
 const at = (start: string, end: string) => ({ start, end });
 
@@ -97,5 +97,38 @@ describe("melanjutkan yang belum selesai", () => {
     expect(laterDate("2026-12-28", 1, now.date)).toBe("2027-01-01");
     expect(laterDate("2026-12-28", 7, now.date)).toBe("2027-01-04");
     expect(laterDate("2026-12-31", 1, now.date)).toBe("2027-01-01");
+  });
+});
+
+describe("jendela kecil", () => {
+  const work = (id: string, start: string, end: string, more: object = {}) =>
+    ({ id, userId: "u", date: "2026-12-31", start, end, task: { id: `t-${id}`, done: false }, ...more }) as WorkBlock;
+  const ids = (list: WorkBlock[], clock: string) => {
+    const [h, m] = clock.split(":").map(Number);
+    const { current, over, next, left } = focusAt(list, { date: "2026-12-31", minutes: h! * 60 + m! });
+    return { current: current?.id, over: over?.id, next: next?.id, left: left.map((b) => b.id) };
+  };
+  const a = work("a", "12:00", "14:00");
+  const b = work("b", "14:00", "15:00");
+  const c = work("c", "09:00", "10:00", { date: "2027-01-01" });
+
+  it("yang sedang jalan, lalu yang berikutnya", () => {
+    expect(ids([c, b, a], "12:30")).toEqual({ current: "a", over: undefined, next: "b", left: [] });
+    expect(ids([a, b, c], "11:00")).toEqual({ current: undefined, over: undefined, next: "a", left: [] });
+    expect(ids([], "11:00")).toEqual({ current: undefined, over: undefined, next: undefined, left: [] });
+  });
+  it("jam yang habis menunggu dijawab setengah jam, lalu tinggal jadi sisa", () => {
+    expect(ids([a, b, c], "15:00")).toEqual({ current: undefined, over: "b", next: "c", left: ["a"] });
+    expect(ids([a, b, c], "15:30")).toEqual({ current: undefined, over: undefined, next: "c", left: ["a", "b"] });
+    expect(ids([a, b, c], "14:10")).toEqual({ current: "b", over: undefined, next: "c", left: ["a"] });
+  });
+  it("yang selesai, yang sudah ada lanjutannya, dan tugas yang sama tidak ditanyakan lagi", () => {
+    expect(ids([work("a", "12:00", "14:00", { task: { id: "t", done: true } })], "14:05").over).toBeUndefined();
+    expect(ids([work("a", "12:00", "14:00", { next: { date: "2027-01-01", start: "09:00" } })], "14:05").over).toBeUndefined();
+    expect(ids([a, work("d", "14:00", "15:00", { task: { id: "t-a", done: false } })], "14:05")).toMatchObject({ current: "d", left: [] });
+  });
+  it("kalau bertumpuk, yang mulai belakangan", () => {
+    expect(ids([a, work("d", "13:00", "13:30")], "13:10").current).toBe("d");
+    expect(ids([a, work("d", "13:00", "13:30")], "13:40")).toMatchObject({ current: "a", left: ["d"] });
   });
 });

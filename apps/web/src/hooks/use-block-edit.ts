@@ -79,9 +79,10 @@ export function useBlockEdit() {
       // Jamnya diundur melewati tenggat: tenggatnya ditawarkan ikut mundur, tidak diubah diam-diam.
       const task = block.task && after.date !== block.date ? findTask(client, block.task.id) : undefined;
       const due = task && !task.done && task.dueDate && task.dueDate < after.date ? task.dueDate : null;
+      const isStretched = after.date === block.date && after.userId === block.userId && (after.start === block.start || after.end === block.end);
       toastUndo(titleOf(block), () => mutate(change(after, placeOf(block))), {
         id: TOAST,
-        description: `Dipindah ke ${blockText(after)}${due ? `. Tenggatnya masih ${shortDate(due)}` : ""}`,
+        description: `${isStretched ? `Jamnya jadi ${after.start}–${after.end}` : `Dipindah ke ${blockText(after)}`}${due ? `. Tenggatnya masih ${shortDate(due)}` : ""}`,
         ...(task && due && can(me, "tasks.edit") && { cancel: { label: "Undur tenggat", onClick: () => reschedule(task, { startDate: task.startDate, dueDate: after.date }) } }),
       });
     };

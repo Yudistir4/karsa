@@ -8,6 +8,7 @@
 | `apps/api` | Hono + Drizzle. Semua aturan ada di `src/services`. HTTP (`src/routes`) dan MCP (`src/mcp`) hanya memanggilnya. |
 | `apps/api/src/jobs` | Pekerjaan berkala: kirim email/WhatsApp, pengingat, bersih-bersih berkas, penghitung waktu yang lupa dihentikan. |
 | `apps/web` | React + TanStack Router/Query + shadcn. |
+| `apps/desktop` | Bingkai aplikasi desktop (Tauri): jendela yang selalu di atas, ikon di sebelah jam, dan layar isian alamat. |
 | `deploy` | Pemasangan di server: kirim, cadangan, pemulihan. |
 
 Satu proses server melayani API, MCP, kabar langsung, pekerjaan berkala, dan halaman web.
@@ -86,6 +87,13 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Yang disimpan di perangkat hanya kerangka aplikasinya** (`src/sw.js`): kode, huruf, dan ikon. Isi tim tidak pernah disimpan, supaya tidak tertinggal di HP yang dipinjam atau hilang.
 - **Versi baru dipakai sendiri kalau aplikasinya baru dibuka.** Kalau sudah disentuh, muncul tawaran memuat ulang, karena bisa jadi sedang mengetik.
 - **Layar pendek punya varian sendiri** (`short:`), terutama untuk HP yang dimiringkan.
+
+### Jendela kecil di desktop
+
+- **Isinya halaman web biasa** (`/sekarang`, `pages/now.tsx`), aplikasinya hanya bingkai. Jadi perubahan tampilan ikut terkirim bersama webnya, tanpa memasang ulang aplikasi.
+- **Yang tampil ditentukan satu fungsi** (`focusAt` di `lib/day-plan.ts`): yang sedang jalan, lalu yang jamnya baru habis, lalu yang berikutnya. Setelah setengah jam tidak dijawab, yang habis turun jadi baris kecil supaya tidak mengganggu terus.
+- **Halaman dari server hanya boleh menggeser, mengubah ukuran, dan menyembunyikan jendelanya.** Izinnya dibuat saat tersambung, khusus untuk alamat yang diisi orangnya. Link apa pun dibuka di browser, bukan di jendela itu.
+- **Alamatnya harus https**, kecuali server di komputer sendiri, karena kata sandi diketik di sana.
 
 ### Daftar yang memanjang
 

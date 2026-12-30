@@ -16,6 +16,7 @@
     "seed": "pnpm --filter @karsa/api seed",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
+    "desktop": "cd apps/desktop && pnpm dlx @tauri-apps/cli@2 build",
     "kirim": "node deploy/kirim.mjs",
     "ambil-cadangan": "node deploy/ambil-cadangan.mjs",
     "cek-r2": "pnpm --filter @karsa/api cek-r2"

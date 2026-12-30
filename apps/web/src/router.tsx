@@ -20,6 +20,7 @@ const ProjectSettingsPage = lazyRouteComponent(() => import("@/pages/project-set
 const AttendancePage = lazyRouteComponent(() => import("@/pages/attendance"), "AttendancePage");
 const MembersPage = lazyRouteComponent(() => import("@/pages/members"), "MembersPage");
 const SettingsPage = lazyRouteComponent(() => import("@/pages/settings"), "SettingsPage");
+const NowPage = lazyRouteComponent(() => import("@/pages/now"), "NowPage");
 const TimePage = lazyRouteComponent(() => import("@/pages/time"), "TimePage");
 const PublicTimelinePage = lazyRouteComponent(() => import("@/pages/public-timeline"), "PublicTimelinePage");
 
@@ -180,6 +181,7 @@ const routeTree = root.addChildren([
     }),
     createRoute({ getParentRoute: () => app, path: "/proyek/$projectId/pengaturan", component: ProjectSettingsPage, loader: projectParams }),
   ]),
+  createRoute({ getParentRoute: () => root, path: "/sekarang", component: NowPage }),
   createRoute({ getParentRoute: () => root, path: "/t/$token", component: PublicTimelinePage }),
   createRoute({ getParentRoute: () => root, path: "/undangan/$token", component: InvitePage }),
 ]);

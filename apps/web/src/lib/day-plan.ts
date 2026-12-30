@@ -120,6 +120,31 @@ export const laterDate = (date: string, days: number, now: string) => {
   return next > now ? next : addDays(now, 1);
 };
 
+type Work = WorkBlock & { task: NonNullable<WorkBlock["task"]> };
+export interface Focus {
+  /** Yang seharusnya sedang dikerjakan. */
+  current: Work | null;
+  /** Jamnya baru saja habis dan tugasnya belum dicentang. */
+  over: Work | null;
+  next: Work | null;
+  /** Yang lewat hari ini dan masih menunggu dicentang. */
+  left: Work[];
+}
+/** Lebih lama dari ini, jam yang sudah habis tidak lagi jadi yang utama. */
+const RECENT = 30;
+/** Isi jendela kecil: sedang apa, lalu apa. `list`: jam satu orang, mulai hari ini. */
+export function focusAt(list: WorkBlock[], now: Moment): Focus {
+  const open = list.filter((b): b is Work => b.task?.done === false).toSorted((a, b) => `${a.date} ${a.start}`.localeCompare(`${b.date} ${b.start}`));
+  const today = open.filter((b) => b.date === now.date);
+  // Kalau bertumpuk, yang mulai belakangan yang sedang dikerjakan.
+  const current = today.findLast((b) => toMinutes(b.start) <= now.minutes && !hasEnded(b, now)) ?? null;
+  const waiting = today.filter((b) => hasEnded(b, now) && !b.next && b.task.id !== current?.task.id).toSorted((a, b) => a.end.localeCompare(b.end));
+  const last = waiting.at(-1);
+  const over = !current && last && now.minutes - toMinutes(last.end) < RECENT ? last : null;
+  const next = open.find((b) => b.date > now.date || toMinutes(b.start) > now.minutes) ?? null;
+  return { current, over, next, left: waiting.filter((b) => b !== over) };
+}
+
 export const overlapping = <T extends Slot>(blocks: T[], block: Slot): T[] => blocks.filter((b) => b !== block && hoursOverlap(b, block));
 
 /** Tanggal pertama dan terakhir yang dimuat sebuah daftar. null = semua jam satu tugas. */

@@ -54,19 +54,29 @@ export const useOnline = (): boolean =>
     () => navigator.onLine,
   );
 
-/** Simpan kerangka aplikasinya di perangkat ini, dan pakai versi baru begitu ada. */
-export function keepOnDevice(): void {
-  if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
+/** Seberapa sering jendela yang terbuka terus mencari versi baru. */
+const CHECK_EVERY = 3_600_000;
+
+/** Simpan kerangka aplikasinya di perangkat ini, dan pakai versi baru begitu ada. `quietly`: tanpa bertanya dulu. */
+export function keepOnDevice({ quietly = false } = {}): void {
+  if (!import.meta.env.PROD) return;
+  if (!("serviceWorker" in navigator)) {
+    // Aplikasi di Mac: tidak ada yang mengabari versi baru, jadi dimuat ulang sehari sekali selama servernya bisa dihubungi.
+    if (quietly) setInterval(() => void fetch("/api/health").then((res) => res.ok && location.reload(), () => {}), 24 * CHECK_EVERY);
+    return;
+  }
   const { serviceWorker } = navigator;
-  const first = !serviceWorker.controller;
+  let first = !serviceWorker.controller;
   let touched = false;
   for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, () => (touched = true), { once: true, capture: true });
   let told = false;
   serviceWorker.addEventListener("controllerchange", () => {
-    if (first || told) return;
+    // Yang pertama hanya tanda penyimpanannya selesai dipasang, bukan versi baru.
+    if (first) return void (first = false);
+    if (told) return;
     told = true;
     // Baru saja dibuka dan belum disentuh: langsung ganti. Selain itu tanya dulu, siapa tahu sedang mengetik.
-    if (!touched) return location.reload();
+    if (quietly || !touched) return location.reload();
     toast("Karsa versi baru sudah siap", { duration: Infinity, action: { label: "Muat ulang", onClick: () => location.reload() } });
   });
   serviceWorker
@@ -76,6 +86,7 @@ export function keepOnDevice(): void {
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") void registration.update().catch(() => {});
       });
+      if (quietly) setInterval(() => void registration.update().catch(() => {}), CHECK_EVERY);
     })
     .catch(() => {});
 }
