@@ -33,6 +33,8 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Link publik ikut memuat hari libur**, supaya klien paham kenapa sebuah tugas tampak lebih lama. Siapa yang cuti tidak ikut.
 - **Komentar klien sampai ke pengurus proyek** walau tugasnya belum dipegang siapa pun. Saat membalasnya, pilihan bawaannya "Klien bisa membaca".
 - **Tugas berulang** membuat tugas berikutnya saat yang sekarang selesai, bukan sekaligus di depan. Jadi papan tidak penuh tugas yang belum waktunya.
+- **Menggeser tugas berulang hanya berlaku kali itu.** Tanggal aslinya diingat (`slot` di `packages/shared/src/repeat.ts`), dan jadwal berikutnya dihitung dari sana. Kabarnya menawarkan "Seterusnya juga".
+- **Yang bulanan tetap muncul lagi walau yang lama belum dicentang**, misalnya gajian, supaya tidak ada bulan yang terlewat. Yang harian dan mingguan menunggu dicentang, karena kalau tidak, tugas seperti menyiram tanaman akan menumpuk.
 - **Satu proyek, satu antrean.** Memindahkan tugas dan mengubah kolom mengunci baris proyeknya dulu, karena satu pemindahan bisa memberi nomor ulang satu kolom.
 - **Menambah penanggung jawab dikirim sebagai perubahan**, bukan daftar penuh, supaya dua orang yang memilih bersamaan tidak saling menghapus.
 

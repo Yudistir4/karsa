@@ -1,5 +1,8 @@
-import type { Board, Label, Notification, TaskCard, TaskDetail } from "@karsa/shared";
+import { followDue, type Board, type Label, type Notification, type TaskCard, type TaskDetail } from "@karsa/shared";
+import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { tasks } from "./schema.ts";
+import { createMissed } from "./services/repeat.ts";
 import { startTestApp, type Session, type TestApp } from "./testing.ts";
 
 interface Saved {
@@ -47,7 +50,7 @@ describe("aturan", () => {
     const a = await task({ dueDate: "2026-12-31", repeat: { every: 2, unit: "week", weekdays: [5, 1, 5] } });
     expect(await detail(a)).toMatchObject({ repeats: true, repeat: { every: 2, unit: "week", weekdays: [1, 5] } });
     await owner.ok("PATCH", `/api/tasks/${a}`, { repeat: { every: 1, unit: "month", weekdays: [1], until: "2027-06-30" } });
-    expect((await detail(a)).repeat).toEqual({ every: 1, unit: "month", monthDay: 31, until: "2027-06-30" });
+    expect((await detail(a)).repeat).toEqual({ every: 1, unit: "month", monthDays: [31], until: "2027-06-30" });
     await owner.ok("PATCH", `/api/tasks/${a}`, { repeat: { ...weekly, weekdays: [] } });
     expect((await detail(a)).repeat).toEqual(weekly);
     await owner.ok("PATCH", `/api/tasks/${a}`, { repeat: null });
@@ -65,8 +68,9 @@ describe("aturan", () => {
     const early = { ...weekly, until: "2026-12-24" };
     expect((await owner.fails("PATCH", `/api/tasks/${parent}`, { repeat: early }))[0]).toBe(400);
     await owner.ok("PATCH", `/api/tasks/${parent}`, { repeat: { ...weekly, until: "2026-12-25" } });
-    expect((await owner.fails("PATCH", `/api/tasks/${parent}`, { dueDate: "2026-12-26" }))[0]).toBe(400);
-    expect((await detail(parent)).dueDate).toBe("2026-12-25");
+    // Yang terakhir masih boleh diundur kali ini saja, tapi tidak bisa ditetapkan lewat dari batasnya.
+    await owner.ok("PATCH", `/api/tasks/${parent}`, { dueDate: "2026-12-26" });
+    expect((await owner.fails("PATCH", `/api/tasks/${parent}`, { repeat: { ...weekly, until: "2026-12-25", slot: "2026-12-26" } }))[0]).toBe(400);
   });
 
   it("menghapus tenggat ikut mematikan pengulangan, dan tertulis di riwayat", async () => {
@@ -78,15 +82,28 @@ describe("aturan", () => {
     expect(await finish(id)).toEqual({ ok: true });
   });
 
-  it("memindahkan tenggat mengubah tanggal bulanannya, mengubah hal lain tidak", async () => {
+  it("menggeser tenggat hanya berlaku kali itu, kecuali diminta seterusnya", async () => {
     const id = await task({ dueDate: "2027-01-31", repeat: { every: 1, unit: "month" } });
     const feb = (await finish(id)).next!;
     expect(feb.dueDate).toBe("2027-02-28");
     await owner.ok("PATCH", `/api/tasks/${feb.id}`, { title: "Laporan bulanan" });
     await owner.ok("PATCH", `/api/tasks/${feb.id}`, { repeat: { every: 1, unit: "month", until: "2027-12-31" } });
-    expect((await detail(feb.id)).repeat).toMatchObject({ monthDay: 31, until: "2027-12-31" });
+    expect((await detail(feb.id)).repeat).toMatchObject({ monthDays: [31], until: "2027-12-31" });
     await owner.ok("PATCH", `/api/tasks/${feb.id}`, { dueDate: "2027-02-20" });
-    expect((await detail(feb.id)).repeat).toMatchObject({ monthDay: 20 });
+    const moved = await detail(feb.id);
+    expect(moved.repeat).toEqual({ every: 1, unit: "month", monthDays: [31], until: "2027-12-31", slot: "2027-02-28" });
+    // Digeser lagi: tanggal aslinya tetap yang pertama. Dikembalikan: tidak ada bekasnya.
+    await owner.ok("PATCH", `/api/tasks/${feb.id}`, { dueDate: "2027-02-22" });
+    expect((await detail(feb.id)).repeat).toEqual(moved.repeat);
+    await owner.ok("PATCH", `/api/tasks/${feb.id}`, { dueDate: "2027-02-28" });
+    expect((await detail(feb.id)).repeat).not.toHaveProperty("slot");
+    // Seterusnya, lalu diurungkan jadi kali ini saja lagi.
+    await owner.ok("PATCH", `/api/tasks/${feb.id}`, { dueDate: "2027-02-20" });
+    await owner.ok("PATCH", `/api/tasks/${feb.id}`, { repeat: followDue(moved.repeat!, "2027-02-20") });
+    expect((await detail(feb.id)).repeat).toEqual({ every: 1, unit: "month", monthDays: [20], until: "2027-12-31" });
+    await owner.ok("PATCH", `/api/tasks/${feb.id}`, { repeat: moved.repeat });
+    expect((await detail(feb.id)).repeat).toEqual(moved.repeat);
+    expect((await finish(feb.id)).next!.dueDate).toBe("2027-03-31");
   });
 });
 
@@ -193,6 +210,44 @@ describe("menyelesaikan tugas berulang", () => {
     const { next } = await finish(id);
     expect(next!.dueDate).toBe("2027-01-01");
     expect((await detail(next!.id)).startDate).toBe("2026-12-31");
+  });
+
+  it("gajian tanggal 1 dan 7: dibayar lebih cepat tidak membuatnya muncul dua kali", async () => {
+    const id = await task({ dueDate: "2027-02-01", repeat: { every: 1, unit: "month", monthDays: [7, 1, 7] } });
+    expect((await detail(id)).repeat).toEqual({ every: 1, unit: "month", monthDays: [1, 7] });
+    await owner.ok("PATCH", `/api/tasks/${id}`, { dueDate: "2027-01-30" });
+    const { next } = await finish(id);
+    expect(next!.dueDate).toBe("2027-02-07");
+    expect((await detail(next!.id)).repeat).toEqual({ every: 1, unit: "month", monthDays: [1, 7] });
+    expect((await finish(next!.id)).next!.dueDate).toBe("2027-03-01");
+  });
+
+  it("yang bulanan muncul lagi walau belum dicentang, yang mingguan menunggu", async () => {
+    const pay = await task({ title: "Gajian", dueDate: "2027-01-01", assigneeIds: [ids.Budi], repeat: { every: 1, unit: "month", monthDays: [1, 7] } });
+    await task({ title: "Mingguan", dueDate: "2027-01-01", repeat: weekly });
+    const dates = async () => (await board()).tasks.filter((t) => t.title === "Gajian").map((t) => t.dueDate);
+    const pass = (at: string) => Promise.all([createMissed(test.handle.db, new Date(at)), createMissed(test.handle.db, new Date(at))]);
+    await pass("2027-01-01T16:30:00Z");
+    expect(await dates()).toEqual(["2027-01-01"]);
+    // 2 Jan pukul 00.30 WIB.
+    await pass("2027-01-01T17:30:00Z");
+    expect(await dates()).toEqual(["2027-01-01", "2027-01-07"]);
+    expect((await board()).tasks.filter((t) => t.title === "Mingguan")).toHaveLength(1);
+    expect((await board()).tasks.find((t) => t.dueDate === "2027-01-07")).toMatchObject({ repeats: true, assigneeIds: [ids.Budi] });
+    // Yang lama tinggal dicentang, tanpa membuat satu lagi.
+    test.clock = new Date("2027-01-03T03:00:00Z");
+    expect(await finish(pay)).toEqual({ ok: true });
+    await pass("2027-01-08T03:00:00Z");
+    expect(await dates()).toEqual(expect.arrayContaining(["2027-01-01", "2027-01-07", "2027-02-01"]));
+    await owner.ok("PATCH", `/api/projects/${projectId}`, { archived: true });
+    await pass("2027-03-08T03:00:00Z");
+    expect(await dates()).toHaveLength(3);
+  });
+
+  it("aturan bulanan bentuk lama tetap dikenali", async () => {
+    const id = await task({ dueDate: "2027-02-28" });
+    await test.handle.db.update(tasks).set({ repeat: { every: 1, unit: "month", monthDay: 31 } }).where(eq(tasks.id, id));
+    expect((await finish(id)).next!.dueDate).toBe("2027-03-31");
   });
 
   it("berhenti setelah batas akhirnya", async () => {

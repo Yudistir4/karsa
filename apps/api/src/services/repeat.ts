@@ -1,12 +1,13 @@
-import { addDays, describeRepeat, diffDays, localDate, nextRepeat, readableDate, type RepeatRule } from "@karsa/shared";
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
-import { getSettings, loadUsers, type Ctx, type ProjectRow } from "../context.ts";
+import { addDays, daysOfMonth, describeRepeat, diffDays, keptSlot, localDate, nextRepeat, readableDate, type RepeatRule } from "@karsa/shared";
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import { getSettings, loadUser, loadUsers, type Ctx, type ProjectRow } from "../context.ts";
 import type { Db } from "../db.ts";
 import { AppError } from "../lib/errors.ts";
+import { publish } from "../lib/events.ts";
 import { newId } from "../lib/ids.ts";
-import { columns, taskAssignees, taskLabels, tasks, users } from "../schema.ts";
+import { columns, projects, taskAssignees, taskLabels, tasks, users } from "../schema.ts";
 import { logActivity } from "./feed.ts";
-import { bottomPosition, canBeAssigned, holdPeople, takeNumbers } from "./tasks.ts";
+import { bottomPosition, canBeAssigned, holdPeople, lockProject, takeNumbers } from "./tasks.ts";
 
 type TaskRow = typeof tasks.$inferSelect;
 
@@ -18,17 +19,21 @@ export function cleanRepeat(
 ): RepeatRule {
   if (task.parentId) throw new AppError(400, "Subtugas tidak bisa berulang sendiri. Atur di tugas utamanya.");
   if (!task.dueDate) throw new AppError(400, "Isi tenggatnya dulu supaya tugas ini bisa berulang");
-  if (rule.until && rule.until < task.dueDate)
-    throw new AppError(400, `Pengulangannya berhenti ${readableDate(rule.until)}, sebelum tenggat tugas ini`);
-  // Selama tenggatnya tidak dipindah, tanggal asalnya dipertahankan: tugas tanggal 31 yang sedang jatuh di 28 Feb tetap 31.
-  const kept = before?.dueDate === task.dueDate && before.repeat?.unit === "month" ? before.repeat.monthDay : undefined;
-  return {
+  const saved = before?.repeat && before.dueDate ? { rule: before.repeat, due: before.dueDate } : null;
+  // Tanggalnya tidak disebutkan: selama tenggatnya tidak dipindah, yang lama dipertahankan. Tugas tanggal 31 yang sedang jatuh di 28 Feb tetap 31.
+  const from = saved?.due === task.dueDate && saved.rule.unit === "month" ? saved.rule : {};
+  const tidy = (days: number[]) => [...new Set(days)].sort((a, b) => a - b);
+  const clean: RepeatRule = {
     every: rule.every,
     unit: rule.unit,
-    ...(rule.unit === "week" && rule.weekdays?.length ? { weekdays: [...new Set(rule.weekdays)].sort((a, b) => a - b) } : {}),
-    ...(rule.unit === "month" ? { monthDay: kept ?? Number(task.dueDate.slice(8)) } : {}),
+    ...(rule.unit === "week" && rule.weekdays?.length ? { weekdays: tidy(rule.weekdays) } : {}),
+    ...(rule.unit === "month" ? { monthDays: tidy(daysOfMonth({ ...from, ...rule }, rule.slot ?? task.dueDate)) } : {}),
     ...(rule.until ? { until: rule.until } : {}),
   };
+  const slot = rule.slot ?? (saved ? keptSlot(clean, saved, task.dueDate) : undefined);
+  if (rule.until && rule.until < (slot ?? task.dueDate))
+    throw new AppError(400, `Pengulangannya berhenti ${readableDate(rule.until)}, sebelum tenggat tugas ini`);
+  return slot && slot !== task.dueDate ? { ...clean, slot } : clean;
 }
 
 /** Untuk riwayat: "setiap minggu, Senin dan Kamis, sampai 31 Des 2026". Kosong = tidak berulang. */
@@ -72,6 +77,7 @@ export async function createNext(
   const subtasks = await tx.select().from(tasks).where(eq(tasks.parentId, taskId)).orderBy(asc(tasks.number));
   const nextId = newId();
   const copies = [{ id: nextId, source: task }, ...subtasks.map((source) => ({ id: newId(), source }))];
+  const { slot: _, ...repeat } = task.repeat;
   const sourceIds = copies.map((c) => c.source.id);
   const [column] = await tx
     .select({ id: columns.id })
@@ -99,7 +105,7 @@ export async function createNext(
       dueDate: shifted(source.dueDate),
       position: position + i * 1024,
       estimateMin: source.estimateMin,
-      repeat: id === nextId ? task.repeat : null,
+      repeat: id === nextId ? repeat : null,
       createdBy: source.createdBy,
       createdAt: ctx.now,
       updatedAt: ctx.now,
@@ -125,4 +131,36 @@ export async function createNext(
     title: task.title,
     assigneeIds: newAssignees.map((a) => a.userId),
   };
+}
+
+/**
+ * Yang bulanan tetap muncul lagi walau yang lama belum dicentang, begitu tanggal aslinya lewat. Gajian bulan ini yang lupa
+ * dicentang tidak boleh membuat gajian berikutnya hilang. Yang harian dan mingguan menunggu dicentang, supaya tidak menumpuk.
+ */
+export async function createMissed(db: Db, now: Date): Promise<void> {
+  const today = localDate(now, (await getSettings(db)).timezone);
+  const late = await db
+    .select({ id: tasks.id, createdBy: tasks.createdBy, project: projects })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(columns, eq(columns.id, tasks.columnId))
+    .where(
+      and(
+        sql`${tasks.repeat} ->> 'unit' = 'month'`,
+        sql`coalesce(${tasks.repeat} ->> 'slot', ${tasks.dueDate}::text) < ${today}`,
+        eq(projects.archived, false),
+        or(isNull(columns.id), eq(columns.isDone, false)),
+      ),
+    );
+  for (const { id, createdBy, project } of late) {
+    const user = await loadUser(db, createdBy);
+    if (!user) continue;
+    const made = await db.transaction(async (tx) => {
+      await lockProject(tx, project.id);
+      // Bisa saja baru dipindah ke proyek lain. Giliran berikutnya yang mengurusnya.
+      const [here] = await tx.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.id, id), eq(tasks.projectId, project.id)));
+      return here ? createNext(tx, { db: tx, user, now }, project, id) : null;
+    });
+    if (made) publish({ type: "project", projectId: project.id });
+  }
 }

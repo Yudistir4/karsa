@@ -372,7 +372,9 @@ export async function updateTask(ctx: Ctx, taskId: string, input: unknown): Prom
     const dueDate = patch.dueDate === undefined ? task.dueDate : patch.dueDate;
     checkDates(patch.startDate === undefined ? task.startDate : patch.startDate, dueDate);
     // Tanpa tenggat tidak ada yang bisa diulang, jadi menghapus tenggat ikut mematikan pengulangannya.
-    const wanted = patch.repeat === undefined ? (dueDate ? task.repeat : null) : patch.repeat;
+    // Menggeser tenggatnya hanya berlaku untuk yang ini. Jadwal berikutnya tetap dari tanggal aslinya.
+    const same = dueDate && task.repeat ? { ...task.repeat, slot: task.repeat.slot ?? task.dueDate ?? undefined } : null;
+    const wanted = patch.repeat === undefined ? same : patch.repeat;
     const repeat = wanted && cleanRepeat(wanted, { parentId: task.parentId, dueDate }, task);
 
     if (Object.keys(patch).length)

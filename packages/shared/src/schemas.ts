@@ -120,7 +120,9 @@ export const repeatInput = z.object({
   every: z.number().int().min(1, "Minimal 1").max(99, "Maksimal 99"),
   unit: z.enum(REPEAT_UNITS),
   weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  monthDays: z.array(z.number().int().min(1).max(31)).max(31).optional(),
   until: date.optional(),
+  slot: date.optional(),
 });
 
 const taskFields = {

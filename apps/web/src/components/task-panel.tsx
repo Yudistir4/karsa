@@ -232,6 +232,8 @@ function PanelBody({ id, onClose, onOpen }: { id: string; onClose: () => void; o
                 value={task.dueDate}
                 align="end"
                 onChange={(dueDate) => {
+                  // Yang berulang perlu kabar: geserannya hanya untuk yang ini, atau seterusnya.
+                  if (task.repeats && dueDate) return actions.setDue(task, dueDate);
                   const dates = { dueDate, ...(dueDate && task.startDate && task.startDate > dueDate ? { startDate: dueDate } : {}) };
                   update(dates, dates);
                 }}

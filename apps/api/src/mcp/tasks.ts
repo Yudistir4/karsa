@@ -27,11 +27,12 @@ const taskFields = {
       every: z.number().int(),
       unit: z.enum(REPEAT_UNITS),
       weekdays: z.array(z.number().int()).optional().describe("hanya untuk week; 0 = Minggu … 6 = Sabtu"),
+      monthDays: z.array(z.number().int()).optional().describe("hanya untuk month; tanggal berapa saja, misalnya [1, 7]"),
       until: day.optional(),
     })
     .nullable()
     .optional()
-    .describe("tugas berulang, butuh dueDate; tugas berikutnya dibuat saat yang ini selesai"),
+    .describe("tugas berulang, butuh dueDate; tugas berikutnya dibuat saat yang ini selesai. Mengubah dueDate-nya saja hanya berlaku kali ini; untuk seterusnya, kirim juga repeat dengan hari atau tanggal yang baru"),
 };
 const columnId = z.string().nullable().optional();
 

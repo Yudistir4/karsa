@@ -174,7 +174,7 @@ export const tasks = pgTable(
     dueDate: date("due_date", { mode: "string" }),
     position: doublePrecision("position").notNull(),
     estimateMin: integer("estimate_min"),
-    /** Kalau diisi, tugas berikutnya dibuat saat yang ini selesai. */
+    /** Kalau diisi, tugas berikutnya dibuat saat yang ini selesai. Lihat services/repeat.ts. */
     repeat: jsonb("repeat").$type<RepeatRule>(),
     createdBy: userId("created_by"),
     createdAt: createdAt(),

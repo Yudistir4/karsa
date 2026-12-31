@@ -1,16 +1,36 @@
+import { describeRepeat, followDue, type TaskDetail } from "@karsa/shared";
 import { useCallback } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import { dateRange } from "@/lib/format";
+import { dateRange, shortDate } from "@/lib/format";
 import { span, type Dates } from "@/lib/gantt";
 import { useTaskEdit } from "@/lib/queries";
 import { toastUndo } from "@/lib/undo";
 
-type Movable = Dates & { id: string; title: string };
+type Movable = Dates & { id: string; title: string; repeats?: boolean };
 
 /** Ubah jadwal beberapa tugas sekaligus, dengan satu tombol untuk mengembalikan semuanya. */
 export function useRescheduleAll() {
   const { mutate } = useTaskEdit();
+  /** Tenggat tugas berulang yang baru digeser kali ini saja, dipakai seterusnya. */
+  const follow = useCallback(
+    ({ id, title }: Movable) => {
+      const save = (repeat: TaskDetail["repeat"]) => api.patch(`/tasks/${id}`, { repeat });
+      const send = async () => {
+        // Dibaca setelah geserannya sampai di server, karena perubahan tugas dikirim bergantian.
+        const { repeat, dueDate } = await api.get<TaskDetail>(`/tasks/${id}`);
+        if (!repeat || !dueDate) return;
+        const next = followDue(repeat, dueDate);
+        await save(next);
+        toastUndo(title, () => mutate({ id, show: {}, send: () => save(repeat) }), {
+          id: "jadwal-seterusnya",
+          description: `${describeRepeat(next)}, mulai sekarang`,
+        });
+      };
+      mutate({ id, show: {}, send });
+    },
+    [mutate],
+  );
   return useCallback(
     (moves: { task: Movable; dates: Dates }[]) => {
       const save = (id: string, next: Dates) =>
@@ -21,12 +41,16 @@ export function useRescheduleAll() {
       if (!first) return;
       const now = span(first.dates);
       const one = moves.length === 1;
+      const { task, dates } = first;
+      const plain = now ? `Dijadwalkan ${dateRange(now.start, now.end)}` : "Jadwalnya dikosongkan";
+      const once = one && task.repeats && dates.dueDate && dates.dueDate !== task.dueDate ? dates.dueDate : null;
       toastUndo(one ? first.task.title : `${moves.length} tugas dijadwalkan ulang`, () => before.forEach(({ id, dates }) => save(id, dates)), {
         id: "jadwal",
-        description: !one ? moves.map((m) => m.task.title).join(", ") : now ? `Dijadwalkan ${dateRange(now.start, now.end)}` : "Jadwalnya dikosongkan",
+        ...(once && { cancel: { label: "Seterusnya juga", onClick: () => follow(task) } }),
+        description: once ? `Dipindah ke ${shortDate(once)}, kali ini saja` : one ? plain : moves.map((m) => m.task.title).join(", "),
       });
     },
-    [mutate],
+    [mutate, follow],
   );
 }
 
