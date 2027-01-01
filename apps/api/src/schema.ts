@@ -258,6 +258,21 @@ export const notifications = pgTable(
 /** Penanda pekerjaan terjadwal yang sudah jalan, misalnya "tenggat:2026-12-25", supaya tidak jalan dua kali. */
 export const jobRuns = pgTable("job_runs", { key: text("key").primaryKey(), ranAt: at("ran_at").notNull() });
 
+/** Kunci yang dibuat server sendiri. Tidak pernah dikirim ke luar. */
+export const secrets = pgTable("secrets", { key: text("key").primaryKey(), value: text("value").notNull() });
+
+/** Perangkat yang menyalakan pengingat, satu untuk setiap sesi masuk, dan ikut hilang bersama sesinya. */
+export const pushDevices = pgTable("push_devices", {
+  sessionHash: text("session_hash")
+    .primaryKey()
+    .references(() => sessions.tokenHash, { onDelete: "cascade" }),
+  userId: userId(),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: createdAt(),
+});
+
 /** Satu baris per pasangan. "blocks" dibaca: from menghalangi to. */
 export const taskRelations = pgTable(
   "task_relations",

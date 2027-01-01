@@ -11,7 +11,7 @@ let watchers: (() => void)[] = [];
 const tell = () => {
   for (const run of watchers) run();
 };
-const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
+export const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
 // Ditangkap sedini mungkin, karena hanya dikirim sekali dan bisa datang sebelum halamannya tampil.
 window.addEventListener("beforeinstallprompt", (event) => {
@@ -23,6 +23,8 @@ window.addEventListener("appinstalled", () => {
   offer = null;
   tell();
 });
+
+export const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
 /** "siap" = tinggal ditekan. "manual" = browsernya tidak punya tombolnya, jadi perlu ditunjukkan caranya. */
 export type InstallState = "terpasang" | "siap" | "manual";

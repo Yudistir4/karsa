@@ -6,6 +6,7 @@ import { streamSSE } from "hono/streaming";
 import { isStaff, projectScope } from "./context.ts";
 import { AppError, databaseCode, notFound, safeError } from "./lib/errors.ts";
 import { subscribe, type LiveEvent } from "./lib/events.ts";
+import { hashSecret } from "./lib/ids.ts";
 import { handleMcp } from "./mcp/index.ts";
 import { attendanceRoutes } from "./routes/attendance.ts";
 import { blockRoutes } from "./routes/blocks.ts";
@@ -141,8 +142,9 @@ export function createApp(options: AppOptions) {
   app.use("/api/*", async (c, next) => {
     const token = sessionOf(c);
     const user = token ? await accounts.userFromSession(db, token, now()) : null;
-    if (!user) throw new AppError(401, "Silakan masuk dulu");
+    if (!token || !user) throw new AppError(401, "Silakan masuk dulu");
     c.set("user", user);
+    c.set("session", hashSecret(token));
     c.set("ctx", { db, user, now: now() });
     await next();
   });

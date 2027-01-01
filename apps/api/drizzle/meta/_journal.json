@@ -50,6 +50,13 @@
       "when": 1798327688494,
       "tag": "0006_pindah_proyek",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798841590672,
+      "tag": "0007_pengingat",
+      "breakpoints": true
     }
   ]
 }

@@ -1,10 +1,11 @@
 import { isDate } from "@karsa/shared";
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Link, Outlet, useRouter } from "@tanstack/react-router";
 import { useEffect, type ComponentType } from "react";
 import { EmptyState, LoadError } from "@/components/common";
 import { PageHeader, Shell } from "@/components/shell";
 import { today } from "@/lib/format";
 import { keepOnDevice } from "@/lib/pwa";
+import { keepReminders } from "@/lib/reminders";
 import { isStaff, load, prepare, signedInAs, useAppState, useMe, warm } from "@/lib/queries";
 import { ALL_TASKS_TABS, ATTENDANCE_TABS, SETTINGS_TABS, type AllTasksTab, type AttendanceTab, type SettingsTab } from "@/lib/tabs";
 import { InvitePage, LoginPage, SetupPage } from "@/pages/auth";
@@ -46,6 +47,18 @@ function SignedIn() {
     }, 1500);
     return () => clearTimeout(timer);
   }, []);
+  const { history } = useRouter();
+  const me = useMe();
+  const team = isStaff(me);
+  useEffect(() => {
+    if (team) void keepReminders().catch(() => {});
+  }, [me.id, team]);
+  useEffect(() => {
+    // Pengingat yang diketuk membuka halamannya di jendela ini, tanpa memuat ulang.
+    const open = ({ data }: MessageEvent<{ buka?: string }>) => data?.buka && history.push(data.buka);
+    navigator.serviceWorker?.addEventListener("message", open);
+    return () => navigator.serviceWorker?.removeEventListener("message", open);
+  }, [history]);
   return <Shell />;
 }
 

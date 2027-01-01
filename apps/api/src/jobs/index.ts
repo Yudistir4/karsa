@@ -4,6 +4,7 @@ import { createMissed } from "../services/repeat.ts";
 import { purgeTrash } from "../services/trash.ts";
 import { sweepFiles } from "./files.ts";
 import { sendOutbox } from "./outbox.ts";
+import { sendReminders } from "./push.ts";
 import { remind } from "./reminders.ts";
 import { stopForgottenTimers } from "./timers.ts";
 
@@ -12,6 +13,8 @@ type Job = (options: JobOptions) => Promise<void>;
 
 /** Pekerjaan berkala dan jaraknya dalam menit. Semuanya aman dijalankan berulang. */
 const JOBS: { name: string; every: number; run: Job }[] = [
+  // Paling depan, karena yang ini terikat jam.
+  { name: "pengingat di perangkat", every: 1, run: sendReminders },
   { name: "pengingat harian", every: 1, run: remind },
   { name: "kirim pemberitahuan", every: 1, run: sendOutbox },
   { name: "penghitung waktu", every: 5, run: stopForgottenTimers },

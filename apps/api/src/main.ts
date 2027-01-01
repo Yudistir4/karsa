@@ -12,6 +12,7 @@ import { env } from "./env.ts";
 import { startJobs } from "./jobs/index.ts";
 import { openMailer } from "./lib/mail.ts";
 import { fromOldAddress } from "./lib/old-address.ts";
+import { openPush } from "./lib/push.ts";
 import { openStorages } from "./lib/storage.ts";
 import { openWhatsApp } from "./lib/whatsapp.ts";
 import { settings } from "./schema.ts";
@@ -34,6 +35,7 @@ const services = {
   storages: openStorages(env),
   mailer: env.mail && openMailer(env.mail),
   whatsapp: env.waha && openWhatsApp(env.waha),
+  push: openPush(env.appUrl),
 };
 const app = createApp({ ...services, setupCode: env.setupCode, clientIp });
 const stopJobs = startJobs(services);

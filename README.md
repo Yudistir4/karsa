@@ -14,6 +14,7 @@ Manajemen proyek dan absensi untuk tim kecil, dipasang di server sendiri. Cara k
 - **Absensi**: masuk dan pulang untuk tim remote, di kantor, atau campuran, jenis izin dan jatah cuti yang bisa diatur, bukti izin, hari libur nasional, kalender siapa yang tidak masuk, rekap bulanan.
 - **Peran**: buat peran sendiri dan pilih aksesnya satu per satu.
 - **Klien**: melihat timeline lewat link tanpa login, atau lewat akun klien yang bisa berkomentar.
+- **Pengingat** di HP dan laptop: 5 menit sebelum sesi mulai, dan di pagi hari kalau ada tenggat hari ini.
 - **Pemberitahuan** di aplikasi, dan kalau dipasang juga lewat email atau WhatsApp.
 - **MCP** supaya asisten AI bisa membuat proyek, mengisi dan mengatur tugas, menyusun jadwal per jam, mencari jadwal yang bertabrakan, mencatat waktu, dan membaca rekap.
 
@@ -44,7 +45,7 @@ Ada skrip pemasangan untuk server Linux dengan Docker dan Traefik, lengkap denga
 Pilihan yang bisa ditambahkan setelahnya:
 
 - [Lampiran di Cloudflare R2](docs/penyimpanan-r2.md)
-- [Email dan WhatsApp](docs/pemberitahuan.md)
+- [Pengingat, email, dan WhatsApp](docs/pemberitahuan.md)
 
 ## Lupa kata sandi
 

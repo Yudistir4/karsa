@@ -67,6 +67,16 @@ export const notifyPrefsInput = z.object({
 export const phoneInput = z.object({ phone });
 export const phoneCodeInput = z.object({ code: z.string().trim().regex(/^\d{6}$/, "Kodenya 6 angka") });
 export const notifyTestInput = z.object({ channel: z.enum(["email", "wa"]) });
+/** Bentuknya dari PushSubscription di browser. */
+export const pushDeviceInput = z.object({
+  endpoint: z.string().max(1000),
+  keys: z.object({
+    p256dh: z.string().regex(/^[\w-]{87}=?$/, "Kunci perangkatnya tidak valid"),
+    auth: z.string().regex(/^[\w-]{22}={0,2}$/, "Kunci perangkatnya tidak valid"),
+  }),
+  /** Kirim satu pengingat percobaan, supaya langsung ketahuan kalau tidak sampai. */
+  greet: z.boolean().default(false),
+});
 
 export const settingsInput = z.object({
   workspaceName: text(60, "Nama tim").optional(),

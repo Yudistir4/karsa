@@ -50,3 +50,38 @@ self.addEventListener("fetch", (event) => {
   if (FILES.includes(pathname) || pathname.startsWith("/assets/"))
     event.respondWith(caches.open(CACHE).then(async (cache) => (await cache.match(pathname)) ?? (await caches.match(pathname)) ?? fetch(request)));
 });
+
+/** Pengingat dari server. Judul, isi, dan halaman yang dibuka sudah jadi di sana (apps/api/src/jobs/push.ts). */
+self.addEventListener("push", (event) => {
+  const { title, body, link, tag } = event.data.json();
+  event.waitUntil(
+    self.registration.showNotification(title, { body, tag, lang: "id", icon: "/icon-192.png", badge: "/lencana.png", data: { link } }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const { link } = event.notification.data;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window" });
+      // Jendela kecil, undangan, dan halaman untuk klien tidak bisa membuka tugas.
+      const open = windows.find(({ url }) => !/^\/(sekarang|t|undangan)(\/|$)/.test(new URL(url).pathname));
+      if (!open) return self.clients.openWindow(link);
+      open.postMessage({ buka: link });
+      await open.focus();
+    })(),
+  );
+});
+
+// Browser kadang mengganti alamatnya sendiri.
+self.addEventListener("pushsubscriptionchange", (event) => {
+  event.waitUntil(
+    (async () => {
+      const options = event.oldSubscription?.options;
+      const next = event.newSubscription ?? (options && (await self.registration.pushManager.subscribe(options)));
+      if (next)
+        await fetch("/api/me/push", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+    })(),
+  );
+});

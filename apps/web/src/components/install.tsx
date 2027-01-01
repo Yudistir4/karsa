@@ -1,16 +1,14 @@
 import { MonitorSmartphone } from "lucide-react";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { install, useInstall, useOnline } from "@/lib/pwa";
-
-const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+import { install, isApple, useInstall, useOnline } from "@/lib/pwa";
 
 /** Pasang di HP atau komputer ini. Hilang sendiri kalau sudah dibuka sebagai aplikasi. */
 export function InstallButton({ className }: { className: string }) {
   const state = useInstall();
   const [help, setHelp] = useState(false);
   if (state === "terpasang") return null;
-  const steps = apple()
+  const steps = isApple()
     ? ["Buka halaman ini di Safari.", "Ketuk tombol Bagikan, kotak dengan panah ke atas.", "Pilih “Tambahkan ke Layar Utama”, lalu Tambah."]
     : ["Buka halaman ini di Chrome.", "Ketuk titik tiga di pojok kanan atas.", "Pilih “Instal aplikasi” atau “Tambahkan ke layar utama”."];
   return (

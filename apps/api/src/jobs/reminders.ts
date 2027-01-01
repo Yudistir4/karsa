@@ -1,23 +1,28 @@
 import { localDate, localTime, toMinutes, weekday } from "@karsa/shared";
-import { and, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, lte, or } from "drizzle-orm";
 import { isStaff, loadUsers, projectScope } from "../context.ts";
 import type { Db } from "../db.ts";
 import { attendance, columns, holidays, jobRuns, projects, settings, taskAssignees, tasks, users } from "../schema.ts";
 import { peopleOnLeave, trackedPeople } from "../services/attendance.ts";
 import { notifySystem, pruneNotifications } from "../services/feed.ts";
 import type { JobOptions } from "./index.ts";
+import { once } from "./once.ts";
 
-const DUE_AT = toMinutes("08:00");
+export const DUE_AT = toMinutes("08:00");
 /** Yang belum absen diingatkan segini lama setelah batas terlambatnya lewat. */
 const ATTENDANCE_DELAY_MIN = 15;
 /** Kalau server sempat mati, pengingatnya masih menyusul selama ini. Setelah itu sudah tidak berguna. */
-const CATCH_UP_MIN = 180;
+export const CATCH_UP_MIN = 180;
+const KEEP_RUNS_MS = 30 * 86_400_000;
 
 export async function remind({ db, now }: JobOptions): Promise<void> {
   const [config] = await db.select().from(settings);
   if (!config) return;
   const today = localDate(now, config.timezone);
-  await once(db, now, `rapikan-kabar:${today}`, () => pruneNotifications(db, now));
+  await once(db, now, `rapikan-kabar:${today}`, async () => {
+    await pruneNotifications(db, now);
+    await db.delete(jobRuns).where(lt(jobRuns.ranAt, new Date(now.getTime() - KEEP_RUNS_MS)));
+  });
 
   const minute = toMinutes(localTime(now, config.timezone));
   const isTime = (at: number) => minute >= at && minute <= at + CATCH_UP_MIN;
@@ -29,18 +34,6 @@ export async function remind({ db, now }: JobOptions): Promise<void> {
 
   if (dueNow) await once(db, now, `pengingat-tenggat:${today}`, () => remindDue(db, now, today));
   if (attendanceNow) await once(db, now, `pengingat-absen:${today}`, () => remindAttendance(db, now, today));
-}
-
-/** Sekali saja untuk setiap `key`, walau ada dua server. Kalau gagal, penandanya dilepas supaya dicoba lagi semenit kemudian. */
-async function once(db: Db, now: Date, key: string, work: () => Promise<void>): Promise<void> {
-  const claimed = await db.insert(jobRuns).values({ key, ranAt: now }).onConflictDoNothing().returning({ key: jobRuns.key });
-  if (!claimed.length) return;
-  try {
-    await work();
-  } catch (err) {
-    await db.delete(jobRuns).where(eq(jobRuns.key, key));
-    throw err;
-  }
 }
 
 function dueText(due: number, late: number): string {

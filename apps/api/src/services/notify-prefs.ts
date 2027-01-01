@@ -54,7 +54,7 @@ const DAY = 24 * 3_600_000;
 const sent = new Map<string, number[]>();
 
 /** Tolak kalau `key` sudah `max` kali dalam `windowMs` terakhir. */
-function limit(key: string, now: number, max: number, windowMs: number, message: string): void {
+export function limit(key: string, now: number, max: number, windowMs: number, message: string): void {
   const recent = (sent.get(key) ?? []).filter((at) => at > now - windowMs);
   if (recent.length >= max) throw new AppError(429, message);
   sent.set(key, [...recent, now]);

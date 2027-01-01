@@ -6,7 +6,7 @@
 | --- | --- |
 | `packages/shared` | Bentuk data, aturan isian, daftar akses, dan hitungan yang harus sama di server dan web (absensi, pengulangan, lama waktu). |
 | `apps/api` | Hono + Drizzle. Semua aturan ada di `src/services`. HTTP (`src/routes`) dan MCP (`src/mcp`) hanya memanggilnya. |
-| `apps/api/src/jobs` | Pekerjaan berkala: kirim email/WhatsApp, pengingat, bersih-bersih berkas, penghitung waktu yang lupa dihentikan. |
+| `apps/api/src/jobs` | Pekerjaan berkala: pengingat ke perangkat, kirim email/WhatsApp, pengingat harian, bersih-bersih berkas, penghitung waktu yang lupa dihentikan. |
 | `apps/web` | React + TanStack Router/Query + shadcn. |
 | `apps/desktop` | Bingkai aplikasi desktop (Tauri): jendela yang selalu di atas, ikon di sebelah jam, dan layar isian alamat. |
 | `deploy` | Pemasangan di server: kirim, cadangan, pemulihan. |
@@ -133,6 +133,8 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - Yang belum masuk hanya boleh mengirim isian kecil (16 KB). Batas 512 KB baru berlaku setelah orangnya dikenali.
 - Percobaan masuk dibatasi per email dan per jaringan. Mengganti kata sandi mengeluarkan perangkat lain dan mematikan kunci MCP.
 - Nomor WhatsApp baru tersimpan setelah kode yang dikirim ke nomor itu dimasukkan.
+- Perangkat yang menerima pengingat terikat ke sesi masuknya. Begitu keluar, dikeluarkan, atau mengganti kata sandi, perangkat itu berhenti menerima judul tugas.
+- Alamat pengingat dikirim oleh browser, jadi server hanya mau menghubungi layanan notifikasi yang dikenal (`lib/push.ts`), bukan alamat sembarang.
 - Di alamat https, server menolak jalan sebelum `SETUP_CODE` diisi, supaya akun pemilik tidak bisa dibuat orang lain.
 
 ### Lama waktu yang diketik

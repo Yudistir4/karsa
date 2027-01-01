@@ -1,18 +1,64 @@
 import type { NotifyPrefs, NotifyPrefsInput } from "@karsa/shared";
+import { useQuery } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { LoadError, Skeleton } from "@/components/common";
 import { Field, Section } from "@/components/form";
-import { Button } from "@/components/ui/button";
+import { InstallButton } from "@/components/install";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
-import { can, useMe, useNotifyPrefs, useSend } from "@/lib/queries";
+import { can, isStaff, useMe, useNotifyPrefs, useSend } from "@/lib/queries";
+import { readReminders, turnOff, turnOn, type ReminderState } from "@/lib/reminders";
+import { cn } from "cn";
 
 const GUIDE = "https://github.com/Yudistir4/karsa/blob/main/docs/pemberitahuan.md";
 
 export function NotificationSettings() {
+  return (
+    <>
+      {isStaff(useMe()) && <DeviceReminders />}
+      <Channels />
+    </>
+  );
+}
+
+const REMINDERS: Record<ReminderState, string> = {
+  nyala: "5 menit sebelum sesimu mulai, dan jam 08.00 kalau ada tenggat hari ini.",
+  mati: "5 menit sebelum sesimu mulai, dan jam 08.00 kalau ada tenggat hari ini.",
+  diblokir: "Notifikasi Karsa diblokir di sini. Izinkan dulu di pengaturan browsernya.",
+  pasang: "Pasang Karsa di layar utama dulu, lalu nyalakan dari sana.",
+  "tidak bisa": "Browser ini tidak bisa menerima pengingat.",
+};
+
+function DeviceReminders() {
+  const { data: state } = useQuery({ queryKey: ["pengingat-perangkat"], queryFn: readReminders });
+  const save = useSend((on: boolean) => (on ? turnOn() : turnOff()), ["pengingat-perangkat"]);
+  const on = save.isPending ? save.variables : state === "nyala";
+  return (
+    <Section title="Pengingat">
+      {!state && <Skeleton className="h-20" />}
+      {state && (
+        <ul className="rounded-lg border">
+          <Row
+            id="pengingat-perangkat"
+            name="Di perangkat ini"
+            detail={REMINDERS[state]}
+            on={on}
+            disabled={save.isPending || (state !== "nyala" && state !== "mati")}
+            onChange={(next) => save.mutate(next)}
+          >
+            {state === "pasang" && <InstallButton className={cn(buttonVariants({ variant: "outline", size: "sm" }), "justify-self-start")} />}
+          </Row>
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function Channels() {
   const { data, error, refetch } = useNotifyPrefs();
   return (
     <Section
@@ -188,7 +234,7 @@ function Row({
   on: boolean;
   disabled: boolean;
   onChange: (on: boolean) => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <li className="grid gap-3 p-4">

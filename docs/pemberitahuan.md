@@ -1,10 +1,26 @@
-# Pemberitahuan lewat email dan WhatsApp
+# Pengingat dan pemberitahuan
+
+## Pengingat di HP dan laptop
+
+Muncul walau Karsa sedang tidak dibuka, dan tidak perlu memasang apa pun di server. Isinya hanya dua:
+
+- **Sesi yang mau mulai**, 5 menit sebelumnya.
+- **Tenggat hari ini** yang belum selesai, sekali jam 08.00, juga di hari libur.
+
+Setiap orang menyalakannya sendiri di **Pengaturan → Pemberitahuan**, sekali untuk setiap perangkat. Yang sedang izin tidak diingatkan.
+
+- Alamat Karsa harus `https` (kecuali `localhost`).
+- Di iPhone dan iPad, Karsa harus dipasang di layar utama dulu.
+- Di laptop, browsernya harus jalan. Yang terlewat selagi browsernya tertutup tidak menyusul kalau sesinya sudah mulai.
+- Server perlu bisa menghubungi layanan notifikasi milik pembuat browsernya (Google, Apple, Mozilla, atau Microsoft). Isinya disandi, jadi mereka tidak bisa membacanya.
+
+## Email dan WhatsApp
 
 Kabar selalu masuk ke Kotak masuk di aplikasi. Kalau dipasang, kabar yang belum dibaca juga bisa dikirim ke email atau WhatsApp. Keduanya boleh dipasang salah satu saja, atau tidak sama sekali.
 
 Pemasangannya sekali di server. Setelah itu setiap orang menyalakan sendiri di **Pengaturan → Pemberitahuan**; awalnya semua mati.
 
-## Yang dikirim
+### Yang dikirim
 
 - Hanya kabar yang belum dibaca setelah 2 menit, digabung jadi satu pesan per orang.
 - Kabar dari sebelum salurannya dinyalakan tidak ikut dikirim.

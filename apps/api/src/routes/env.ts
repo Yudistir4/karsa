@@ -2,10 +2,18 @@ import type { Context, Hono } from "hono";
 import type { Ctx, User } from "../context.ts";
 import type { Db } from "../db.ts";
 import type { Mailer } from "../lib/mail.ts";
+import type { PushSend } from "../lib/push.ts";
 import type { Storages } from "../lib/storage.ts";
 import type { WhatsApp } from "../lib/whatsapp.ts";
 
-export type Env = { Variables: { user: User; ctx: Ctx } };
+export type Env = {
+  Variables: {
+    user: User;
+    ctx: Ctx;
+    /** Sidik sesi masuknya, hanya ada di /api. */
+    session: string;
+  };
+};
 export type App = Hono<Env>;
 export type SignIn = (c: Context, token: string) => void;
 
@@ -16,6 +24,7 @@ export interface AppOptions {
   /** null = salurannya belum dipasang. */
   mailer?: Mailer | null;
   whatsapp?: WhatsApp | null;
+  push?: PushSend;
   /** Kalau diisi, penyiapan awal wajib menyertakan kode ini. */
   setupCode?: string | null;
   /** Alamat IP peminta, untuk membatasi percobaan login. */

@@ -32,6 +32,7 @@ import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
 import { can, isStaff, useAppState, useLeaves, useLiveUpdates, useMe, useNotifications, useProjects } from "@/lib/queries";
+import { turnOff } from "@/lib/reminders";
 import { useTheme } from "@/lib/theme";
 import { DOT, UserAvatar } from "./common";
 import { ConfirmProvider } from "./confirm";
@@ -181,6 +182,7 @@ function SidebarBody({ openSearch, onNavigate }: { openSearch: () => void; onNav
 
   const signOut = async () => {
     try {
+      await turnOff().catch(() => {});
       await api.post("/auth/logout");
       location.assign("/");
     } catch (err) {

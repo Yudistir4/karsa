@@ -8,7 +8,8 @@ import { openTestDb, PASSWORD, startTestApp, type TestApp } from "./testing.ts";
 const now = new Date("2026-12-21T02:05:00Z");
 const account = { workspaceName: "Tim Baru", name: "Andi", email: "andi@contoh.test", password: PASSWORD };
 
-describe("penyiapan awal", () => {
+// Setiap tes membuka database baru, dan itu bisa lama kalau komputernya sedang sibuk.
+describe("penyiapan awal", { timeout: 60_000 }, () => {
   it("tanggal merah langsung terisi tanpa cuti bersama, dan timnya dianggap remote", async () => {
     const { db, close } = await openTestDb();
     await accounts.setup(db, account, now);
