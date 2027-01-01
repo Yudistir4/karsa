@@ -5,7 +5,7 @@ Manajemen proyek dan absensi untuk tim kecil, dipasang di server sendiri. Cara k
 *Self-hosted project management and attendance for small teams. The interface is in Indonesian.*
 
 - **Proyek**: papan, daftar, kalender, Gantt, dan backlog. Tugas bisa punya beberapa penanggung jawab, subtugas, lampiran, kaitan "menunggu tugas lain", dan pengulangan.
-- **Semua proyek sekaligus**: satu daftar dan satu Gantt untuk semua tugas, beban kerja tiap orang, dan jadwal mana saja yang bertabrakan.
+- **Semua proyek sekaligus**: satu daftar dan satu Gantt untuk semua tugas, beban kerja tiap orang, dan jadwal mana saja yang bentrok.
 - **Jadwal per jam**: atur jam berapa sampai jam berapa mengerjakan tugas apa, untuk sehari, seminggu, atau sebulan, sendiri atau satu tim. Pekerjaannya bisa diseret ke minggu lain, dan yang belum selesai dilanjutkan di jam lain tanpa menghapus jam yang sudah dijalani.
 - **Serba cepat**: klik kanan (atau tahan di HP) di tugas, proyek, dan jadwal mana pun, pintasan papan ketik untuk hampir semuanya (tekan `?`), dan tugas yang dihapus bisa dikembalikan selama 30 hari. Tugas yang salah tempat tinggal dipindah ke proyek lain.
 - **Bisa dipasang di HP** seperti aplikasi biasa (PWA), dan tampilannya mengikuti HP, tablet, sampai layar lebar.
@@ -16,7 +16,7 @@ Manajemen proyek dan absensi untuk tim kecil, dipasang di server sendiri. Cara k
 - **Klien**: melihat timeline lewat link tanpa login, atau lewat akun klien yang bisa berkomentar.
 - **Pengingat** di HP dan laptop: 5 menit sebelum sesi mulai, dan di pagi hari kalau ada tenggat hari ini.
 - **Pemberitahuan** di aplikasi, dan kalau dipasang juga lewat email atau WhatsApp.
-- **MCP** supaya asisten AI bisa membuat proyek, mengisi dan mengatur tugas, menyusun jadwal per jam, mencari jadwal yang bertabrakan, mencatat waktu, dan membaca rekap.
+- **MCP** supaya asisten AI bisa membuat proyek, mengisi dan mengatur tugas, menyusun jadwal per jam, mencari jadwal yang bentrok, mencatat waktu, dan membaca rekap.
 
 ## Menjalankan di komputer sendiri
 

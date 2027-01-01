@@ -38,15 +38,19 @@ export interface PlannedHours {
   end: string;
 }
 
-/** Satu orang memegang beberapa tugas di hari-hari yang sama. */
+/** "jam" = dua sesi di jam yang sama. "beban" = jumlah jamnya lebih dari sehari kerja. */
+export type OverlapReason = "jam" | "beban";
+
+/** Beberapa tugas satu orang yang tidak mungkin dikerjakan semua di hari-hari itu. */
 export interface Overlap {
   userId: string;
+  reason: OverlapReason;
   start: string;
   end: string;
   taskIds: string[];
-  /** Paling banyak berapa tugas dalam sehari. */
-  most: number;
-  /** Yang bertumpuk di tiap harinya. Akhir pekan di tengahnya tidak ikut. */
+  /** Jumlah pekerjaan di hari yang paling penuh, dalam menit. */
+  minutes: number;
+  /** Yang bentrok di tiap harinya. Akhir pekan di tengahnya tidak ikut. */
   days: { date: string; taskIds: string[] }[];
 }
 
@@ -67,13 +71,14 @@ export interface OverlapOptions<T> {
 export interface DayLoad {
   date: string;
   taskIds: string[];
-  /** Yang bertumpuk, atau null kalau harinya masih muat. */
-  crowded: string[] | null;
+  /** null kalau harinya masih muat. */
+  crowded: { reason: OverlapReason; taskIds: string[]; minutes: number } | null;
 }
 
 /**
- * Pekerjaan tiap orang per hari, mulai hari ini. Dua tugas di hari yang sama tidak dianggap bertumpuk kalau lamanya
- * diketahui (dari jam yang disisihkan, atau perkiraannya dibagi rata) dan jumlahnya masih muat sehari.
+ * Pekerjaan tiap orang per hari, mulai hari ini. Beberapa tugas di hari yang sama itu biasa, jadi baru dianggap bentrok
+ * kalau pasti: jam sesinya sama, atau jumlah lamanya (dari jam yang disisihkan, atau perkiraannya dibagi rata) tidak muat
+ * sehari. Yang lamanya tidak diketahui tidak ikut dijumlahkan.
  */
 export function dailyLoad<T extends ClashTask>(tasks: T[], options: OverlapOptions<T>): Map<string, DayLoad[]> {
   const { workdays, today, hours = [], dayMinutes = 480, alone, spanOf = taskSpan } = options;
@@ -105,20 +110,19 @@ export function dailyLoad<T extends ClashTask>(tasks: T[], options: OverlapOptio
 
   const loadOn = (userId: string, works: Work[], date: string): DayLoad => {
     const mine = planned.get(`${userId}|${date}`) ?? [];
-    const crowded = new Set(mine.flatMap((a) => (mine.some((b) => b !== a && hoursOverlap(a, b)) ? [a.taskId] : [])));
+    const sameHour = [...new Set(mine.flatMap((a) => (mine.some((b) => b !== a && hoursOverlap(a, b)) ? [a.taskId] : [])))];
     let active = works.filter(({ span, days }) => span.start <= date && date <= span.end && (workdays.works(date) || days === 0));
     // Induk hanya wadah: yang dikerjakan subtugasnya.
     const parents = new Set(active.map((w) => w.task.parentId));
     active = active.filter((w) => !parents.has(w.task.id));
-    if (active.length >= 2) {
-      let total = 0;
-      for (const { task, days } of active) {
-        const set = mine.filter((h) => h.taskId === task.id).reduce((sum, h) => sum + toMinutes(h.end) - toMinutes(h.start), 0);
-        total += set || (task.estimateMin ? task.estimateMin / Math.max(1, days) : Infinity);
-      }
-      if (total > dayMinutes) for (const { task } of active) crowded.add(task.id);
-    }
-    return { date, taskIds: [...new Set([...active.map((w) => w.task.id), ...mine.map((h) => h.taskId)])], crowded: crowded.size ? [...crowded] : null };
+    const known = new Map(active.flatMap(({ task, days }) => (task.estimateMin ? [[task.id, task.estimateMin / Math.max(1, days)] as const] : [])));
+    for (const id of new Set(mine.map((h) => h.taskId)))
+      known.set(id, mine.filter((h) => h.taskId === id).reduce((sum, h) => sum + toMinutes(h.end) - toMinutes(h.start), 0));
+    const minutes = Math.round([...known.values()].reduce((sum, m) => sum + m, 0));
+    const taskIds = [...new Set([...active.map((w) => w.task.id), ...mine.map((h) => h.taskId)])];
+    if (sameHour.length) return { date, taskIds, crowded: { reason: "jam", taskIds: sameHour, minutes } };
+    const full = known.size >= 2 && minutes > dayMinutes;
+    return { date, taskIds, crowded: full ? { reason: "beban", taskIds: taskIds.filter((id) => known.has(id)), minutes } : null };
   };
 
   const out = new Map<string, DayLoad[]>();
@@ -134,7 +138,7 @@ export function dailyLoad<T extends ClashTask>(tasks: T[], options: OverlapOptio
   return out;
 }
 
-/** Hari-hari bertumpuk yang bersambung dijadikan satu. Akhir pekan di tengah tidak memutus: Jumat dan Senin tetap satu tumpukan. */
+/** Hari-hari bentrok yang bersambung dan sebabnya sama dijadikan satu. Akhir pekan di tengah tidak memutus: Jumat dan Senin tetap satu. */
 export function joinOverlaps(loads: Map<string, DayLoad[]>, workdays: Workdays): Overlap[] {
   const out: Overlap[] = [];
   for (const [userId, days] of loads) {
@@ -142,18 +146,18 @@ export function joinOverlaps(loads: Map<string, DayLoad[]>, workdays: Workdays):
     for (const { date, crowded } of days) {
       if (!crowded) continue;
       const between: number = run && diffDays(run.end, date) > 1 ? workdays.count(addDays(run.end, 1), addDays(date, -1)) : 0;
-      if (run && !between) {
+      if (run && !between && run.reason === crowded.reason) {
         run.end = date;
-        run.taskIds = [...new Set([...run.taskIds, ...crowded])];
-        run.most = Math.max(run.most, crowded.length);
-        run.days.push({ date, taskIds: crowded });
+        run.taskIds = [...new Set([...run.taskIds, ...crowded.taskIds])];
+        run.minutes = Math.max(run.minutes, crowded.minutes);
+        run.days.push({ date, taskIds: crowded.taskIds });
       } else {
-        run = { userId, start: date, end: date, taskIds: crowded, most: crowded.length, days: [{ date, taskIds: crowded }] };
+        run = { userId, ...crowded, start: date, end: date, days: [{ date, taskIds: crowded.taskIds }] };
         out.push(run);
       }
     }
   }
-  return out.sort((a, b) => a.start.localeCompare(b.start) || b.most - a.most);
+  return out.sort((a, b) => a.start.localeCompare(b.start) || b.minutes - a.minutes);
 }
 
 export const findOverlaps = <T extends ClashTask>(tasks: T[], options: OverlapOptions<T>): Overlap[] => joinOverlaps(dailyLoad(tasks, options), options.workdays);

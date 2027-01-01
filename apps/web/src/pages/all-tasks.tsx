@@ -35,7 +35,7 @@ interface View extends Filters {
 }
 const START: View = { ...NO_FILTER, subtasks: true, grouping: "tenggat", done: false };
 
-/** Tugas dari semua proyek yang bisa dibuka: daftarnya, garis waktunya, dan yang jadwalnya bertabrakan. */
+/** Tugas dari semua proyek yang bisa dibuka: daftarnya, garis waktunya, dan yang jadwalnya bentrok. */
 export function AllTasksPage() {
   const me = useMe();
   const { tab = "daftar" } = useSearch({ from: "/app/tugas" });
@@ -86,7 +86,7 @@ export function AllTasksPage() {
         </EmptyState>
       );
     if (tab === "gantt") return <CombinedGantt tasks={tasks} view={view} setView={setView} canEdit={canEdit} onOpen={onOpen} />;
-    if (tab === "tabrakan")
+    if (tab === "bentrok")
       return clashes ? <ClashList clashes={clashes} shown={ids} people={view.assignees} canEdit={canEdit} onOpen={onOpen} /> : <Skeleton className="m-4 h-72" />;
     return <GroupedList tasks={tasks} done={showDone ? doneTasks : undefined} view={view} onOpen={onOpen} />;
   };
@@ -112,10 +112,10 @@ export function AllTasksPage() {
           { value: "daftar", label: <><List className="hidden size-3.5 lg:block" /> Daftar</> },
           { value: "gantt", label: <><ChartGantt className="hidden size-3.5 lg:block" /> Gantt</> },
           {
-            value: "tabrakan",
+            value: "bentrok",
             label: (
               <>
-                <TriangleAlert className="hidden size-3.5 lg:block" /> Tabrakan
+                <TriangleAlert className="hidden size-3.5 lg:block" /> Bentrok
                 {count > 0 && <span className="text-destructive font-semibold tabular-nums">{count}</span>}
               </>
             ),
@@ -123,7 +123,7 @@ export function AllTasksPage() {
         ]}
       >
         <FilterMenu view={view} onChange={setView} projects={active} />
-        {tab !== "tabrakan" && <DisplayMenu view={view} onChange={setView} list={tab === "daftar"} />}
+        {tab !== "bentrok" && <DisplayMenu view={view} onChange={setView} list={tab === "daftar"} />}
       </ViewBar>
       <FilterChips view={view} onChange={setView} projects={active} />
       <div className="flex min-h-0 flex-1 flex-col">{content()}</div>

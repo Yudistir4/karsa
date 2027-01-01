@@ -171,7 +171,7 @@ export function loadParts(days: DayLoad[]): LoadPart[] {
   return out;
 }
 
-/** Hari-hari sebuah tugas ikut bertumpuk, sebagai rentang. */
+/** Hari-hari sebuah tugas ikut bentrok, sebagai rentang. */
 export function crowdedSpans(id: string, overlaps: Overlap[]): Span[] {
   const days = [...new Set(overlaps.flatMap((o) => o.days.filter((d) => d.taskIds.includes(id)).map((d) => d.date)))].sort();
   const out: Span[] = [];

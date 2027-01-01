@@ -250,12 +250,12 @@ describe("waktu dan izin", () => {
     expect(await ok("budi", "list_leaves")).toEqual([]);
   });
 
-  it("jam pengerjaan disisihkan, dipindah, dan tabrakannya ketahuan", async () => {
+  it("jam pengerjaan disisihkan, dipindah, dan bentroknya ketahuan", async () => {
     const budi = (await test.people()).Budi!.id;
     await ok("andi", "create_project", { name: "Jam", key: "JAM" });
     await ok("andi", "create_tasks", {
       projectId: "JAM",
-      tasks: ["Satu", "Dua"].map((title) => ({ title, startDate: "2027-04-05", dueDate: "2027-04-05", assigneeIds: [budi] })),
+      tasks: ["Satu", "Dua"].map((title) => ({ title, startDate: "2027-04-05", dueDate: "2027-04-05", estimateMin: 300, assigneeIds: [budi] })),
     });
     const overlaps = async () => (await ok<{ overlaps: { tasks: { code: string }[] }[] }>("budi", "find_clashes")).overlaps.map((o) => o.tasks.map((t) => t.code));
     test.clock = new Date("2027-04-05T01:00:00Z");

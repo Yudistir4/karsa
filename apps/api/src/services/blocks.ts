@@ -181,7 +181,7 @@ export async function onlyPerson(db: Db): Promise<string | undefined> {
   return staff.length === 1 ? staff[0]!.id : undefined;
 }
 
-/** Jadwal yang bertabrakan mulai hari ini, dari semua proyek yang bisa dibuka. */
+/** Jadwal yang bentrok mulai hari ini, dari semua proyek yang bisa dibuka. */
 export async function clashes(ctx: Ctx) {
   const today = localDate(ctx.now, (await getSettings(ctx.db)).timezone);
   const range = { from: today, to: addDays(today, LOOK_AHEAD) };

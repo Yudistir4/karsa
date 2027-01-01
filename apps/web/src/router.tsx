@@ -124,7 +124,9 @@ const routeTree = root.addChildren([
       getParentRoute: () => app,
       path: "/tugas",
       component: staffOnly(AllTasksPage),
-      validateSearch: (s: Record<string, unknown>): { tab?: AllTasksTab } => withTab(oneOf(ALL_TASKS_TABS, s.tab)),
+      validateSearch: (s: Record<string, unknown>): { tab?: AllTasksTab } =>
+        // "tabrakan" nama lamanya, mungkin masih ada di tautan yang disimpan orang.
+        withTab(oneOf(ALL_TASKS_TABS, s.tab === "tabrakan" ? "bentrok" : s.tab)),
       loader: () => staff() && warm(load.allTasks, load.projects, load.people, load.labels),
     }),
     createRoute({

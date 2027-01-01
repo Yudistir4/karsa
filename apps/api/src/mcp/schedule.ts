@@ -7,7 +7,7 @@ const end = z.string().describe("HH:MM, boleh 24:00");
 const blockId = z.string().describe("id dari list_schedule");
 const userId = z.string().optional().describe("bawaannya pemilik kunci");
 
-/** Rencana per jam dan pemeriksaan tabrakannya. */
+/** Rencana per jam dan pemeriksaan bentroknya. */
 export function scheduleTools({ ctx, read, add, change }: Toolbox): void {
   read(
     "list_schedule",
@@ -17,7 +17,7 @@ export function scheduleTools({ ctx, read, add, change }: Toolbox): void {
   );
   add(
     "plan_hours",
-    "Sisihkan jam untuk mengerjakan sebuah tugas di satu hari. Tanggal mulai dan tenggat tugasnya tidak ikut berubah. Lihat list_schedule dulu supaya jamnya tidak bertumpuk. Pekerjaan yang belum selesai dilanjutkan dengan jam baru untuk tugas yang sama. Kalau tanggalnya melewati tenggat tugasnya (task.dueDate), beri tahu orangnya.",
+    "Sisihkan jam untuk mengerjakan sebuah tugas di satu hari. Tanggal mulai dan tenggat tugasnya tidak ikut berubah. Lihat list_schedule dulu supaya jamnya tidak bentrok. Pekerjaan yang belum selesai dilanjutkan dengan jam baru untuk tugas yang sama. Kalau tanggalnya melewati tenggat tugasnya (task.dueDate), beri tahu orangnya.",
     { taskId: taskRef, date: day, start, end, userId },
     async ({ taskId, ...input }) => blocks.createBlock(ctx, { ...input, taskId: await taskIdOf(ctx, taskId) }),
   );
@@ -30,7 +30,7 @@ export function scheduleTools({ ctx, read, add, change }: Toolbox): void {
   change("delete_hours", "Hapus satu rencana jam. Tugasnya tidak ikut terhapus.", { blockId }, (input) => blocks.deleteBlock(ctx, input.blockId));
   read(
     "find_clashes",
-    "Jadwal yang bertabrakan mulai hari ini, dari semua proyek: orang yang tugasnya bertumpuk di hari yang sama (tidak dihitung kalau jam atau perkiraannya masih muat 8 jam sehari), tugas yang jatuh saat orangnya cuti, dan tugas yang mulai sebelum yang ditunggunya selesai.",
+    "Jadwal yang bentrok mulai hari ini, dari semua proyek: orang yang punya dua sesi di jam yang sama (reason: jam) atau yang pekerjaannya lebih dari 8 jam sehari (reason: beban, jumlahnya di minutes; tugas tanpa jam dan perkiraan tidak dihitung), tugas yang jatuh saat orangnya cuti, dan tugas yang mulai sebelum yang ditunggunya selesai.",
     {},
     () => blocks.clashes(ctx),
   );

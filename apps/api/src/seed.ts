@@ -185,7 +185,7 @@ await db.insert(timeEntries).values(
   })),
 );
 
-// Rencana per jam mulai hari ini. Dua jadwal Budi sengaja bertumpuk, supaya tandanya kelihatan.
+// Rencana per jam mulai hari ini. Dua jadwal Budi sengaja bentrok, supaya tandanya kelihatan.
 const planned: [User, string, number, string, string][] = [
   [budi, menu, 0, "09:00", "11:30"],
   [budi, order, 0, "11:00", "12:00"],

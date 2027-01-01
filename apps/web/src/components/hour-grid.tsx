@@ -592,7 +592,7 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
       tabIndex={0}
       data-block={block.id}
       {...(movable ? { "data-seret": "" } : {})}
-      aria-label={`${time}, ${task.title}, ${task.projectName}${clash ? ", bertumpuk" : ""}${task.done ? ", selesai" : record ? `, dilanjutkan ${nextText(block.next!)}` : ""}${late ? `, ${lateText(late)}` : ""}`}
+      aria-label={`${time}, ${task.title}, ${task.projectName}${clash ? ", bentrok" : ""}${task.done ? ", selesai" : record ? `, dilanjutkan ${nextText(block.next!)}` : ""}${late ? `, ${lateText(late)}` : ""}`}
       aria-description={movable ? "Panah atas atau bawah menggeser 15 menit, kiri atau kanan sehari, Shift dan kanan seminggu, Shift dan bawah mengubah lamanya, Delete menghapus" : undefined}
       title={`${time} ${task.title}`}
       className={cn(

@@ -331,7 +331,7 @@ function BlockForm({ draft, inCard, close, onOpenTask, onGo }: FormProps) {
         {!valid && <p className="text-destructive text-[0.8125rem]">Jam selesai harus setelah jam mulai</p>}
         {clash.length > 0 && (
           <p className="text-destructive text-[0.8125rem] text-pretty">
-            Bertumpuk dengan {clash.map((b) => `${b.task?.title ?? "pekerjaan lain"} (${b.start}–${b.end})`).join(", ")}
+            Bentrok dengan {clash.map((b) => `${b.task?.title ?? "pekerjaan lain"} (${b.start}–${b.end})`).join(", ")}
           </p>
         )}
         {task && !(block && isRecord(block, hasEnded(block, moment()))) && <BlockDue taskId={task.id} date={date} saved={block?.date === date} />}

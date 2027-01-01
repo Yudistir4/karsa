@@ -81,7 +81,7 @@ export interface GanttGroup {
   name: string;
   color: LabelColor;
 }
-/** Yang dibutuhkan untuk menilai apakah pekerjaan seseorang bertumpuk. */
+/** Yang dibutuhkan untuk menilai apakah pekerjaan seseorang bentrok. */
 export interface Crowd {
   hours: PlannedHours[];
   /** Pemilik tugas yang belum ada orangnya, kalau timnya hanya satu orang. */
@@ -100,7 +100,7 @@ interface Props {
   columns?: ColumnInfo[];
   /** Baris judul per proyek, untuk Gantt yang memuat beberapa proyek. */
   groups?: GanttGroup[];
-  /** Kalau diisi, beban tiap orang tampil di atas dan hari yang bertumpuk ditandai. */
+  /** Kalau diisi, beban tiap orang tampil di atas dan hari yang bentrok ditandai. */
   crowd?: Crowd;
   calendar: WorkCalendar;
   today: string;
@@ -515,7 +515,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
     })
     // Yang bermasalah digambar terakhir supaya tidak tertutup garis lain.
     .sort((a, b) => Number(a.early) - Number(b.early));
-  /** Tempat-tempat yang jadwalnya bertabrakan: mendahului yang ditunggu, atau bertumpuk di orang yang sama. */
+  /** Tempat-tempat yang jadwalnya bentrok: mendahului yang ditunggu, atau tidak muat di hari orangnya. */
   const stops = [
     ...tasks.filter((t) => waits.get(t.id)?.clash).map((t) => ({ id: t.id, date: spans.get(t.id)!.start })),
     ...(load?.overlaps ?? []).flatMap((o) => {
@@ -630,11 +630,11 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
             variant="ghost"
             size="sm"
             className="text-destructive h-7 px-2 text-xs has-[>svg]:px-2 max-sm:has-[>svg]:px-1.5 pointer-coarse:h-10"
-            title={`${crowd ? "Bertumpuk di orang yang sama, atau mulai" : "Mulai"} sebelum tugas yang ditunggunya selesai. Klik untuk mendatanginya satu per satu.`}
+            title="Klik untuk mendatanginya satu per satu"
             onClick={nextClash}
           >
             <TriangleAlert /> {stops.length}
-            <span className="max-sm:sr-only">jadwal bentrok</span>
+            <span className="max-sm:sr-only">bentrok</span>
           </Button>
         )}
         <Legend away={zoom !== "bulan" && Boolean(away?.length)} crowd={Boolean(load?.overlaps.length)} />
@@ -812,7 +812,7 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
                   flash={flash === id}
                   project={loose}
                   crowded={crowdedOn.map((s) => `${s.start}~${s.end}`).join()}
-                  crowdNote={crowdedOn.length ? `Bertumpuk dengan ${listOf(mates.map(titleOf))} pada ${crowdedOn.slice(0, 2).map((s) => dateRange(s.start, s.end)).join(", ")}` : null}
+                  crowdNote={crowdedOn.length ? `Bentrok dengan ${listOf(mates.map(titleOf))} pada ${crowdedOn.slice(0, 2).map((s) => dateRange(s.start, s.end)).join(", ")}` : null}
                   waiting={wait ? listOf(wait.titles) : null}
                   clash={wait?.clash && now ? `Mulai ${shortDate(now.start)}, padahal ${wait.clash.title} baru selesai ${shortDate(wait.clash.end)}` : null}
                   today={today}
@@ -857,7 +857,7 @@ interface LoadRowProps {
   id: string;
   name: string;
   parts: LoadPart[];
-  /** Berapa hari yang bertumpuk. */
+  /** Berapa hari yang bentrok. */
   crowded: number;
   zoom: Zoom;
   today: string;
@@ -883,7 +883,7 @@ function LoadRow({ id, name, parts, crowded, zoom, today, titleOf, picked, onPic
         >
           <UserAvatar id={id} name={name} className="size-5 text-[0.5625rem]" />
           <span className="min-w-0 flex-1 truncate text-xs sm:text-[0.8125rem]">{name}</span>
-          {crowded > 0 && <span className="text-destructive hidden shrink-0 text-xs whitespace-nowrap @min-[15rem]:inline">{crowded} hari bertumpuk</span>}
+          {crowded > 0 && <span className="text-destructive hidden shrink-0 text-xs whitespace-nowrap @min-[15rem]:inline">{crowded} hari bentrok</span>}
         </button>
       </div>
       <div className="relative flex-1">
@@ -923,7 +923,7 @@ function Legend({ away, crowd }: { away: boolean; crowd: boolean }) {
       </span>
       {crowd && (
         <span className={item}>
-          <span className="bg-destructive h-[3px] w-3 rounded-full" /> Bertumpuk
+          <span className="bg-destructive h-[3px] w-3 rounded-full" /> Bentrok
         </span>
       )}
       {away && (
@@ -995,7 +995,7 @@ interface RowProps {
   column: ColumnInfo | undefined;
   /** Diisi kalau proyeknya tidak kelihatan dari judul kelompoknya. */
   project: GanttGroup | undefined;
-  /** Hari yang bertumpuk, "dari~sampai" dipisah koma. */
+  /** Hari yang bentrok, "dari~sampai" dipisah koma. */
   crowded: string;
   crowdNote: string | null;
   zoom: Zoom;

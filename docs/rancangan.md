@@ -49,10 +49,10 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Tugas yang selesai dan jadwalnya sudah lewat dilipat jadi satu baris** (`pastTasks`). Kalau tidak, semuanya menumpuk di atas yang sedang dikerjakan.
 - Di layar sentuh, menggeser jadwal perlu ditahan dulu. Usapan biasa tetap menggulir.
 
-### Semua tugas, tabrakan, dan jadwal per jam
+### Semua tugas, bentrok, dan jadwal per jam
 
-- **Tabrakan dihitung di satu tempat** (`packages/shared/src/clash.ts`), dipakai halaman Semua tugas, Gantt, dan alat MCP `find_clashes`. Ada tiga macam: bertumpuk di orang yang sama, bekerja saat sedang cuti, dan mulai sebelum yang ditunggu selesai.
-- **Dua tugas di hari yang sama belum tentu bertabrakan.** Kalau keduanya sudah punya jam dan jamnya tidak beradu, atau perkiraan waktunya masih muat 8 jam sehari, tidak dihitung. Kalau semuanya dihitung, tandanya muncul di mana-mana dan tidak dibaca lagi.
+- **Bentrok dihitung di satu tempat** (`packages/shared/src/clash.ts`), dipakai halaman Semua tugas, Gantt, dan alat MCP `find_clashes`. Ada empat macam: dua sesi di jam yang sama, lebih dari 8 jam sehari, bekerja saat sedang cuti, dan mulai sebelum yang ditunggu selesai. Di layar semuanya disebut "bentrok", bukan tabrakan atau bertumpuk.
+- **Hanya yang pasti yang disebut bentrok.** Beberapa tugas kecil di hari yang sama itu biasa. Tugas yang lamanya tidak diketahui tidak ikut dijumlahkan, karena kalau dianggap seharian tandanya muncul di mana-mana dan tidak dibaca lagi.
 - **Induk tidak dihitung** saat subtugasnya dipegang orang yang sama, karena pekerjaannya itu-itu juga.
 - **Tugas tanpa penanggung jawab** dianggap milik satu-satunya anggota kalau timnya cuma satu orang.
 - **Jadwal per jam adalah rencana, bukan catatan waktu.** Disimpan terpisah (`work_blocks`), tidak mengubah tanggal tugas, dan tidak masuk laporan waktu.
