@@ -9,7 +9,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { addDays, diffDays, readCalendar, type TaskCard, type WorkCalendar } from "@karsa/shared";
+import { addDays, diffDays, readCalendar, type MyTask, type TaskCard as Card, type WorkCalendar } from "@karsa/shared";
 import { cn } from "cn";
 import { CalendarPlus, ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -19,7 +19,7 @@ import { useReschedule } from "@/hooks/use-reschedule";
 import { calendarDays } from "@/lib/board-view";
 import { longDate, mediumDate, monthName, shiftMonth, today, weekdayName } from "@/lib/format";
 import { isStaff, useAway, useMe, usePersonName } from "@/lib/queries";
-import { EmptyState, PriorityIcon } from "./common";
+import { DOT, EmptyState, PriorityIcon } from "./common";
 import { calm } from "./flip";
 import { TaskRow } from "./list-layout";
 import { useNewTask } from "./new-task";
@@ -44,6 +44,9 @@ export function MonthNav({ month, onChange, max }: { month: string; onChange: (m
     </div>
   );
 }
+
+/** Proyeknya hanya disebut di kalender semua proyek. */
+type TaskCard = Card & Partial<Pick<MyTask, "projectName" | "projectColor">>;
 
 const MAX_SHOWN = 3;
 
@@ -78,7 +81,7 @@ function Agenda({ days, byDay, holidayOf, awayOf, now, jump, onOpen }: AgendaPro
           </h2>
           {day === now && !byDay.has(day) && <p className="text-muted-foreground border-b px-4 py-3 text-[0.8125rem]">Tidak ada yang jatuh tempo</p>}
           {(byDay.get(day) ?? []).map((t) => (
-            <TaskRow key={t.id} task={t} onOpen={onOpen} />
+            <TaskRow key={t.id} task={t} onOpen={onOpen} {...(t.projectName ? { note: t.projectName } : {})} />
           ))}
         </section>
       ))}
@@ -93,7 +96,8 @@ export function CalendarLayout({
   canEdit,
   onOpen,
 }: {
-  projectId: string;
+  /** Kosong = semua proyek. */
+  projectId?: string;
   tasks: TaskCard[];
   calendar: WorkCalendar;
   canEdit: boolean;
@@ -225,7 +229,7 @@ export function CalendarLayout({
                       size="icon-xs"
                       className="text-muted-foreground ml-auto opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                       aria-label={`Tambah tugas dengan tenggat ${longDate(day)}`}
-                      onClick={() => newTask({ projectId, dueDate: day })}
+                      onClick={() => newTask({ ...(projectId && { projectId }), dueDate: day })}
                     >
                       <Plus />
                     </Button>
@@ -282,6 +286,7 @@ function DayCell({ day, outside, off, holiday, children }: { day: string; outsid
 function ChipBody({ task }: { task: TaskCard }) {
   return (
     <span className="bg-card group-hover/keping:border-ring/50 flex w-full items-center gap-1 rounded border px-1.5 py-0.5 text-left text-xs">
+      {task.projectColor && <span className={cn("size-1.5 shrink-0 rounded-full", DOT[task.projectColor])} aria-hidden />}
       {task.priority !== "none" && <PriorityIcon priority={task.priority} className="hidden size-3 sm:block" />}
       <span className={cn("truncate", task.done && "text-muted-foreground line-through", !task.done && task.dueDate && task.dueDate < today() && "text-destructive")}>
         {task.title}
@@ -297,7 +302,7 @@ function Chip({ task, canDrag, onOpen }: { task: TaskCard; canDrag: boolean; onO
       ref={setNodeRef}
       type="button"
       data-tugas={task.id}
-      title={task.title}
+      title={task.projectName ? `${task.title} · ${task.projectName}` : task.title}
       {...listeners}
       onClick={() => onOpen(task.id)}
       className={cn("group/keping focus-visible:ring-ring/50 block w-full rounded outline-none focus-visible:ring-[3px]", isDragging && "opacity-35")}

@@ -1,4 +1,4 @@
-import type { AllTasks, Project, WorkBlock } from "@karsa/shared";
+import type { AllTasks, Board, Project, WorkBlock } from "@karsa/shared";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startTestApp, type Session, type TestApp } from "./testing.ts";
 
@@ -137,9 +137,37 @@ describe("tugas dari semua proyek", () => {
     expect(open.tasks.find((t) => t.id === b)).toMatchObject({ projectName: "Rahasia", columnName: "Belum mulai", columnIcon: "todo" });
     expect(open.tasks.map((t) => t.id)).not.toContain(beres);
     expect((await all(owner, true)).tasks.map((t) => t.id)).toEqual([beres]);
+    expect(open.columns.filter((c) => c.projectId === rahasia).map((c) => c.id)).toEqual(board.columns.map((c) => c.id));
     const seen = await all(sari);
     expect(new Set(seen.tasks.map((t) => t.projectName))).toEqual(new Set(["Website"]));
     expect(seen.links).toEqual([]);
+    expect(new Set(seen.columns.map((c) => c.projectId))).toEqual(new Set([web]));
+  });
+
+  it("papannya memuat yang baru selesai, dan subtugas lama selama induknya masih tampil", async () => {
+    const before = test.clock;
+    const { columns } = await owner.ok<Board>("GET", `/api/projects/${web}`);
+    const [todo, done] = [columns[0]!.id, columns.find((c) => c.isDone)!.id];
+    const make = (title: string, more: object = {}) => test.newTask(owner, web, { title, ...more });
+    const finish = (id: string) => owner.ok("PATCH", `/api/tasks/${id}`, { columnId: done });
+    const induk = await make("Induk papan");
+    const ids = { lama: await make("Lama selesai"), anak: await make("Anak lama", { parentId: induk }), baru: await make("Baru selesai"), balik: await make("Dibuka lagi") };
+    for (const id of [ids.lama, ids.anak, ids.balik]) await finish(id);
+    test.clock = new Date(before.getTime() + 20 * 86_400_000);
+    await finish(ids.baru);
+    await owner.ok("PATCH", `/api/tasks/${ids.balik}`, { columnId: todo });
+    // Mengubah isinya tidak membuatnya baru selesai lagi.
+    await owner.ok("PATCH", `/api/tasks/${ids.lama}`, { title: "Lama selesai, dirapikan" });
+    const { tasks } = await owner.ok<AllTasks>("GET", "/api/tasks?done=recent");
+    const find = (id: string) => tasks.find((t) => t.id === id);
+    expect(find(ids.lama)).toBeUndefined();
+    expect(find(ids.anak)).toMatchObject({ done: true, parentId: induk });
+    expect(find(ids.anak)!.finishedOn! < find(ids.baru)!.finishedOn!).toBe(true);
+    expect(find(ids.balik)).toMatchObject({ done: false });
+    expect(find(ids.balik)).not.toHaveProperty("finishedOn");
+    const finished = (await owner.ok<AllTasks>("GET", "/api/tasks?done=true")).tasks.map((t) => t.id);
+    expect(finished.indexOf(ids.baru)).toBeLessThan(finished.indexOf(ids.lama));
+    test.clock = before;
   });
 });
 

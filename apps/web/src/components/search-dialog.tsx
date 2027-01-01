@@ -42,6 +42,7 @@ const PLACES: Place[] = [
   { name: "Kotak masuk", link: "/kotak-masuk", words: "kabar notifikasi pemberitahuan" },
   { name: "Tugas saya", link: "/tugas-saya" },
   { name: "Semua tugas", link: "/tugas", words: "tugas semua proyek tim" },
+  { name: "Papan semua proyek", link: "/tugas?tab=papan", words: "kanban kolom status dikerjakan" },
   { name: "Gantt semua proyek", link: "/tugas?tab=gantt", words: "timeline garis waktu beban" },
   { name: "Jadwal yang bentrok", link: "/tugas?tab=bentrok", words: "tabrakan bertabrakan bertumpuk" },
   { name: "Jadwal per jam", link: "/jadwal", words: "jam rencana harian minggu kalender" },

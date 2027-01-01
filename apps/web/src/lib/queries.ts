@@ -81,6 +81,7 @@ export const load = {
   myTasks: read<MyTask[]>(["my-tasks"], "/my-tasks"),
   allTasks: read<AllTasks>(["all-tasks", "open"], "/tasks?done=false"),
   doneTasks: read<AllTasks>(["all-tasks", "done"], "/tasks?done=true"),
+  boardTasks: read<AllTasks>(["all-tasks", "recent"], "/tasks?done=recent"),
   blocks: (from: string, to: string) => read<WorkBlock[]>(["blocks", from, to], query("/blocks", { from, to })),
   task: (id: string) => read<TaskDetail>(["task", id], `/tasks/${id}`),
   activities: read<Activity[]>(["activities"], "/activities"),
@@ -129,7 +130,7 @@ export async function prepare(): Promise<void> {
   const projects = await queryClient.ensureQueryData(load.projects).catch(() => []);
   const boards = projects.filter((p) => !p.archived).slice(0, 8).map((p) => load.board(p.id));
   const shared = [load.people, load.labels, load.notifications];
-  const team = signedInAs() === "tim" ? [load.allTasks, load.myTasks, load.settings] : [];
+  const team = signedInAs() === "tim" ? [load.allTasks, load.boardTasks, load.myTasks, load.settings] : [];
   for (const q of [...shared, ...team, ...boards])
     if (queryClient.getQueryData(q.queryKey) === undefined) await queryClient.prefetchQuery(q as typeof load.people);
 }
@@ -189,6 +190,11 @@ export const useTask = (id: string | undefined) => useQuery({ ...load.task(id ??
 export const useTrash = (projectId: string) => useQuery(load.trash(projectId));
 export const useMyTasks = (enabled = true) => useQuery({ ...load.myTasks, enabled });
 export const useAllTasks = (enabled = true) => useQuery({ ...load.allTasks, enabled });
+/** Isi papan semua proyek. Satu jawaban untuk yang belum dan yang baru selesai, supaya kartu yang pindah tidak sempat hilang. */
+export function useBoardTasks(enabled: boolean) {
+  const { data: open } = useAllTasks(enabled);
+  return useQuery({ ...load.boardTasks, enabled, placeholderData: open });
+}
 export const useDoneTasks = (enabled: boolean) => useQuery({ ...load.doneTasks, enabled });
 /** Jadwal per jam satu tim. */
 export const useBlocks = (from: string, to: string, enabled = true) =>

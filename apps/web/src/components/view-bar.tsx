@@ -1,12 +1,35 @@
 import { cn } from "cn";
-import { Search, X } from "lucide-react";
+import { Archive, CalendarDays, ChartGantt, Columns3, List, Search, X, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { LAYOUTS, type Layout } from "@/lib/board-view";
 import { Tabs } from "./form";
+
+const LAYOUT: Record<Layout | "backlog", [LucideIcon, string]> = {
+  papan: [Columns3, "Papan"],
+  daftar: [List, "Daftar"],
+  kalender: [CalendarDays, "Kalender"],
+  gantt: [ChartGantt, "Gantt"],
+  backlog: [Archive, "Backlog"],
+};
+/** Pilihan tampilan, sama untuk satu proyek dan semua proyek. */
+export const layoutOptions = (backlog: boolean) =>
+  [...LAYOUTS, ...(backlog ? (["backlog"] as const) : [])].map((value) => {
+    const [Icon, text] = LAYOUT[value];
+    return {
+      value,
+      label: (
+        <>
+          <Icon className="hidden size-3.5 lg:block" /> {text}
+        </>
+      ),
+    };
+  });
 
 interface Props<T extends string> {
   label: string;
-  value: T;
+  /** null = bukan salah satunya. */
+  value: T | null;
   options: { value: T; label: ReactNode }[];
   onChange: (value: T) => void;
   /** Jumlah yang sedang tampil. */

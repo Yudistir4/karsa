@@ -12,6 +12,7 @@ import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
 import { PRIORITY_LABEL, shortDate } from "@/lib/format";
 import { TASK_KEYS, useBoard, usePeople, useProjects, useSend } from "@/lib/queries";
+import { columnIn } from "@/lib/all-board";
 import { lastProject, rememberProject } from "@/lib/remembered";
 import { ColumnGlyph, PriorityIcon } from "./common";
 import { AssigneePicker, ColumnPicker, DatePicker, LabelPicker, PriorityPicker } from "./pickers";
@@ -20,6 +21,8 @@ export interface NewTaskDefaults {
   projectId?: string;
   /** null = backlog */
   columnId?: string | null;
+  /** Lajur di papan semua proyek. Kolomnya mengikuti proyek yang dipilih. */
+  lane?: string;
   startDate?: string;
   dueDate?: string;
   assigneeIds?: string[];
@@ -84,7 +87,8 @@ function NewTaskForm({ defaults, close }: { defaults: NewTaskDefaults; close: ()
   const [more, setMore] = useState(false);
   const [sending, setSending] = useState(false);
 
-  const columnId = pickedColumn === undefined ? board?.columns[0]?.id : pickedColumn;
+  const first = (defaults.lane && columnIn(board?.columns ?? [], defaults.lane)) || board?.columns[0];
+  const columnId = pickedColumn === undefined ? first?.id : pickedColumn;
   const column = board?.columns.find((c) => c.id === columnId);
   const create = useSend(async (input: TaskInput) => {
     setSending(true);

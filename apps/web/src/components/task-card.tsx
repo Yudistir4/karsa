@@ -1,10 +1,10 @@
-import { formatDuration, type TaskCard as Task } from "@karsa/shared";
+import { formatDuration, type LabelColor, type TaskCard as Task } from "@karsa/shared";
 import { cn } from "cn";
 import { CalendarDays, CornerDownRight, Hourglass, ListChecks, MessageSquare, Paperclip, Repeat, Timer } from "lucide-react";
 import type { ReactNode } from "react";
 import { dueLabel } from "@/lib/format";
 import { useLabels } from "@/lib/queries";
-import { AvatarStack, LabelChip, PriorityIcon } from "./common";
+import { AvatarStack, DOT, LabelChip, PriorityIcon } from "./common";
 
 const TONE = { late: "text-destructive", soon: "text-warn", normal: "text-muted-foreground" };
 
@@ -86,14 +86,16 @@ interface CardBodyProps {
   task: Task;
   /** Judul induknya, untuk subtugas yang tampil sebagai kartu sendiri. */
   parent?: string | undefined;
+  /** Proyeknya, di papan yang memuat beberapa proyek. */
+  source?: { name: string; color: LabelColor };
   /** Tombol kecil di sebelah orangnya. */
   action?: ReactNode;
   /** Tombol hitungan subtugas. */
   subtasks?: ReactNode;
 }
 /** Isi kartu di papan. Pembungkusnya (tombol, geser) diurus pemakainya. */
-export function TaskCardBody({ task, parent, action, subtasks }: CardBodyProps) {
-  const hasFooter = task.priority !== "none" || task.dueDate || hasMeta(task);
+export function TaskCardBody({ task, parent, source, action, subtasks }: CardBodyProps) {
+  const hasFooter = source || task.priority !== "none" || task.dueDate || hasMeta(task);
   return (
     <>
       <div className="flex min-h-6 items-center gap-2">
@@ -121,6 +123,12 @@ export function TaskCardBody({ task, parent, action, subtasks }: CardBodyProps) 
       )}
       {hasFooter && (
         <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {source && (
+            <span className="text-muted-foreground inline-flex min-w-0 items-center gap-1.5 text-xs">
+              <span className={cn("size-2 shrink-0 rounded-full", DOT[source.color])} aria-hidden />
+              <span className="truncate">{source.name}</span>
+            </span>
+          )}
           {task.priority !== "none" && <PriorityIcon priority={task.priority} />}
           <DueDate task={task} />
           <TaskMeta task={task} subtasks={subtasks} />

@@ -1,6 +1,7 @@
 import {
   commentInput,
   HISTORY_LIMIT,
+  localDate,
   moveTaskInput,
   readableDate,
   taskFilterQuery,
@@ -16,6 +17,7 @@ import { and, asc, eq, getTableColumns, gte, ilike, inArray, isNotNull, isNull, 
 import { alias } from "drizzle-orm/pg-core";
 import {
   can,
+  getSettings,
   isStaff,
   loadUsers,
   projectScope,
@@ -461,6 +463,14 @@ async function firstIfDone(db: Db, projectId: string, columnId: string | null): 
   return first?.id ?? null;
 }
 
+/** Awal catatan tiap kali tugas pindah kolom. Dari sini juga diketahui kapan sebuah tugas selesai. */
+const MOVED = "memindahkan ke ";
+/** `table` = nama tabel tugasnya di kueri itu. Ditulis mentah, karena di dalam subkueri "id" saja menunjuk tabel yang lain. */
+const finishedAt = (table: "tasks" | "parent") => {
+  const own = sql.raw(table);
+  return sql<string>`coalesce((select max(moved.created_at) from activities moved where moved.task_id = ${own}.id and moved.text like ${`${MOVED}%`}), ${own}.created_at)`;
+};
+
 /** Letakkan tugas di atas `beforeId`, atau paling bawah. true = tugasnya baru saja selesai karenanya. */
 async function place(db: Db, ctx: Ctx, task: TaskRow, columnId: string | null, beforeId: string | null): Promise<boolean> {
   const column = columnId ? await checkColumn(db, task.projectId, columnId) : null;
@@ -491,7 +501,7 @@ async function place(db: Db, ctx: Ctx, task: TaskRow, columnId: string | null, b
   await logActivity(db, ctx, {
     projectId: task.projectId,
     taskId: task.id,
-    text: `memindahkan ke ${column?.name ?? "Backlog"}`,
+    text: `${MOVED}${column?.name ?? "Backlog"}`,
   });
   const wasDone = task.columnId !== null && (await checkColumn(db, task.projectId, task.columnId)).isDone;
   return column?.isDone === true && !wasDone;
@@ -581,7 +591,7 @@ async function withPlaces(ctx: Ctx, cards: TaskCard[]): Promise<MyTask[]> {
 }
 
 /** Tugas dari semua proyek yang bisa dibuka, yang tenggatnya paling dekat di atas. Proyek yang diarsipkan hanya ikut kalau disebut. */
-export async function listTasks(ctx: Ctx, input: unknown): Promise<MyTask[]> {
+export async function listTasks(ctx: Ctx, input: unknown, only?: SQL): Promise<MyTask[]> {
   const { projectId, assigneeId, labelId, done, dueFrom, dueTo } = parse(taskFilterQuery, input);
   if (projectId) await requireProject(ctx, projectId);
   const scope = await projectScope(ctx.db, ctx.user);
@@ -599,10 +609,39 @@ export async function listTasks(ctx: Ctx, input: unknown): Promise<MyTask[]> {
         ? inArray(tasks.id, db.select({ id: taskAssignees.taskId }).from(taskAssignees).where(eq(taskAssignees.userId, assigneeId)))
         : undefined,
       labelId ? inArray(tasks.id, db.select({ id: taskLabels.taskId }).from(taskLabels).where(eq(taskLabels.labelId, labelId))) : undefined,
+      only,
     ),
   );
   const due = (t: TaskCard) => t.dueDate ?? "9999";
   return withPlaces(ctx, cards.sort((a, b) => due(a).localeCompare(due(b))));
+}
+
+/** Tambahkan tanggal selesainya, yang terakhir selesai di atas. */
+export async function withFinish(ctx: Ctx, cards: MyTask[]): Promise<MyTask[]> {
+  if (!cards.length) return [];
+  const { timezone } = await getSettings(ctx.db);
+  const rows = await ctx.db
+    .select({ id: tasks.id, at: finishedAt("tasks") })
+    .from(tasks)
+    .where(anyOf(tasks.id, cards.map((t) => t.id)));
+  const at = new Map(rows.map((r) => [r.id, new Date(r.at)]));
+  return cards
+    .sort((a, b) => at.get(b.id)!.getTime() - at.get(a.id)!.getTime())
+    .map((t) => ({ ...t, finishedOn: localDate(at.get(t.id)!, timezone) }));
+}
+
+/** Yang selesai sesudah `since`, beserta subtugas selesai milik tugas yang belum atau baru saja selesai. */
+export async function recentlyDone(ctx: Ctx, since: Date): Promise<MyTask[]> {
+  const fresh = (table: "tasks" | "parent") => sql`${finishedAt(table)} >= ${since.toISOString()}::timestamptz`;
+  const found = await listTasks(
+    ctx,
+    { done: true },
+    sql`(${fresh("tasks")} or exists (
+      select 1 from tasks parent left join columns place on place.id = parent.column_id
+      where parent.id = tasks.parent_id and (coalesce(place.is_done, false) = false or ${fresh("parent")})
+    ))`,
+  );
+  return withFinish(ctx, found);
 }
 
 export async function search(ctx: Ctx, query: string): Promise<SearchResult> {

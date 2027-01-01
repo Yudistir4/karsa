@@ -10,5 +10,8 @@ export function blockRoutes(app: App): void {
     return c.json(OK);
   });
   app.get("/api/tasks/:id/blocks", async (c) => c.json(await blocks.taskBlocks(c.var.ctx, c.req.param("id"))));
-  app.get("/api/tasks", async (c) => c.json(await blocks.allTasks(c.var.ctx, c.req.query("done") === "true")));
+  app.get("/api/tasks", async (c) => {
+    const done = c.req.query("done");
+    return c.json(await (done === "recent" ? blocks.boardTasks(c.var.ctx) : blocks.allTasks(c.var.ctx, done === "true")));
+  });
 }

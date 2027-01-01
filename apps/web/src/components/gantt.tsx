@@ -515,14 +515,9 @@ function Chart({ tasks, everyTask = tasks, links = [], columns = [], groups, cro
     })
     // Yang bermasalah digambar terakhir supaya tidak tertutup garis lain.
     .sort((a, b) => Number(a.early) - Number(b.early));
-  /** Tempat-tempat yang jadwalnya bentrok: mendahului yang ditunggu, atau tidak muat di hari orangnya. */
-  const stops = [
-    ...tasks.filter((t) => waits.get(t.id)?.clash).map((t) => ({ id: t.id, date: spans.get(t.id)!.start })),
-    ...(load?.overlaps ?? []).flatMap((o) => {
-      const id = o.taskIds.filter((t) => rowOf.has(t) && spans.get(t)).at(-1);
-      return id ? [{ id, date: o.start }] : [];
-    }),
-  ]
+  /** Yang mendahului tugas yang ditunggunya. Halaman semua proyek punya daftar bentroknya sendiri, jadi di sana tidak disebut dua kali. */
+  const stops = (crowd ? [] : tasks.filter((t) => waits.get(t.id)?.clash))
+    .map((t) => ({ id: t.id, date: spans.get(t.id)!.start }))
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((s) => ({ ...s, key: `${s.id}|${s.date}` }));
   /** Yang terakhir didatangi. Baloknya disorot sebentar, bersama penjelasannya. */

@@ -40,6 +40,9 @@ export type Priority = (typeof PRIORITIES)[number];
 export const COLUMN_ICONS = ["todo", "progress", "review", "done", "pause", "flag"] as const;
 export type ColumnIcon = (typeof COLUMN_ICONS)[number];
 
+/** Papan semua proyek hanya menampilkan yang selesai selama ini. */
+export const RECENT_DAYS = 7;
+
 export const LABEL_COLORS = ["gray", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"] as const;
 export type LabelColor = (typeof LABEL_COLORS)[number];
 

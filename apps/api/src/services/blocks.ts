@@ -8,13 +8,15 @@ import {
   localDate,
   rangeQuery,
   readCalendar,
+  RECENT_DAYS,
   toClock,
   toMinutes,
   updateBlockInput,
   type AllTasks,
+  type ProjectColumn,
   type WorkBlock,
 } from "@karsa/shared";
-import { and, asc, eq, gte, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 import { can, getSettings, loadUser, loadUsers, isStaff, projectScope, requireStaff, workCalendar, type Ctx } from "../context.ts";
 import type { Db } from "../db.ts";
 import { AppError, forbidden, notFound, parse } from "../lib/errors.ts";
@@ -22,7 +24,7 @@ import { publish } from "../lib/events.ts";
 import { columns, projects, tasks, workBlocks } from "../schema.ts";
 import { listAway } from "./leaves.ts";
 import { linksAmong } from "./relations.ts";
-import { canBeAssigned, findTask, listTasks } from "./tasks.ts";
+import { canBeAssigned, findTask, listTasks, recentlyDone, withFinish } from "./tasks.ts";
 
 const MAX_RANGE_DAYS = 62;
 const MAX_PER_DAY = 40;
@@ -161,15 +163,31 @@ export async function deleteBlock(ctx: Ctx, id: string): Promise<void> {
 
 const MAX_DONE = 200;
 
-/** Semua tugas yang belum selesai, atau yang selesai dengan tenggat terbaru. */
+/** Semua tugas yang belum selesai, atau yang terakhir selesai. */
 export async function allTasks(ctx: Ctx, done: boolean): Promise<AllTasks> {
   requireStaff(ctx);
-  const [found, calendar] = await Promise.all([listTasks(ctx, { done }), workCalendar(ctx.db)]);
-  if (done) {
-    const newest = found.sort((a, b) => (b.dueDate ?? "").localeCompare(a.dueDate ?? "")).slice(0, MAX_DONE);
-    return { tasks: newest, links: [], calendar };
-  }
-  return { tasks: found, links: await linksAmong(ctx.db, found.map((t) => t.id)), calendar };
+  const [found, calendar, columns] = await Promise.all([listTasks(ctx, { done }), workCalendar(ctx.db), allColumns(ctx)]);
+  if (done) return { tasks: (await withFinish(ctx, found)).slice(0, MAX_DONE), links: [], columns, calendar };
+  return { tasks: found, links: await linksAmong(ctx.db, found.map((t) => t.id)), columns, calendar };
+}
+
+/** Isi papan semua proyek: yang belum selesai dan yang baru selesai. Subtugas yang sudah lama selesai ikut, untuk kartu induknya. */
+export async function boardTasks(ctx: Ctx): Promise<AllTasks> {
+  const since = new Date(ctx.now.getTime() - (RECENT_DAYS + 1) * 86_400_000);
+  const [open, done] = await Promise.all([allTasks(ctx, false), recentlyDone(ctx, since)]);
+  return { ...open, tasks: [...open.tasks, ...done] };
+}
+
+async function allColumns(ctx: Ctx): Promise<ProjectColumn[]> {
+  const scope = await projectScope(ctx.db, ctx.user);
+  if (scope && !scope.size) return [];
+  const rows = await ctx.db
+    .select({ column: columns })
+    .from(columns)
+    .innerJoin(projects, eq(projects.id, columns.projectId))
+    .where(and(eq(projects.archived, false), scope ? inArray(projects.id, [...scope]) : undefined))
+    .orderBy(asc(projects.createdAt), asc(columns.projectId), asc(columns.position));
+  return rows.map(({ column: { id, projectId, name, icon, isDone, position } }) => ({ id, projectId, name, icon, isDone, position }));
 }
 
 /** Sejauh apa ke depan bentrok jam dan cuti diperiksa. */

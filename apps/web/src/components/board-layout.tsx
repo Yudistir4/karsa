@@ -1,4 +1,4 @@
-import type { Board, Column, TaskCard } from "@karsa/shared";
+import type { Column, LabelColor, TaskCard } from "@karsa/shared";
 import {
   defaultDropAnimationSideEffects,
   DndContext,
@@ -27,19 +27,35 @@ import { rememberUndo, toastUndo } from "@/lib/undo";
 import { CardSubtasks, SubtaskToggle } from "./card-subtasks";
 import { ColumnGlyph } from "./common";
 import { calm, EASE, Flip } from "./flip";
-import { useNewTask } from "./new-task";
 import { MoreButton, useQuickMenu } from "./quick-menu";
 import { TaskCardBody } from "./task-card";
 
+/** Keterangan asal di kartunya, kalau papannya memuat beberapa proyek. */
+export interface CardSource {
+  name: string;
+  color: LabelColor;
+}
 interface Props {
-  board: Board;
+  /** Di papan satu proyek, lajurnya adalah kolom proyek itu. */
+  lanes: Column[];
+  /** Sebelum disaring, untuk subtugas di dalam kartunya. */
+  everyTask: TaskCard[];
   /** Sudah disaring dan diurutkan. */
   tasks: TaskCard[];
   canEdit: boolean;
   /** false kalau sedang diurutkan otomatis; geser hanya mengganti kolom. */
   manual: boolean;
+  /** Kolom proyek tugas itu. */
+  columnsOf: (task: TaskCard) => Column[];
+  /** Lajur sebuah kolom. Hanya untuk papan yang lajurnya gabungan kolom beberapa proyek. */
+  laneOf?: (column: Column) => string;
+  sourceOf?: (task: TaskCard) => CardSource;
+  /** Keterangan kecil di sebelah jumlahnya. */
+  noteOf?: (lane: Column) => string | undefined;
+  onAdd: (laneId: string) => void;
   onOpen: (id: string) => void;
 }
+const sameId = (column: Column) => column.id;
 
 /** Jarak antarkartu, sama dengan `gap-1.5` di daftarnya. */
 const gap = () => 6 * textScale();
@@ -65,21 +81,32 @@ function pointerX(active: Active, start: Event): number | null {
   return point && initial && translated ? translated.left + point.clientX - initial.left : null;
 }
 
-export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: Props) {
+export function BoardLayout({ lanes, everyTask, tasks: visible, canEdit, manual, columnsOf, laneOf = sameId, sourceOf, noteOf, onAdd, onOpen }: Props) {
   // Subtugas tampil di dalam kartu induknya. Yang jadi kartu sendiri hanya kalau induknya tidak ada di papan ini.
   const tasks = useMemo(() => families(visible).map((f) => f.task), [visible]);
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
   const family = useMemo(() => {
-    const titles = new Map(board.tasks.map((t) => [t.id, t.title]));
-    const subtasks = new Map(families(board.tasks).map((f) => [f.task.id, f.subtasks]));
+    const titles = new Map(everyTask.map((t) => [t.id, t.title]));
+    const subtasks = new Map(families(everyTask).map((f) => [f.task.id, f.subtasks]));
     return { titles, subtasks };
-  }, [board.tasks]);
+  }, [everyTask]);
   const [opened, setOpened] = useState<string[]>([]);
   const toggle = useCallback((id: string) => setOpened((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id])), []);
-  const saved = useMemo<Order>(
-    () => Object.fromEntries(board.columns.map((c) => [c.id, tasks.filter((t) => t.columnId === c.id).map((t) => t.id)])),
-    [board.columns, tasks],
-  );
+  const columnOf = (task: TaskCard) => columnsOf(task).find((c) => c.id === task.columnId);
+  const saved = useMemo<Order>(() => {
+    const order: Order = Object.fromEntries(lanes.map((l) => [l.id, []]));
+    for (const task of tasks) {
+      const column = columnOf(task);
+      if (column) order[laneOf(column)]?.push(task.id);
+    }
+    return order;
+  }, [lanes, tasks]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Kolom yang dituju di lajur itu. undefined = proyek tugasnya tidak punya kolom di sana. */
+  const target = (id: string, laneId: string) => {
+    const task = byId.get(id)!;
+    const now = columnOf(task);
+    return now && laneOf(now) === laneId ? now : columnsOf(task).find((c) => laneOf(c) === laneId);
+  };
   const [carried, setCarried] = useState<{ id: string; slot: Slot } | null>(null);
   /** Susunan setelah dilepas, dipakai sampai data yang sudah diubah tampil. Tanpa ini kartunya sempat kembali ke tempat lama. */
   const [landed, setLanded] = useState<{ order: Order; from: Order } | null>(null);
@@ -136,9 +163,9 @@ export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: 
     finger.current = pointer;
     const x = pointer ?? rect.left + rect.width / 2;
     let found: { columnId: string; list: HTMLElement; away: number } | null = null;
-    for (const { id: columnId } of board.columns) {
+    for (const { id: columnId } of lanes) {
       const list = lane(columnId);
-      if (!list) continue;
+      if (!list || !target(id, columnId)) continue;
       const { left, right } = list.getBoundingClientRect();
       const away = x < left ? left - x : x > right ? x - right : 0;
       if (!found || away < found.away) found = { columnId, list, away };
@@ -154,12 +181,13 @@ export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: 
     const now = slot.current;
     const id = String(active);
     if (!now) return;
-    const at = board.columns.findIndex((c) => c.id === now.columnId);
+    const open = lanes.filter((l) => target(id, l.id));
+    const at = open.findIndex((l) => l.id === now.columnId);
     let next = now;
     if (event.code === "ArrowUp") next = { ...now, index: now.index - 1 };
     else if (event.code === "ArrowDown") next = { ...now, index: now.index + 1 };
-    else if (event.code === "ArrowLeft") next = { ...now, columnId: board.columns[at - 1]?.id ?? now.columnId };
-    else if (event.code === "ArrowRight") next = { ...now, columnId: board.columns[at + 1]?.id ?? now.columnId };
+    else if (event.code === "ArrowLeft") next = { ...now, columnId: open[at - 1]?.id ?? now.columnId };
+    else if (event.code === "ArrowRight") next = { ...now, columnId: open[at + 1]?.id ?? now.columnId };
     else return;
     event.preventDefault();
     const list = lane(next.columnId);
@@ -192,33 +220,39 @@ export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: 
     const next = place(saved, id, to);
     setLanded({ order: next, from: saved });
     const list = next[to.columnId]!;
-    const beforeId = manual ? (list[to.index + 1] ?? null) : null;
-    const position = shownPosition(
-      board.tasks,
-      to.columnId,
-      byId.get(list[to.index - 1] ?? "")?.position,
-      beforeId ? byId.get(beforeId)?.position : undefined,
-    );
     const task = byId.get(id)!;
-    const column = board.columns.find((c) => c.id === to.columnId)!;
-    const send = (show: Partial<TaskCard>, columnId: string, before: string | null) =>
-      edit.mutate({ id, show, send: () => api.post(`/tasks/${id}/move`, { columnId, beforeId: before }) });
-    send({ columnId: column.id, done: column.isDone, position, blocked: task.blocked && !column.isDone }, column.id, beforeId);
+    const [origin, column] = [columnOf(task)!, target(id, to.columnId)!];
+    const beforeId = manual ? (list[to.index + 1] ?? null) : null;
+    const shown = (c: Column) => ({ columnId: c.id, columnName: c.name, columnIcon: c.icon });
+    const moveTo = (columnId: string, before: string | null) => api.post(`/tasks/${id}/move`, { columnId, beforeId: before });
+    edit.mutate({
+      id,
+      show: {
+        ...shown(column),
+        done: column.isDone,
+        blocked: task.blocked && !column.isDone,
+        ...(manual && { position: shownPosition(everyTask, column.id, byId.get(list[to.index - 1] ?? "")?.position, beforeId ? byId.get(beforeId)?.position : undefined) }),
+      },
+      // Tanpa urutan sendiri, servernya yang memilih tempatnya: yang baru selesai di atas, lainnya di bawah.
+      send: () => (manual ? moveTo(column.id, beforeId) : api.patch(`/tasks/${id}`, { columnId: column.id })),
+    });
+    const after = everyTask.filter((t) => t.columnId === origin.id && t.id !== id && t.position > task.position).sort((a, b) => a.position - b.position)[0];
     const undo = () =>
-      send(
-        { columnId: from.columnId, done: task.done, position: task.position, blocked: task.blocked },
-        from.columnId,
-        saved[from.columnId]![from.index + 1] ?? null,
-      );
-    // Di layar kecil kolom tujuannya mudah meleset, jadi langsung disebut dan bisa dibatalkan.
+      edit.mutate({
+        id,
+        show: { ...shown(origin), done: task.done, position: task.position, blocked: task.blocked },
+        send: () => moveTo(origin.id, after?.id ?? null),
+      });
+    // Di layar kecil kolom tujuannya mudah meleset, jadi langsung disebut dan bisa dibatalkan. Begitu juga kalau nama kolomnya lain dari lajurnya.
     const early = task.blocked && column.isDone;
-    if (from.columnId !== to.columnId && (coarse() || early))
+    const renamed = column.name !== lanes.find((l) => l.id === to.columnId)!.name;
+    if (from.columnId !== to.columnId && (coarse() || early || renamed))
       toastUndo(`Dipindah ke ${column.name}`, undo, early ? { description: "Tugas yang ditunggunya belum selesai." } : {});
     else rememberUndo(undo);
   };
 
   const whereNow = () => {
-    const column = board.columns.find((c) => c.id === slot.current?.columnId);
+    const column = lanes.find((l) => l.id === slot.current?.columnId);
     return column && slot.current ? `${column.name}, urutan ${slot.current.index + 1}` : "";
   };
   const titleOf = (active: Active) => byId.get(String(active.id))?.title ?? "Tugas";
@@ -235,7 +269,9 @@ export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: 
     task,
     parent: task.parentId ? family.titles.get(task.parentId) : undefined,
     subtasks: opened.includes(task.id) ? family.subtasks.get(task.id) : undefined,
-    columns: board.columns,
+    columns: columnsOf(task),
+    source: sourceOf?.(task).name,
+    color: sourceOf?.(task).color,
     canEdit,
   });
   return (
@@ -285,19 +321,21 @@ export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: 
       >
         <Flip
           className="flex min-h-0 min-w-max flex-1 gap-3 sm:min-w-[max(100%,calc(var(--kolom)*16.75rem-0.75rem))]"
-          style={{ "--kolom": board.columns.length } as CSSProperties}
+          style={{ "--kolom": lanes.length } as CSSProperties}
         >
-          {board.columns.map((column) => (
+          {lanes.map((column) => (
             <Lane
               key={column.id}
               column={column}
-              projectId={board.project.id}
+              note={noteOf?.(column)}
+              closed={carried !== null && !target(carried.id, column.id)}
               ids={order[column.id] ?? []}
               byId={byId}
               canEdit={canEdit}
               carriedId={carried?.id ?? null}
               target={carried?.slot.columnId === column.id}
               contentOf={contentOf}
+              onAdd={onAdd}
               onOpen={openCard}
               onToggle={toggle}
             />
@@ -320,48 +358,54 @@ export function BoardLayout({ board, tasks: visible, canEdit, manual, onOpen }: 
 
 function Lane({
   column,
-  projectId,
+  note,
+  closed,
   ids,
   byId,
   canEdit,
   carriedId,
   target,
   contentOf,
+  onAdd,
   onOpen,
   onToggle,
 }: {
   column: Column;
-  projectId: string;
+  note: string | undefined;
+  /** Kartu yang sedang dibawa tidak bisa ditaruh di sini. */
+  closed: boolean;
   ids: string[];
   byId: Map<string, TaskCard>;
   canEdit: boolean;
   carriedId: string | null;
   target: boolean;
   contentOf: (task: TaskCard) => Content;
+  onAdd: (laneId: string) => void;
   onOpen: (id: string) => void;
   onToggle: (id: string) => void;
 }) {
-  const newTask = useNewTask();
   return (
     <section
       aria-label={column.name}
       data-kolom={column.id}
       className={cn(
-        "bg-lane flex max-h-full w-[84vw] max-w-80 shrink-0 snap-center flex-col rounded-xl transition-shadow sm:w-auto sm:min-w-64 sm:flex-1",
+        "bg-lane flex max-h-full w-[84vw] max-w-80 shrink-0 snap-center flex-col rounded-xl transition-[box-shadow,opacity] sm:w-auto sm:min-w-64 sm:flex-1",
         target && "ring-ring/45 ring-1 ring-inset",
+        closed && "opacity-45",
       )}
     >
       <header className="flex h-11 shrink-0 items-center gap-2 px-3">
         <ColumnGlyph icon={column.icon} />
         <h2 className="truncate text-[0.8125rem] font-semibold">{column.name}</h2>
         <span className="text-muted-foreground text-xs tabular-nums">{ids.length}</span>
+        {note && <span className="text-muted-foreground truncate text-xs">· {note}</span>}
         {canEdit && (
           <Button
             variant="ghost"
             size="icon-xs"
             className="text-muted-foreground ml-auto"
             aria-label={`Tambah tugas di ${column.name}`}
-            onClick={() => newTask({ projectId, columnId: column.id })}
+            onClick={() => onAdd(column.id)}
           >
             <Plus className="size-4" />
           </Button>
@@ -384,18 +428,21 @@ interface Content {
   /** Ada isinya kalau daftar subtugasnya sedang dibuka. */
   subtasks: TaskCard[] | undefined;
   columns: Column[];
+  source: string | undefined;
+  color: LabelColor | undefined;
   canEdit: boolean;
 }
 interface CardActions {
   onOpen?: (id: string) => void;
   onToggle?: (id: string) => void;
 }
-function CardContent({ task, parent, subtasks, columns, canEdit, onOpen, onToggle }: Content & CardActions) {
+function CardContent({ task, parent, subtasks, columns, source, color, canEdit, onOpen, onToggle }: Content & CardActions) {
   return (
     <>
       <TaskCardBody
         task={task}
         parent={parent}
+        {...(source && color ? { source: { name: source, color } } : {})}
         action={onOpen && <MoreButton id={task.id} />}
         subtasks={<SubtaskToggle task={task} open={subtasks !== undefined} {...(onToggle ? { onToggle } : {})} />}
       />

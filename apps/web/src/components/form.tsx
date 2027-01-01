@@ -39,7 +39,7 @@ export function Segmented<T extends string>({
   numbered,
 }: {
   label: string;
-  value: T;
+  value: T | null;
   options: { value: T; label: ReactNode }[];
   onChange: (value: T) => void;
   className?: string;
@@ -47,7 +47,7 @@ export function Segmented<T extends string>({
   numbered?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const last = useRef<{ value: T; left: number; width: number } | null>(null);
+  const last = useRef<{ value: T | null; left: number; width: number } | null>(null);
   // Alas pilihan yang aktif meluncur dari pilihan sebelumnya.
   useLayoutEffect(() => {
     const pill = box.current?.querySelector<HTMLElement>("[data-alas]");

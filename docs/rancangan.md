@@ -51,6 +51,9 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 
 ### Semua tugas, bentrok, dan jadwal per jam
 
+- **Tampilannya sama dengan satu proyek**, memakai komponen yang sama, supaya cukup belajar satu cara. Bentrok bukan tampilan, jadi hanya muncul sebagai tombol merah kalau memang ada.
+- **Papan gabungan dikelompokkan menurut jenis kolom** (`lib/all-board.ts`), karena nama kolom tiap proyek bisa berbeda. Kartu yang digeser masuk ke kolom sejenis di proyeknya sendiri; kalau proyeknya tidak punya, lajurnya diredupkan selagi kartunya dibawa. Urutannya selalu mengikuti tenggat, karena urutan manual milik kolom tiap proyek.
+- **Kolom Selesai di sana hanya seminggu terakhir.** Tanggal selesainya dibaca dari catatan pindah kolom, bukan dari `updated_at`, supaya mengubah judul tugas lama tidak menaikkannya lagi.
 - **Bentrok dihitung di satu tempat** (`packages/shared/src/clash.ts`), dipakai halaman Semua tugas, Gantt, dan alat MCP `find_clashes`. Ada empat macam: dua sesi di jam yang sama, lebih dari 8 jam sehari, bekerja saat sedang cuti, dan mulai sebelum yang ditunggu selesai. Di layar semuanya disebut "bentrok", bukan tabrakan atau bertumpuk.
 - **Hanya yang pasti yang disebut bentrok.** Beberapa tugas kecil di hari yang sama itu biasa. Tugas yang lamanya tidak diketahui tidak ikut dijumlahkan, karena kalau dianggap seharian tandanya muncul di mana-mana dan tidak dibaca lagi.
 - **Induk tidak dihitung** saat subtugasnya dipegang orang yang sama, karena pekerjaannya itu-itu juga.

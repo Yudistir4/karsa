@@ -128,6 +128,10 @@ export interface Column {
   position: number;
 }
 
+export interface ProjectColumn extends Column {
+  projectId: string;
+}
+
 export interface Label {
   id: string;
   name: string;
@@ -290,11 +294,15 @@ export interface MyTask extends TaskCard {
   projectColor: LabelColor;
   columnName: string | null;
   columnIcon: ColumnIcon | null;
+  /** Hanya di daftar yang memuat tugas selesai. */
+  finishedOn?: string;
 }
 
 /** Tugas dari semua proyek yang bisa dibuka, beserta yang dibutuhkan untuk menilai jadwalnya. */
 export interface AllTasks {
   tasks: MyTask[];
+  /** Kolom semua proyek itu, urut per proyek. */
+  columns: ProjectColumn[];
   /** Pasangan "from menghalangi to", termasuk yang beda proyek. */
   links: { from: string; to: string }[];
   calendar: WorkCalendar;

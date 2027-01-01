@@ -1,18 +1,7 @@
 import { addDays, type Board } from "@karsa/shared";
 import { Link, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { cn } from "cn";
-import {
-  Archive,
-  CalendarDays,
-  ChartGantt,
-  Columns3,
-  List,
-  Pin,
-  Plus,
-  Settings2,
-  SlidersHorizontal,
-  type LucideIcon,
-} from "lucide-react";
+import { Pin, Plus, Settings2, SlidersHorizontal } from "lucide-react";
 import { startTransition, useEffect, useMemo, useState, ViewTransition } from "react";
 import { BoardLayout } from "@/components/board-layout";
 import { CalendarLayout } from "@/components/calendar-layout";
@@ -25,7 +14,7 @@ import { FamilyRows, FOLD_ROW, ListLayout } from "@/components/list-layout";
 import { useNewTask } from "@/components/new-task";
 import { filterChips, FilterChips, FilterMenu, NO_FILTER } from "@/components/task-filters";
 import { PageHeader } from "@/components/shell";
-import { ViewBar } from "@/components/view-bar";
+import { layoutOptions, ViewBar } from "@/components/view-bar";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -36,7 +25,7 @@ import { useReschedule } from "@/hooks/use-reschedule";
 import { useStored } from "@/hooks/use-stored";
 import { useTaskPanel } from "@/hooks/use-task-panel";
 import { api } from "@/lib/api";
-import { DEFAULT_VIEW, families, LAYOUTS, visibleTasks, type Layout, type SortBy, type ViewOptions } from "@/lib/board-view";
+import { DEFAULT_VIEW, families, visibleTasks, type Layout, type SortBy, type ViewOptions } from "@/lib/board-view";
 import { today } from "@/lib/format";
 import { can, isStaff, TASK_KEYS, useAway, useBoard, useMe, usePeopleNames, useSend } from "@/lib/queries";
 
@@ -146,17 +135,7 @@ function ProjectView({ projectId }: { projectId: string }) {
         label="Tampilan proyek"
         value={backlog ? "backlog" : view.layout}
         onChange={show}
-        options={[...LAYOUTS, ...(staff ? (["backlog"] as const) : [])].map((value) => {
-          const [Icon, text] = LAYOUT[value];
-          return {
-            value,
-            label: (
-              <>
-                <Icon className="hidden size-3.5 lg:block" /> {text}
-              </>
-            ),
-          };
-        })}
+        options={layoutOptions(staff)}
         summary={board && `${shown.length - subtasks} tugas${subtasks ? ` · ${subtasks} subtugas` : ""}`}
         searchLabel="Cari di proyek ini"
         query={query}
@@ -228,7 +207,22 @@ function Content({ board, tasks, view, canEdit, onOpen }: ContentProps) {
       </>
     );
   if (view.layout === "gantt") return <ProjectGantt board={board} tasks={tasks} canEdit={canEdit} onOpen={onOpen} />;
-  return <BoardLayout board={board} tasks={tasks} canEdit={canEdit} manual={view.sort === "manual"} onOpen={onOpen} />;
+  return <ProjectBoard board={board} tasks={tasks} canEdit={canEdit} manual={view.sort === "manual"} onOpen={onOpen} />;
+}
+
+function ProjectBoard({ board, manual, ...rest }: Omit<ContentProps, "view"> & { manual: boolean }) {
+  const newTask = useNewTask();
+  const projectId = board.project.id;
+  return (
+    <BoardLayout
+      {...rest}
+      lanes={board.columns}
+      everyTask={board.tasks}
+      manual={manual}
+      columnsOf={() => board.columns}
+      onAdd={(columnId) => newTask({ projectId, columnId })}
+    />
+  );
 }
 
 function ProjectGantt({ board, tasks, canEdit, onOpen }: Omit<ContentProps, "view">) {
@@ -297,13 +291,6 @@ function Backlog({ board, tasks, canEdit, onOpen }: Omit<ContentProps, "view">) 
   );
 }
 
-const LAYOUT: Record<Layout | "backlog", [LucideIcon, string]> = {
-  papan: [Columns3, "Papan"],
-  daftar: [List, "Daftar"],
-  kalender: [CalendarDays, "Kalender"],
-  gantt: [ChartGantt, "Gantt"],
-  backlog: [Archive, "Backlog"],
-};
 const SORTS: Record<SortBy, string> = { manual: "Urutan manual", priority: "Prioritas", due: "Tenggat", title: "Judul" };
 
 function DisplayMenu({ view, onChange, subtasks }: { view: ViewOptions; onChange: (view: ViewOptions) => void; subtasks: boolean }) {
