@@ -3,13 +3,14 @@ import { cn } from "cn";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { NOTHING, useCarry, type Under } from "@/hooks/use-carry";
-import { clickSlot, drawSlot, dragSlot, hasEnded, isContinuing, lanes, overlapping, SNAP, type Slot } from "@/lib/day-plan";
+import { clickSlot, drawSlot, dragSlot, hasEnded, isContinuing, lanes, lateSession, overlapping, SNAP, type Slot } from "@/lib/day-plan";
 import { mediumDate } from "@/lib/format";
 import { isDraft } from "@/lib/queries";
 import { sized } from "@/lib/text-size";
 import { besides } from "./block-dialog";
 import { DOT } from "./common";
 import { isRecord, nextText, SessionTick } from "./done-tick";
+import { LateMark, lateText } from "./late-mark";
 import { calm } from "./flip";
 import { useQuickMenu } from "./quick-menu";
 
@@ -572,6 +573,7 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
   const current = block.date === now.date && start <= now.minutes && now.minutes < end;
   const past = hasEnded(block, now);
   const record = isRecord(block, past);
+  const late = lateSession(block, now);
   const style = { top: px(start) + 1, height, left: `calc(${(lane / of) * 100}% + 2px)`, width: `calc(${100 / of}% - 4px)` };
   if (!task)
     return (
@@ -590,7 +592,7 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
       tabIndex={0}
       data-block={block.id}
       {...(movable ? { "data-seret": "" } : {})}
-      aria-label={`${time}, ${task.title}, ${task.projectName}${clash ? ", bertumpuk" : ""}${task.done ? ", selesai" : record ? `, dilanjutkan ${nextText(block.next!)}` : ""}`}
+      aria-label={`${time}, ${task.title}, ${task.projectName}${clash ? ", bertumpuk" : ""}${task.done ? ", selesai" : record ? `, dilanjutkan ${nextText(block.next!)}` : ""}${late ? `, ${lateText(late)}` : ""}`}
       aria-description={movable ? "Panah atas atau bawah menggeser 15 menit, kiri atau kanan sehari, Shift dan kanan seminggu, Shift dan bawah mengubah lamanya, Delete menghapus" : undefined}
       title={`${time} ${task.title}`}
       className={cn(
@@ -610,7 +612,10 @@ function Block({ block, lane, of, clash, movable, lifted, now }: BlockProps) {
       <div className={cn("flex min-w-0 flex-1", roomy && "@max-[5rem]/jam:flex-col")}>
         {height >= sized(20) && <SessionTick block={block} ended={past} className={cn("ml-1.5", tall ? "mt-1" : "self-center", !roomy && "@max-[5rem]/jam:hidden")} />}
         <span className={cn("@container relative min-w-0 flex-1 px-1.5 @max-[5rem]/jam:w-full @max-[5rem]/jam:px-1", tall ? "py-1" : "flex items-center gap-1.5")}>
-          <span className={cn("block truncate font-medium", height >= sized(62) && "line-clamp-2 whitespace-normal", task.done && "text-muted-foreground line-through")}>{task.title}</span>
+          <span className={cn("block truncate font-medium", height >= sized(62) && "line-clamp-2 whitespace-normal", task.done && "text-muted-foreground line-through")}>
+            {late && <LateMark due={late} className="mr-1 align-[-0.125em]" />}
+            {task.title}
+          </span>
           {(tall || of === 1) && (
             <span className={cn("block truncate tabular-nums", !tall && "hidden @[9.5rem]:block", roomy && height < sized(80) && "@max-[5rem]/jam:hidden", of > 1 && "text-[0.6875rem] tracking-tight", clash ? "text-destructive" : "text-muted-foreground")}>
               {time}

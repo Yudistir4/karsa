@@ -1,12 +1,12 @@
-import { type BlockInput, type MyTask, type UpdateBlockInput, type WorkBlock } from "@karsa/shared";
+import { type BlockInput, type MyTask, type TaskDetail, type UpdateBlockInput, type WorkBlock } from "@karsa/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { useReschedule } from "@/hooks/use-reschedule";
 import { api } from "@/lib/api";
-import { isContinuing, nextSession, withBlock, type Range } from "@/lib/day-plan";
+import { dueBefore, isContinuing, nextSession, withBlock, type Range } from "@/lib/day-plan";
 import { mediumDate, moment, shortDate } from "@/lib/format";
-import { can, draftId, findTask, load, useMe } from "@/lib/queries";
+import { can, draftId, load, useMe } from "@/lib/queries";
 import { toastUndo } from "@/lib/undo";
 
 const EDIT = ["ubah-jam"];
@@ -20,7 +20,7 @@ interface Change {
 }
 type BlockTask = NonNullable<WorkBlock["task"]>;
 export const blockText = (b: Pick<WorkBlock, "date" | "start" | "end">) => `${mediumDate(b.date)}, ${b.start}–${b.end}`;
-export const taskOf = ({ id, code, title, done, projectId, projectName, projectColor }: MyTask): BlockTask => ({ id, code, title, done, projectId, projectName, projectColor });
+export const taskOf = ({ id, code, title, done, dueDate, projectId, projectName, projectColor }: MyTask): BlockTask => ({ id, code, title, done, dueDate, projectId, projectName, projectColor });
 const placeOf = ({ date, start, end, userId }: WorkBlock) => ({ date, start, end, userId });
 const titleOf = (b: WorkBlock) => b.task?.title ?? "Jadwal";
 
@@ -59,8 +59,28 @@ export function useBlockEdit() {
       ...(task && { show: (list, range) => withBlock(list, range, { ...input, userId: input.userId ?? me.id, id: draftId(), task }) }),
       done: (made) => done(made as WorkBlock),
     });
+    /** Mundur sampai sesi terakhirnya, milik siapa pun, supaya tidak ada yang tetap lewat tenggat. */
+    const postpone = async ({ id, date }: WorkBlock, taskId: string) => {
+      try {
+        const [task, sessions] = await Promise.all([api.get<TaskDetail>(`/tasks/${taskId}`), api.get<WorkBlock[]>(`/tasks/${taskId}/blocks`)]);
+        const last = sessions.reduce((max, b) => (b.id !== id && b.date > max ? b.date : max), date);
+        if (dueBefore(task, last)) reschedule(task, { startDate: task.startDate, dueDate: last });
+      } catch (err) {
+        toast.error((err as Error).message);
+      }
+    };
+    /** Isi kabarnya. Tenggat yang terlewati disebut dan ditawarkan ikut mundur, tidak diubah diam-diam. `tail`: kalau tidak telat. */
+    const report = (text: string, block: WorkBlock, tail = "") => {
+      const due = dueBefore(block.task, block.date);
+      const isPostponable = due && can(me, "tasks.edit");
+      return {
+        id: TOAST,
+        description: due ? `${text}. Lewat tenggat ${shortDate(due)}` : text + tail,
+        ...(isPostponable && { cancel: { label: "Undur tenggat", onClick: () => void postpone(block, block.task!.id) } }),
+      };
+    };
     const create = (input: BlockInput, title: string, task?: BlockTask, word = "Dijadwalkan") =>
-      mutate(add(input, task, (made) => toastUndo(title, () => mutate(drop(made.id)), { id: TOAST, description: `${word} ${blockText(input)}` })));
+      mutate(add(input, task, (made) => toastUndo(title, () => mutate(drop(made.id)), report(`${word} ${blockText(input)}`, made))));
 
     /** Sesi baru untuk tugas yang sama. Yang lama tetap di jamnya, dan langsung tampak sudah ada lanjutannya. */
     const session = (block: WorkBlock & { task: BlockTask }, place: ReturnType<typeof placeOf>, done: (made: WorkBlock) => void): Change => {
@@ -71,20 +91,15 @@ export function useBlockEdit() {
     const hasTask = (block: WorkBlock): block is WorkBlock & { task: BlockTask } => block.task !== null;
     const resume = (block: WorkBlock, place: ReturnType<typeof placeOf>) => {
       if (!hasTask(block)) return;
-      mutate(session(block, place, (made) => toastUndo(block.task.title, () => mutate(drop(made.id)), { id: TOAST, description: `Dilanjutkan ${blockText(place)}. Jam lamanya tetap tercatat` })));
+      mutate(session(block, place, (made) => toastUndo(block.task.title, () => mutate(drop(made.id)), report(`Dilanjutkan ${blockText(place)}`, made, ". Jam lamanya tetap tercatat"))));
     };
     const update = (block: WorkBlock, next: UpdateBlockInput) => {
       const after = { ...block, ...(next as Partial<WorkBlock>) };
       mutate(change(block, next));
-      // Jamnya diundur melewati tenggat: tenggatnya ditawarkan ikut mundur, tidak diubah diam-diam.
-      const task = block.task && after.date !== block.date ? findTask(client, block.task.id) : undefined;
-      const due = task && !task.done && task.dueDate && task.dueDate < after.date ? task.dueDate : null;
       const isStretched = after.date === block.date && after.userId === block.userId && (after.start === block.start || after.end === block.end);
-      toastUndo(titleOf(block), () => mutate(change(after, placeOf(block))), {
-        id: TOAST,
-        description: `${isStretched ? `Jamnya jadi ${after.start}–${after.end}` : `Dipindah ke ${blockText(after)}`}${due ? `. Tenggatnya masih ${shortDate(due)}` : ""}`,
-        ...(task && due && can(me, "tasks.edit") && { cancel: { label: "Undur tenggat", onClick: () => reschedule(task, { startDate: task.startDate, dueDate: after.date }) } }),
-      });
+      const text = isStretched ? `Jamnya jadi ${after.start}–${after.end}` : `Dipindah ke ${blockText(after)}`;
+      // Di hari yang sama tidak ada yang baru soal tenggatnya.
+      toastUndo(titleOf(block), () => mutate(change(after, placeOf(block))), after.date === block.date ? { id: TOAST, description: text } : report(text, after));
     };
     /** Tempatnya di jam kosong pertama hari itu. */
     const placeOn = async (block: WorkBlock, date: string, isMoving: boolean) => {
@@ -128,10 +143,11 @@ export function useBlockEdit() {
             back.push(() => mutate(change(after, { date: b.date })));
           }
         }
+        const late = blocks.filter((b) => dueBefore(b.task, date)).length;
         if (blocks.length)
           toastUndo(`${blocks.length} pekerjaan ${keep ? "dilanjutkan" : "dipindah"}`, () => back.forEach((undo) => undo()), {
             id: TOAST,
-            description: `Ke ${mediumDate(date)}, di jam yang sama${keep ? ". Jam lamanya tetap tercatat" : ""}`,
+            description: `Ke ${mediumDate(date)}, di jam yang sama${late ? `. ${late} lewat tenggat` : keep ? ". Jam lamanya tetap tercatat" : ""}`,
           });
       },
       remove: (block: WorkBlock) => {

@@ -1,6 +1,6 @@
 import { addDays, formatDuration, type AllTasks, type MyTask, type TaskCard, type WorkBlock } from "@karsa/shared";
 import { cn } from "cn";
-import { ArrowRight, CalendarDays, Check, ChevronDown, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowRight, CalendarDays, Check, ChevronDown, Plus, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,14 @@ import { useLiveTask } from "@/hooks/use-live-task";
 import { useNow } from "@/hooks/use-now";
 import { useTaskActions } from "@/hooks/use-task-actions";
 import { api } from "@/lib/api";
-import { hasBegun, minutesOf, nextSession, overlapping, type Slot } from "@/lib/day-plan";
-import { mediumDate, moment, today } from "@/lib/format";
+import { dueBefore, hasBegun, hasEnded, minutesOf, nextSession, overlapping, type Slot } from "@/lib/day-plan";
+import { mediumDate, moment, shortDate, today } from "@/lib/format";
 import { span } from "@/lib/gantt";
-import { can, TASK_KEYS, useAllTasks, useBlocks, useMe, useOnlyPerson, usePersonName, useProjects, useSend, useSettings, useTeam } from "@/lib/queries";
+import { can, TASK_KEYS, useAllTasks, useBlocks, useMe, useOnlyPerson, usePersonName, useProjects, useSend, useSettings, useTaskBlocks, useTeam } from "@/lib/queries";
 import { lastProject, rememberProject } from "@/lib/remembered";
 import { ColumnGlyph, DOT } from "./common";
-import { nextText } from "./done-tick";
+import { isRecord, nextText } from "./done-tick";
+import { lateText } from "./late-mark";
 import { ColumnPicker, DatePicker } from "./pickers";
 
 /** Jadwal yang diubah, atau yang baru akan dibuat. */
@@ -203,6 +204,33 @@ function BlockNext({ block, close, onOther, onGo }: { block: WorkBlock & { task:
   );
 }
 
+/** Harinya di luar tenggat. `saved`: jamnya sudah tersimpan, jadi tenggatnya bisa langsung diundur dari sini. */
+function BlockDue({ taskId, date, saved }: { taskId: string; date: string; saved: boolean }) {
+  const actions = useTaskActions();
+  const { task } = useLiveTask(taskId);
+  const due = dueBefore(task, date);
+  if (!task || !due) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="text-destructive mr-auto flex items-center gap-1.5 text-[0.8125rem]">
+        <TriangleAlert className="size-3.5 shrink-0" aria-hidden /> {lateText(due)}
+      </p>
+      {saved && actions.canEdit(task) && <Postpone task={task} date={date} />}
+    </div>
+  );
+}
+/** Mundur sampai sesi terakhirnya, milik siapa pun, supaya tidak ada yang tetap lewat tenggat. */
+function Postpone({ task, date }: { task: TaskCard; date: string }) {
+  const actions = useTaskActions();
+  const { data } = useTaskBlocks(task.id);
+  const last = data?.reduce((max, b) => (b.date > max ? b.date : max), date);
+  return (
+    <Button type="button" variant="outline" size="sm" className="px-2.5 font-normal pointer-coarse:h-11" disabled={!last} onClick={() => actions.setDue(task, last!)}>
+      Undur ke {shortDate(last ?? date)}
+    </Button>
+  );
+}
+
 interface FormProps {
   draft: BlockDraft;
   inCard: boolean;
@@ -306,6 +334,7 @@ function BlockForm({ draft, inCard, close, onOpenTask, onGo }: FormProps) {
             Bertumpuk dengan {clash.map((b) => `${b.task?.title ?? "pekerjaan lain"} (${b.start}–${b.end})`).join(", ")}
           </p>
         )}
+        {task && !(block && isRecord(block, hasEnded(block, moment()))) && <BlockDue taskId={task.id} date={date} saved={block?.date === date} />}
         {mayPickPerson && (
           <Select value={userId} onValueChange={setUser}>
             <SelectTrigger size="sm" className="w-full text-[0.8125rem]" aria-label="Dikerjakan oleh">

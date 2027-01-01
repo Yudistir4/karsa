@@ -94,6 +94,11 @@ export interface Moment {
 }
 type Session = Pick<WorkBlock, "date" | "start" | "end">;
 export const hasEnded = (b: Session, now: Moment) => b.date < now.date || (b.date === now.date && toMinutes(b.end) <= now.minutes);
+/** Tenggat tugasnya, kalau tanggal ini sudah melewatinya dan tugasnya belum selesai. */
+export const dueBefore = (task: Pick<NonNullable<WorkBlock["task"]>, "done" | "dueDate"> | null | undefined, date: string): string | null =>
+  task && !task.done && task.dueDate && task.dueDate < date ? task.dueDate : null;
+/** Tenggat yang dilewati sesi ini, untuk ditandai. Yang sudah ada lanjutannya tinggal catatan, jadi tidak ditandai lagi. */
+export const lateSession = (b: WorkBlock, now: Moment): string | null => (b.next && hasEnded(b, now) ? null : dueBefore(b.task, b.date));
 /** Beberapa menit pertama belum dihitung: orang masih sering menggesernya karena belum jadi mulai. */
 export const hasBegun = (b: Session, now: Moment) => b.date < now.date || (b.date === now.date && toMinutes(b.start) + SNAP <= now.minutes);
 

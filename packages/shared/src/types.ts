@@ -309,7 +309,7 @@ export interface WorkBlock {
   start: string;
   end: string;
   /** null = proyeknya tidak bisa dibuka yang meminta; yang terlihat hanya bahwa orangnya terisi. */
-  task: { id: string; code: string; title: string; done: boolean; projectId: string; projectName: string; projectColor: LabelColor } | null;
+  task: { id: string; code: string; title: string; done: boolean; dueDate: string | null; projectId: string; projectName: string; projectColor: LabelColor } | null;
   /** Sesi berikutnya: jam lain setelah ini, untuk tugas dan orang yang sama. */
   next?: { date: string; start: string };
 }

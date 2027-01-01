@@ -42,8 +42,9 @@ export function useRescheduleAll() {
       const now = span(first.dates);
       const one = moves.length === 1;
       const { task, dates } = first;
-      const plain = now ? `Dijadwalkan ${dateRange(now.start, now.end)}` : "Jadwalnya dikosongkan";
-      const once = one && task.repeats && dates.dueDate && dates.dueDate !== task.dueDate ? dates.dueDate : null;
+      const due = one && dates.dueDate !== task.dueDate ? dates.dueDate : null;
+      const once = task.repeats ? due : null;
+      const plain = due && dates.startDate === task.startDate ? `Tenggatnya jadi ${shortDate(due)}` : now ? `Dijadwalkan ${dateRange(now.start, now.end)}` : "Jadwalnya dikosongkan";
       toastUndo(one ? first.task.title : `${moves.length} tugas dijadwalkan ulang`, () => before.forEach(({ id, dates }) => save(id, dates)), {
         id: "jadwal",
         ...(once && { cancel: { label: "Seterusnya juga", onClick: () => follow(task) } }),

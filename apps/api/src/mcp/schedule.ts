@@ -17,7 +17,7 @@ export function scheduleTools({ ctx, read, add, change }: Toolbox): void {
   );
   add(
     "plan_hours",
-    "Sisihkan jam untuk mengerjakan sebuah tugas di satu hari. Tanggal mulai dan tenggat tugasnya tidak ikut berubah. Lihat list_schedule dulu supaya jamnya tidak bertumpuk. Pekerjaan yang belum selesai dilanjutkan dengan jam baru untuk tugas yang sama.",
+    "Sisihkan jam untuk mengerjakan sebuah tugas di satu hari. Tanggal mulai dan tenggat tugasnya tidak ikut berubah. Lihat list_schedule dulu supaya jamnya tidak bertumpuk. Pekerjaan yang belum selesai dilanjutkan dengan jam baru untuk tugas yang sama. Kalau tanggalnya melewati tenggat tugasnya (task.dueDate), beri tahu orangnya.",
     { taskId: taskRef, date: day, start, end, userId },
     async ({ taskId, ...input }) => blocks.createBlock(ctx, { ...input, taskId: await taskIdOf(ctx, taskId) }),
   );

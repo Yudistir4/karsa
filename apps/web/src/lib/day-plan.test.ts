@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkBlock } from "@karsa/shared";
-import { busyMinutes, clickSlot, distance, dragSlot, drawSlot, focusAt, freeSlot, isContinuing, lanes, laterDate, nextSession, withBlock } from "./day-plan";
+import { busyMinutes, clickSlot, distance, dragSlot, drawSlot, dueBefore, focusAt, freeSlot, isContinuing, lanes, laterDate, lateSession, nextSession, withBlock } from "./day-plan";
 
 const at = (start: string, end: string) => ({ start, end });
 
@@ -130,5 +130,24 @@ describe("jendela kecil", () => {
   it("kalau bertumpuk, yang mulai belakangan", () => {
     expect(ids([a, work("d", "13:00", "13:30")], "13:10").current).toBe("d");
     expect(ids([a, work("d", "13:00", "13:30")], "13:40")).toMatchObject({ current: "a", left: ["d"] });
+  });
+});
+
+describe("sesi yang lewat tenggat", () => {
+  const now = { date: "2027-01-06", minutes: 600 };
+  const session = (date: string, task: object | null, more: object = {}) => ({ id: "a", userId: "u", date, start: "09:00", end: "09:30", task, ...more }) as WorkBlock;
+  const open = { id: "t", done: false, dueDate: "2027-01-04" };
+  it("hanya setelah harinya, dan selama tugasnya belum selesai", () => {
+    expect(dueBefore(open, "2027-01-04")).toBeNull();
+    expect(dueBefore(open, "2027-01-05")).toBe("2027-01-04");
+    expect(dueBefore({ ...open, done: true }, "2027-01-05")).toBeNull();
+    expect(dueBefore({ ...open, dueDate: null }, "2027-01-05")).toBeNull();
+    expect(lateSession(session("2027-01-05", null), now)).toBeNull();
+  });
+  it("yang sudah dilanjutkan tidak ditandai lagi, yang belum tetap ditandai", () => {
+    const next = { date: "2027-01-07", start: "09:00" };
+    expect(lateSession(session("2027-01-05", open), now)).toBe("2027-01-04");
+    expect(lateSession(session("2027-01-05", open, { next }), now)).toBeNull();
+    expect(lateSession(session("2027-01-07", open, { next }), now)).toBe("2027-01-04");
   });
 });

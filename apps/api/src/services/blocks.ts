@@ -43,7 +43,7 @@ const sessionAt = (text: string): NonNullable<WorkBlock["next"]> => {
 
 const blockRows = (db: Db, where: SQL | undefined) =>
   db
-    .select({ block: workBlocks, next: nextSession, task: { id: tasks.id, number: tasks.number, title: tasks.title }, done: columns.isDone, project: projects })
+    .select({ block: workBlocks, next: nextSession, task: { id: tasks.id, number: tasks.number, title: tasks.title, dueDate: tasks.dueDate }, done: columns.isDone, project: projects })
     .from(workBlocks)
     .innerJoin(tasks, eq(tasks.id, workBlocks.taskId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -67,6 +67,7 @@ const toBlock = ({ block, next, task, done, project }: BlockRow, scope: Set<stri
           code: `${project.key}-${task.number}`,
           title: task.title,
           done: done === true,
+          dueDate: task.dueDate,
           projectId: project.id,
           projectName: project.name,
           projectColor: project.color,

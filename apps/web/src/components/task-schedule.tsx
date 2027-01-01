@@ -3,12 +3,13 @@ import { cn } from "cn";
 import { ChevronDown, Clock } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { hasEnded, minutesOf } from "@/lib/day-plan";
+import { hasEnded, lateSession, minutesOf } from "@/lib/day-plan";
 import { mediumDate, moment } from "@/lib/format";
 import { useBoard, useMe, usePersonName, useTaskBlocks } from "@/lib/queries";
 import { BlockDialog, planDraft, type BlockDraft } from "./block-dialog";
 import { UserAvatar } from "./common";
 import { Fold } from "./fold";
+import { LateMark } from "./late-mark";
 
 /** Kapan tugas ini akan dikerjakan, per jam. Sesi yang sudah lewat jadi catatan, dilipat di bawahnya. */
 export function TaskSchedule({ task }: { task: TaskDetail }) {
@@ -25,7 +26,7 @@ export function TaskSchedule({ task }: { task: TaskDetail }) {
   if (!open && !data?.length) return null;
   const rows = (blocks: WorkBlock[]) => (
     <ul className="mt-1">
-      {blocks.map((b) => (
+      {blocks.map((b) => ({ b, late: lateSession(b, now) })).map(({ b, late }) => (
         <li key={b.id}>
           <button
             type="button"
@@ -33,8 +34,13 @@ export function TaskSchedule({ task }: { task: TaskDetail }) {
             className={cn("hover:bg-accent/50 focus-visible:ring-ring/50 -mx-2 flex w-[calc(100%+1rem)] items-center gap-2.5 rounded-md px-2 py-2 text-left text-[0.8125rem] outline-none focus-visible:ring-[3px]")}
           >
             <UserAvatar id={b.userId} name={nameOf(b.userId)} className="size-5 text-[0.5625rem]" />
-            <span className="tabular-nums">{text(b)}</span>
-            <span className="text-muted-foreground ml-auto truncate">{nameOf(b.userId)}</span>
+            <span className="shrink-0 tabular-nums">{text(b)}</span>
+            {late && (
+              <span className="text-destructive flex shrink-0 items-center gap-1 text-xs">
+                <LateMark due={late} className="[&>svg]:size-3.5" /> lewat tenggat
+              </span>
+            )}
+            <span className={cn("text-muted-foreground ml-auto truncate", late && "max-sm:hidden")}>{nameOf(b.userId)}</span>
           </button>
         </li>
       ))}

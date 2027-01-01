@@ -323,9 +323,10 @@ function showTask(client: QueryClient, id: string, show: Partial<MyTask> | null)
   });
   client.setQueryData<MyTask[]>(["my-tasks"], (old) => old && patch(old));
   client.setQueriesData<AllTasks>({ queryKey: ["all-tasks"] }, (old) => old && { ...old, tasks: patch(old.tasks) });
-  if (show?.done !== undefined) {
-    const { done } = show;
-    client.setQueriesData<WorkBlock[]>({ queryKey: ["blocks"] }, (old) => old?.map((b) => (b.task?.id === id ? { ...b, task: { ...b.task, done } } : b)));
+  if (show?.done !== undefined || show?.dueDate !== undefined) {
+    const { done, dueDate } = show;
+    const seen = { ...(done !== undefined && { done }), ...(dueDate !== undefined && { dueDate }) };
+    client.setQueriesData<WorkBlock[]>({ queryKey: ["blocks"] }, (old) => old?.map((b) => (b.task?.id === id ? { ...b, task: { ...b.task, ...seen } } : b)));
   }
 }
 

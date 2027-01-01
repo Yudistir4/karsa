@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useCarry, type Under } from "@/hooks/use-carry";
 import { calendarDays } from "@/lib/board-view";
-import { hasEnded, isContinuing } from "@/lib/day-plan";
+import { hasEnded, isContinuing, lateSession } from "@/lib/day-plan";
 import { longDate, mediumDate, moment, weekdayName } from "@/lib/format";
 import { isDraft } from "@/lib/queries";
 import { textScale } from "@/lib/text-size";
 import { besides } from "./block-dialog";
 import { DOT } from "./common";
 import { isRecord, nextText, SessionTick } from "./done-tick";
+import { lateText } from "./late-mark";
 import { Carried, Edge, HoldHint, isCopyKey, type Turn } from "./hour-grid";
 
 interface Props {
@@ -127,11 +128,12 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
   const chip = (b: WorkBlock) => {
     const ended = hasEnded(b, at);
     const record = isRecord(b, ended);
+    const late = lateSession(b, at);
     return (
       <div
         key={b.id}
         {...(b.task && !isDraft(b.id) ? { "data-block": b.id } : {})}
-        title={`${b.start}–${b.end} ${b.task?.title ?? "Terisi"}${record ? `, dilanjutkan ${nextText(b.next!)}` : ""}`}
+        title={`${b.start}–${b.end} ${b.task?.title ?? "Terisi"}${record ? `, dilanjutkan ${nextText(b.next!)}` : ""}${late ? `. ${lateText(late)}` : ""}`}
         className={cn(
           "bg-card has-focus-visible:ring-ring/50 relative flex h-5.5 w-full items-center gap-1.5 overflow-hidden rounded border text-xs has-focus-visible:ring-[3px]",
           b.task && canEdit && "cursor-grab",
@@ -148,7 +150,9 @@ export function MonthGrid({ month, blocks, now, workdays, goneOn, canEdit, turn,
           onClick={(e) => b.task && onOpen(b, besides(e.currentTarget.parentElement!, { x: e.clientX, y: e.clientY }))}
           className="relative flex h-full min-w-0 flex-1 cursor-[inherit] items-center gap-1.5 pr-1.5 text-left outline-none"
         >
-          <span className="text-muted-foreground shrink-0 tabular-nums">{b.start}</span>
+          {/* Tidak ada tempat untuk tandanya, jadi jamnya yang merah. */}
+          <span className={cn("shrink-0 tabular-nums", late ? "text-destructive font-medium" : "text-muted-foreground")}>{b.start}</span>
+          {late && <span className="sr-only">{lateText(late)}</span>}
           <span className={cn("truncate", b.task?.done && "text-muted-foreground line-through")}>{b.task?.title ?? "Terisi"}</span>
         </button>
       </div>

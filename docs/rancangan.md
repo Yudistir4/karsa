@@ -61,7 +61,7 @@ Pemeriksaannya ada di server. Web hanya menyembunyikan tombol yang memang tidak 
 - **Jadwal orang lain untuk proyek yang tidak bisa dibuka** tetap terlihat, tapi hanya "Terisi" tanpa nama tugasnya. Jadi orang tahu jamnya terpakai tanpa tahu untuk apa.
 - **Kotak yang sedang digeser tidak dihapus dari tempat asalnya** (`components/hour-grid.tsx`). Di layar sentuh, menghapusnya membuat browser membatalkan geserannya. Kalau minggunya berganti selagi diseret, kotaknya memang hilang, jadi geserannya dipegang oleh pembungkusnya (`setPointerCapture`) dan pendengar sentuhnya dipasang di elemen yang disentuh.
 - **Menyeret ke minggu lain lewat tepi** (`hooks/use-carry.ts`): kursor yang diam sebentar di tombol bertanda `data-tahan` menekannya. Tempat menaruh cukup diberi `data-tanggal` atau `data-buang`, jadi kalender kecil, deret hari, dan tampilan bulan memakai cara yang sama.
-- **Tenggat tidak ikut mundur sendiri** saat jamnya diseret melewatinya. Kabarnya menawarkan, orangnya yang memutuskan.
+- **Sesi boleh lewat tenggat, tapi selalu terlihat.** Tenggat adalah kapan harus jadi, jadwal adalah kapan dikerjakan, jadi tenggatnya tidak ikut mundur sendiri. Setiap cara membuat, menggeser, atau melanjutkan sesi menyebutkannya dan menawarkan "Undur tenggat" sampai sesi terakhirnya. Tandanya menetap di balok, kartu, dan halaman tugasnya sampai tenggatnya diundur atau tugasnya selesai.
 - **Sematan proyek milik masing-masing orang**, tidak mengubah urutan menu orang lain.
 
 ### Menu cepat, pintasan, dan tempat sampah

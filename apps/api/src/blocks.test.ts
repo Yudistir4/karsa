@@ -43,6 +43,16 @@ describe("jadwal per jam", () => {
     expect(await day(owner)).toEqual([]);
   });
 
+  it("menyebut tenggat tugasnya, yang tidak ikut berubah walau sesinya melewatinya", async () => {
+    await owner.ok("PATCH", `/api/tasks/${task}`, { dueDate: DAY });
+    const made = await plan(budi, { date: "2026-12-23" });
+    expect(made.task).toMatchObject({ dueDate: DAY });
+    await owner.ok("PATCH", `/api/tasks/${task}`, { dueDate: "2026-12-23" });
+    expect((await day(owner, "2026-12-23"))[0]!.task).toMatchObject({ dueDate: "2026-12-23" });
+    await owner.ok("PATCH", `/api/tasks/${task}`, { dueDate: null });
+    await owner.ok("DELETE", `/api/blocks/${made.id}`);
+  });
+
   it("tiap sesi menyebut sesi berikutnya untuk tugas dan orang yang sama", async () => {
     const first = await plan(owner, {});
     const later = await plan(owner, { date: "2026-12-23", start: "08:00", end: "09:00" });
